@@ -73,6 +73,11 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if len(req.Items) == 0 {
+		http.Error(w, "order must contain at least one item", http.StatusBadRequest)
+		return
+	}
+
 	createdOrder, err := h.itemStore.CreateOrder(req.UserID, req.Items)
 
 	if err != nil {

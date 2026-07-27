@@ -2,6 +2,7 @@ package store
 
 import (
 	"checkout-api/models"
+	"checkout-api/payment"
 	"fmt"
 )
 
@@ -29,21 +30,21 @@ func NewStore() *Store {
 		Name:        "Laptop",
 		Description: "Laptop",
 		Price:       120000,
-		Stock:       100,
+		Stock:       10,
 	}
 	store.Items[2] = &models.Item{
 		ID:          2,
 		Name:        "Mouse",
 		Description: "Mouse",
 		Price:       2500,
-		Stock:       100,
+		Stock:       10,
 	}
 	store.Items[3] = &models.Item{
 		ID:          3,
 		Name:        "Keyboard",
 		Description: "Keyboard",
 		Price:       8000,
-		Stock:       100,
+		Stock:       10,
 	}
 
 	store.Users[1] = &models.User{
@@ -122,6 +123,10 @@ func (store *Store) CreateOrder(userID int, items []models.LineItem) (*models.Or
 
 		total += itm.Price * lineItem.Quantity
 
+	}
+
+	if err := payment.PaymentWithRetry(); err != nil {
+		return nil, fmt.Errorf("could not process order: %w", err)
 	}
 
 	for _, lineItem := range items {
