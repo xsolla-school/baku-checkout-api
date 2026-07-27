@@ -8,9 +8,17 @@ import (
 )
 
 func main() {
+
 	itemStore := store.NewStore()
 	handler := handlers.NewHandler(itemStore)
-	http.HandleFunc("/items", handler.GetItems)
-	
-	log.Fatal(http.ListenAndServe(":8080", nil))
+
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/items", handler.GetItems)
+	mux.HandleFunc("/items/", handler.GetItemByID)
+	mux.HandleFunc("/orders", handler.CreateOrder)
+	mux.HandleFunc("/orders/", handler.GetOrderByID)
+	mux.HandleFunc("/users/{id}/orders", handler.GetUserOrders)
+
+	log.Fatal(http.ListenAndServe(":8080", mux))
 }

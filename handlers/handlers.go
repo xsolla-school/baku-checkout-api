@@ -4,17 +4,16 @@ import (
 	"checkout-api/models"
 	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
 )
-
-// Implement HTTP handlers:
-// - NewHandler(s *store.Store) — constructor
-// - GetItems: GET /items → return all items as JSON
-// - CreateOrder: POST /orders → decode request, validate items, calculate total, mock payment, create order
 
 type ItemStore interface {
 	GetItems() []*models.Item
-	GetItem(id int) *models.Item
-	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
+	GetItemByID(id int) *models.Item
+	CreateOrder(userID int, items []models.LineItem) (*models.Order, error)
+	GetOrderByID(id int) *models.Order
+	GetUserOrders(userID int) []*models.Order
 }
 
 type Handler struct {
@@ -26,14 +25,111 @@ func NewHandler(itemStore ItemStore) *Handler {
 		itemStore: itemStore,
 	}
 }
-func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != "GET" {
-		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
-			http.StatusMethodNotAllowed)
+
+func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
 		return
 	}
-	items := handler.itemStore.GetItems()
-	writeJson(writer, http.StatusOK, items)
+	items := h.itemStore.GetItems()
+	writeJson(w, http.StatusOK, items)
+}
+
+func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
+
+	if r.Method != http.MethodGet {
+		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
+		return
+	}
+
+	idStr := strings.TrimPrefix(r.URL.Path, "/items/")
+
+	id, err := strconv.Atoi(idStr)
+
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	item := h.itemStore.GetItemByID(id)
+
+	if item == nil {
+		http.Error(w, "Item not found", http.StatusNotFound)
+	}
+	writeJson(w, http.StatusOK, item)
+}
+
+func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
+
+	if r.Method != http.MethodPost {
+		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req models.CreateOrderRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	createdOrder, err := h.itemStore.CreateOrder(req.UserID, req.Items)
+
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	writeJson(w, http.StatusCreated, createdOrder)
+}
+
+func (h *Handler) GetOrderByID(w http.ResponseWriter, r *http.Request) {
+
+	if r.Method != http.MethodGet {
+		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
+		return
+	}
+
+	idStr := strings.TrimPrefix(r.URL.Path, "/orders/")
+	id, err := strconv.Atoi(idStr)
+
+	if err != nil {
+		http.Error(w, "Invalid order ID", http.StatusBadRequest)
+		return
+	}
+
+	order := h.itemStore.GetOrderByID(id)
+
+	if order == nil {
+		http.Error(w, "Order not found", http.StatusNotFound)
+	}
+
+	writeJson(w, http.StatusOK, order)
+}
+
+func (h *Handler) GetUserOrders(w http.ResponseWriter, r *http.Request) {
+
+	if r.Method != http.MethodGet {
+		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
+		return
+	}
+
+	idStr := r.PathValue("id")
+
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		http.Error(w, "Invalid order ID", http.StatusBadRequest)
+		return
+	}
+
+	userOrders := h.itemStore.GetUserOrders(id)
+
+	if userOrders == nil {
+		http.Error(w, "User order not found", http.StatusNotFound)
+		return
+	}
+
+	writeJson(w, http.StatusOK, userOrders)
 }
 
 func writeJson(writer http.ResponseWriter, statusCode int, data any) {

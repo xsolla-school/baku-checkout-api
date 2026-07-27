@@ -9,9 +9,6 @@ import (
 	"checkout-api/store"
 )
 
-// These tests are pre-written for you. After implementing the handlers,
-// run them with: go test -v ./handlers/
-
 func TestGetItems(t *testing.T) {
 	s := store.NewStore()
 	h := NewHandler(s)
@@ -125,7 +122,7 @@ func TestCreateOrder(t *testing.T) {
 		{
 			name:       "invalid item",
 			method:     http.MethodPost,
-			body:       `{"user_id":1,"items":[{"item_id":999,"quantity":1}]}`,
+			body:       `{"user_id":1,"line_items":[{"item_id":999,"quantity":1}]}`,
 			wantStatus: http.StatusBadRequest,
 			wantBody:   "not found",
 		},
