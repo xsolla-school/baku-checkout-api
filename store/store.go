@@ -18,11 +18,12 @@ func NewStore() *Store {
 		Orders:      make(map[int]*models.Order),
 		NextOrderId: 1,
 	}
-
+	
 	store.Items[1] = &models.Item{
 		ID:          1,
 		Name:        "Laptop",
 		Description: "Laptop",
+		Category:    "electronics",
 		Price:       120000,
 		StockSize:   100,
 	}
@@ -30,6 +31,7 @@ func NewStore() *Store {
 		ID:          2,
 		Name:        "Mouse",
 		Description: "Mouse",
+		Category:    "electronic",
 		Price:       2500,
 		StockSize:   100,
 	}
@@ -37,10 +39,11 @@ func NewStore() *Store {
 		ID:          3,
 		Name:        "Keyboard",
 		Description: "Keyboard",
+		Category:    "electronics",
 		Price:       8000,
 		StockSize:   100,
 	}
-
+	
 	return store
 }
 
@@ -58,5 +61,27 @@ func (store *Store) CreateOrder(userID int,
 	items []models.LineItem,
 	total int,
 	status string) *models.Order {
-	return nil
+	order := &models.Order{
+		ID:         store.NextOrderId,
+		UserID:     userID,
+		Items:      items,
+		TotalPrice: total,
+		Status:     status,
+	}
+	store.Orders[order.ID] = order
+	store.NextOrderId++
+	
+	return order
+}
+func (store *Store) GetOrdersByUser(userID int) []*models.Order {
+	
+	list := make([]*models.Order, 0, len(store.Orders))
+	
+	for _, order := range store.Orders {
+		if order.UserID == userID {
+			list = append(list, order)
+		}
+	}
+	return list
+	
 }
