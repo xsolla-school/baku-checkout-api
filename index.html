@@ -1,0 +1,13 @@
+<!doctype html>
+<html>
+  <body>
+    <button id="btn">Load Items</button>
+
+    <script>
+      document.getElementById("btn").onclick = async () => {
+        const res = await fetch("http://localhost:8080/items");
+        console.log(await res.json());
+      };
+    </script>
+  </body>
+</html>
