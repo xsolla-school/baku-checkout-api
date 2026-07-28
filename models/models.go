@@ -25,3 +25,8 @@ type Order struct {
 	TotalPrice int        `json:"total_price"`
 	Status     string     `json:"status"`
 }
+
+type ItemFilter struct {
+	Category string
+	SortBy   string
+}

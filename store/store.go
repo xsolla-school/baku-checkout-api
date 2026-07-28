@@ -1,6 +1,10 @@
 package store
 
 import (
+	"cmp"
+	"slices"
+	"strings"
+
 	"checkout-api/models"
 )
 
@@ -25,7 +29,7 @@ func NewStore() *Store {
 		ID:          1,
 		Name:        "Laptop",
 		Description: "Laptop",
-		Category:    "Electronic",
+		Category:    "electronics",
 		Price:       120000,
 		StockSize:   100,
 	}
@@ -33,7 +37,7 @@ func NewStore() *Store {
 		ID:          2,
 		Name:        "Mouse",
 		Description: "Mouse",
-		Category:    "Accessories",
+		Category:    "accessories",
 		Price:       2500,
 		StockSize:   100,
 	}
@@ -41,7 +45,7 @@ func NewStore() *Store {
 		ID:          3,
 		Name:        "Keyboard",
 		Description: "Keyboard",
-		Category:    "Accessories",
+		Category:    "accessories",
 		Price:       8000,
 		StockSize:   100,
 	}
@@ -49,12 +53,29 @@ func NewStore() *Store {
 	return store
 }
 
-func (store *Store) GetItems() []*models.Item {
-
+func (store *Store) GetItems(filter models.ItemFilter) []*models.Item {
 	items := make([]*models.Item, 0, len(store.Items))
 	for _, item := range store.Items {
-		items = append(items, item)
+		if filter.Category == "" || strings.EqualFold(item.Category, filter.Category) {
+			items = append(items, item)
+		}
 	}
+
+	switch filter.SortBy {
+	case "name":
+		slices.SortFunc(items, func(a, b *models.Item) int {
+			return strings.Compare(a.Name, b.Name)
+		})
+	case "price":
+		slices.SortFunc(items, func(a, b *models.Item) int {
+			return cmp.Compare(a.Price, b.Price)
+		})
+	default:
+		slices.SortFunc(items, func(a, b *models.Item) int {
+			return cmp.Compare(a.ID, b.ID)
+		})
+	}
+
 	return items
 }
 

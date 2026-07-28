@@ -17,8 +17,10 @@ import (
 // - GetItems: GET /items → return all items as JSON
 // - CreateOrder: POST /orders → decode request, validate items, calculate total, mock payment, create order
 
+var allowedSort = map[string]bool{"": true, "id": true, "name": true, "price": true}
+
 type ItemStore interface {
-	GetItems() []*models.Item
+	GetItems(filter models.ItemFilter) []*models.Item
 	GetItemById(id int) *models.Item
 	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
 	GetOrderHistory(userID int) []*models.Order
@@ -46,8 +48,19 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 			http.StatusMethodNotAllowed)
 		return
 	}
+	query := request.URL.Query()
+	sortBy := query.Get("sort")
+	if !allowedSort[sortBy] {
+		http.Error(writer, "sort must be one of: id, name, price", http.StatusBadRequest)
+		return
+	}
 
-	items := handler.itemStore.GetItems()
+	items := handler.itemStore.GetItems(models.ItemFilter{
+		Category: query.Get("category"),
+		SortBy:   sortBy,
+	})
+
+	writer.Header().Set("Cache-Control", "public, max-age=60")
 	writeJson(writer, http.StatusOK, items)
 }
 
