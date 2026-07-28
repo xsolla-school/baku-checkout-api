@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 // Implement HTTP handlers:
@@ -31,6 +33,13 @@ func NewHandler(itemStore ItemStore) *Handler {
 		itemStore: itemStore,
 	}
 }
+
+func writeJson(writer http.ResponseWriter, statusCode int, data any) {
+	writer.Header().Add("Content-Type", "application/json")
+	writer.WriteHeader(statusCode)
+	json.NewEncoder(writer).Encode(data)
+}
+
 func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != "GET" {
 		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
@@ -82,7 +91,6 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	orderStatus := "paid"
 	totalPrice := 0
 	lineItems := make([]models.LineItem, 0, len(body.Items))
 	for _, lineItem := range body.Items {
@@ -100,8 +108,13 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		totalPrice += item.Price * lineItem.Quantity
 	}
 
-	created := handler.itemStore.CreateOrder(body.UserID, lineItems, totalPrice, orderStatus)
+	if err := payWithRetry(totalPrice); err != nil {
+		created := handler.itemStore.CreateOrder(body.UserID, lineItems, totalPrice, "failed")
+		writeJson(writer, http.StatusBadGateway, created)
+		return
+	}
 
+	created := handler.itemStore.CreateOrder(body.UserID, lineItems, totalPrice, "paid")
 	writeJson(writer, http.StatusCreated, created)
 }
 
@@ -138,8 +151,27 @@ func validate(request dto.CreateOrderRequest) error {
 	return nil
 }
 
-func writeJson(writer http.ResponseWriter, statusCode int, data any) {
-	writer.Header().Add("Content-Type", "application/json")
-	writer.WriteHeader(statusCode)
-	json.NewEncoder(writer).Encode(data)
+func chargePayment(amount int) error {
+	if rand.IntN(3) == 1 {
+		return errors.New("cannot charge a payment")
+	}
+	return nil
+}
+
+const maxAttempts = 4
+
+func payWithRetry(amount int) error {
+	delay := 100 * time.Millisecond
+	var err error
+
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if err = chargePayment(amount); err == nil {
+			return nil
+		}
+		if attempt < maxAttempts {
+			time.Sleep(delay)
+			delay *= 2
+		}
+	}
+	return fmt.Errorf("payment failed after %d attempts: %w", maxAttempts, err)
 }
