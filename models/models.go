@@ -9,6 +9,7 @@ type Item struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Category    string `json:"category"`
 	Price       int    `json:"price"`
 	StockSize   int    `json:"stock_size"`
 }
@@ -20,7 +21,7 @@ type LineItem struct {
 type Order struct {
 	ID         int        `json:"id"`
 	UserID     int        `json:"user_id"`
-	Items      []LineItem `json:"line_items"`
+	Items      []LineItem `json:"items"`
 	TotalPrice int        `json:"total_price"`
 	Status     string     `json:"status"`
 }

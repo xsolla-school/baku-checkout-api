@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"checkout-api/models"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -60,6 +61,7 @@ func TestGetItemByID(t *testing.T) {
 		name       string
 		method     string
 		path       string
+		id         string
 		wantStatus int
 		wantBody   string
 	}{
@@ -67,6 +69,7 @@ func TestGetItemByID(t *testing.T) {
 			name:       "valid item",
 			method:     http.MethodGet,
 			path:       "/items/1",
+			id:         "1",
 			wantStatus: http.StatusOK,
 			wantBody:   "Laptop",
 		},
@@ -74,18 +77,21 @@ func TestGetItemByID(t *testing.T) {
 			name:       "item not found",
 			method:     http.MethodGet,
 			path:       "/items/999",
+			id:         "999",
 			wantStatus: http.StatusNotFound,
 		},
 		{
 			name:       "invalid ID",
 			method:     http.MethodGet,
 			path:       "/items/abc",
+			id:         "abc",
 			wantStatus: http.StatusBadRequest,
 		},
 		{
 			name:       "wrong method",
 			method:     http.MethodPost,
 			path:       "/items/1",
+			id:         "1",
 			wantStatus: http.StatusMethodNotAllowed,
 		},
 	}
@@ -93,9 +99,10 @@ func TestGetItemByID(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.path, nil)
+			req.SetPathValue("id", tt.id)
 			w := httptest.NewRecorder()
 
-			h.GetItemByID(w, req)
+			h.GetItemById(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
@@ -153,6 +160,67 @@ func TestCreateOrder(t *testing.T) {
 			w := httptest.NewRecorder()
 
 			h.CreateOrder(w, req)
+
+			if w.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
+			}
+			if tt.wantBody != "" && !strings.Contains(w.Body.String(), tt.wantBody) {
+				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestGetOrderHistory(t *testing.T) {
+	s := store.NewStore()
+	h := NewHandler(s)
+	s.CreateOrder(1, []models.LineItem{{ItemID: 1, Quantity: 1, Price: 120000}}, 120000, "paid")
+	s.CreateOrder(2, []models.LineItem{{ItemID: 2, Quantity: 3, Price: 2500}}, 7500, "paid")
+
+	tests := []struct {
+		name       string
+		method     string
+		userID     string
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			"user with orders",
+			http.MethodGet,
+			"1",
+			http.StatusOK,
+			`"user_id":1`,
+		},
+		{
+			"user with no orders",
+			http.MethodGet,
+			"42",
+			http.StatusOK,
+			"[]",
+		},
+		{
+			"invalid user id",
+			http.MethodGet,
+			"abc",
+			http.StatusBadRequest,
+			"",
+		},
+		{
+			"wrong method",
+			http.MethodPost,
+			"1",
+			http.StatusMethodNotAllowed,
+			"",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, "/users/"+tt.userID+"/orders", nil)
+			req.SetPathValue("id", tt.userID)
+			w := httptest.NewRecorder()
+
+			h.GetOrderHistory(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)

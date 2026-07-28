@@ -1,6 +1,8 @@
 package store
 
-import "checkout-api/models"
+import (
+	"checkout-api/models"
+)
 
 // Implement in-memory Store with NewStore() constructor.
 // Seed data: Laptop (120000), Mouse (2500), Keyboard (8000) — prices in cents.
@@ -23,6 +25,7 @@ func NewStore() *Store {
 		ID:          1,
 		Name:        "Laptop",
 		Description: "Laptop",
+		Category:    "Electronic",
 		Price:       120000,
 		StockSize:   100,
 	}
@@ -30,6 +33,7 @@ func NewStore() *Store {
 		ID:          2,
 		Name:        "Mouse",
 		Description: "Mouse",
+		Category:    "Accessories",
 		Price:       2500,
 		StockSize:   100,
 	}
@@ -37,6 +41,7 @@ func NewStore() *Store {
 		ID:          3,
 		Name:        "Keyboard",
 		Description: "Keyboard",
+		Category:    "Accessories",
 		Price:       8000,
 		StockSize:   100,
 	}
@@ -45,18 +50,46 @@ func NewStore() *Store {
 }
 
 func (store *Store) GetItems() []*models.Item {
+
 	items := make([]*models.Item, 0, len(store.Items))
 	for _, item := range store.Items {
 		items = append(items, item)
 	}
 	return items
 }
-func (store *Store) GetItem(id int) *models.Item {
-	return nil
+
+func (store *Store) GetItemById(id int) *models.Item {
+
+	return store.Items[id]
 }
-func (store *Store) CreateOrder(userID int,
-	items []models.LineItem,
-	total int,
+
+func (store *Store) CreateOrder(
+	userID int,
+	lineItems []models.LineItem,
+	totalPrice int,
 	status string) *models.Order {
-	return nil
+
+	order := &models.Order{
+		ID:         store.NextOrderId,
+		UserID:     userID,
+		Items:      lineItems,
+		TotalPrice: totalPrice,
+		Status:     status,
+	}
+
+	store.Orders[store.NextOrderId] = order
+	store.NextOrderId++
+
+	return order
+
+}
+
+func (store *Store) GetOrderHistory(userID int) []*models.Order {
+	orders := make([]*models.Order, 0, len(store.Orders))
+	for _, order := range store.Orders {
+		if userID == order.UserID {
+			orders = append(orders, order)
+		}
+	}
+	return orders
 }
