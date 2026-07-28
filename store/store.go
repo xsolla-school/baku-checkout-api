@@ -41,6 +41,53 @@ func NewStore() *Store {
 		StockSize:   100,
 	}
 
+	store.Orders[1] = &models.Order{
+		ID:         1,
+		UserID:     1,
+		TotalPrice: 120000,
+		Status:     "paid",
+		Items: []*models.LineItem{
+			{
+				ItemID:   1,
+				Quantity: 1,
+				Price:    120000,
+			},
+		},
+	}
+
+	store.Orders[2] = &models.Order{
+		ID:         2,
+		UserID:     1,
+		TotalPrice: 10500,
+		Status:     "paid",
+		Items: []*models.LineItem{
+			{
+				ItemID:   2,
+				Quantity: 1,
+				Price:    2500,
+			},
+			{
+				ItemID:   3,
+				Quantity: 1,
+				Price:    8000,
+			},
+		},
+	}
+
+	store.Orders[3] = &models.Order{
+		ID:         3,
+		UserID:     2,
+		TotalPrice: 2500,
+		Status:     "pending",
+		Items: []*models.LineItem{
+			{
+				ItemID:   2,
+				Quantity: 1,
+				Price:    2500,
+			},
+		},
+	}
+
 	return store
 }
 
@@ -73,4 +120,15 @@ func (store *Store) CreateOrder(userID int,
 	store.NextOrderId++
 
 	return order
+}
+
+func (store *Store) GetOrdersByUserId(userId int) []*models.Order {
+	userOrders := make([]*models.Order, 0, len(store.Orders))
+	for _, order := range store.Orders {
+		if order.UserID == userId {
+			userOrders = append(userOrders, order)
+		}
+	}
+
+	return userOrders
 }

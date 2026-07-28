@@ -19,6 +19,7 @@ type ItemStore interface {
 	GetItems() []*models.Item
 	GetItem(id int) *models.Item
 	CreateOrder(userID int, items []*models.LineItem, total int, status string) *models.Order
+	GetOrdersByUserId(userId int) []*models.Order
 }
 
 type Handler struct {
@@ -125,6 +126,24 @@ func orderTotalPriceCalc(items []*models.LineItem) int {
 		total += lineItem.Quantity * lineItem.Price
 	}
 	return total
+}
+
+func (handler *Handler) GetOrdersByUserId(writer http.ResponseWriter, request *http.Request) {
+
+	userIDStr := request.PathValue("id")
+	userID, err := strconv.Atoi(userIDStr)
+	if err != nil {
+		http.Error(writer, "Invalid user ID", http.StatusBadRequest)
+		return
+	}
+
+	userOrders := handler.itemStore.GetOrdersByUserId(userID)
+	if len(userOrders) == 0 || userOrders == nil {
+		http.Error(writer, "user not found", http.StatusNotFound)
+		return
+	}
+
+	writeJson(writer, http.StatusOK, userOrders)
 }
 
 func writeJson(writer http.ResponseWriter, statusCode int, data any) {
