@@ -160,3 +160,57 @@ func TestCreateOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestGetUserOrders(t *testing.T) {
+	s := store.NewStore()
+	h := NewHandler(s)
+
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "valid user",
+			method:     http.MethodGet,
+			path:       "/users/1/orders",
+			wantStatus: http.StatusOK,
+			wantBody:   `[{"id":1,"user_id":1,"line_items":[{"item_id":1,"quantity":1,"price":120000},{"item_id":2,"quantity":2,"price":2500}],"total_price":125000,"status":"paid"},{"id":2,"user_id":1,"line_items":[{"item_id":3,"quantity":3,"price":8000}],"total_price":24000,"status":"pending"}]`,
+		},
+		{
+			name:       "invalid ID",
+			method:     http.MethodGet,
+			path:       "/users/abc/orders",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "wrong method",
+			method:     http.MethodPost,
+			path:       "/users/1/orders",
+			wantStatus: http.StatusMethodNotAllowed,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+
+			mux := http.NewServeMux()
+			mux.HandleFunc("/users/{id}/orders", h.GetUserOrders)
+
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			w := httptest.NewRecorder()
+
+			mux.ServeHTTP(w, req)
+
+			if w.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
+			}
+			if tt.wantBody != "" && !strings.Contains(w.Body.String(), tt.wantBody) {
+				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
+
+			}
+		})
+	}
+}

@@ -9,7 +9,7 @@ import (
 )
 
 type ItemStore interface {
-	GetItems() []*models.Item
+	GetItems(filterRequest models.FilterRequest) []*models.Item
 	GetItemByID(id int) *models.Item
 	CreateOrder(userID int, items []models.LineItem) (*models.Order, error)
 	GetOrderByID(id int) *models.Order
@@ -31,7 +31,15 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
 		return
 	}
-	items := h.itemStore.GetItems()
+	var filterRequest models.FilterRequest
+	queryParams := r.URL.Query()
+
+	filterRequest.Category = queryParams.Get("category")
+	filterRequest.Sort = queryParams.Get("sort")
+
+	items := h.itemStore.GetItems(filterRequest)
+
+	w.Header().Set("Cache-Control", "private, max-age=5")
 	writeJson(w, http.StatusOK, items)
 }
 
@@ -56,6 +64,8 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 	if item == nil {
 		http.Error(w, "Item not found", http.StatusNotFound)
 	}
+
+	w.Header().Set("Cache-Control", "private, max-age=5")
 	writeJson(w, http.StatusOK, item)
 }
 
@@ -109,6 +119,7 @@ func (h *Handler) GetOrderByID(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Order not found", http.StatusNotFound)
 	}
 
+	w.Header().Set("Cache-Control", "private, max-age=5")
 	writeJson(w, http.StatusOK, order)
 }
 
@@ -134,11 +145,12 @@ func (h *Handler) GetUserOrders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	w.Header().Set("Cache-Control", "private, max-age=5")
 	writeJson(w, http.StatusOK, userOrders)
 }
 
-func writeJson(writer http.ResponseWriter, statusCode int, data any) {
-	writer.Header().Add("Content-Type", "application/json")
-	writer.WriteHeader(statusCode)
-	json.NewEncoder(writer).Encode(data)
+func writeJson(w http.ResponseWriter, statusCode int, data any) {
+	w.Header().Add("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
+	json.NewEncoder(w).Encode(data)
 }

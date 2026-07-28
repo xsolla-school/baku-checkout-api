@@ -4,6 +4,7 @@ import (
 	"checkout-api/models"
 	"checkout-api/payment"
 	"fmt"
+	"sort"
 )
 
 type Store struct {
@@ -28,6 +29,7 @@ func NewStore() *Store {
 	store.Items[1] = &models.Item{
 		ID:          1,
 		Name:        "Laptop",
+		Category:    "electronics",
 		Description: "Laptop",
 		Price:       120000,
 		Stock:       10,
@@ -35,6 +37,7 @@ func NewStore() *Store {
 	store.Items[2] = &models.Item{
 		ID:          2,
 		Name:        "Mouse",
+		Category:    "electronics",
 		Description: "Mouse",
 		Price:       2500,
 		Stock:       10,
@@ -42,6 +45,7 @@ func NewStore() *Store {
 	store.Items[3] = &models.Item{
 		ID:          3,
 		Name:        "Keyboard",
+		Category:    "electronics",
 		Description: "Keyboard",
 		Price:       8000,
 		Stock:       10,
@@ -95,11 +99,25 @@ func NewStore() *Store {
 	return store
 }
 
-func (store *Store) GetItems() []*models.Item {
+func (store *Store) GetItems(filterRequest models.FilterRequest) []*models.Item {
 	items := make([]*models.Item, 0, len(store.Items))
+
 	for _, item := range store.Items {
+
+		if filterRequest.Category != "" && item.Category != filterRequest.Category {
+
+			continue
+		}
+
 		items = append(items, item)
 	}
+
+	if filterRequest.Sort == "price" {
+		sort.Slice(items, func(i, j int) bool {
+			return items[i].Price < items[j].Price
+		})
+	}
+
 	return items
 }
 func (store *Store) GetItemByID(id int) *models.Item {
