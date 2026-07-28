@@ -12,10 +12,11 @@ func main() {
 
 	itemStore := store.NewStore()
 	handler := handlers.NewHandler(itemStore)
-	mux.HandleFunc("/items", handler.GetItems)
-	mux.HandleFunc("/items/", handler.GetItemByID)
-	mux.HandleFunc("/order", handler.CreateOrder)
+	mux.HandleFunc("GET /items", handler.GetItems)
+	mux.HandleFunc("GET /items/{id}", handler.GetItemByID)
+	mux.HandleFunc("POST /order", handler.CreateOrder)
 	mux.HandleFunc("GET /users/{id}/orders", handler.GetOrdersByUserId)
+	mux.HandleFunc("POST /order/{id}/pay", handler.MakePayment)
 
 	log.Fatal(http.ListenAndServe(":8080", mux))
 

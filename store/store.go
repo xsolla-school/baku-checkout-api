@@ -16,7 +16,7 @@ func NewStore() *Store {
 	store := &Store{
 		Items:       make(map[int]*models.Item),
 		Orders:      make(map[int]*models.Order),
-		NextOrderId: 1,
+		NextOrderId: 4,
 	}
 
 	store.Items[1] = &models.Item{
@@ -131,4 +131,9 @@ func (store *Store) GetOrdersByUserId(userId int) []*models.Order {
 	}
 
 	return userOrders
+}
+
+func (store *Store) GetOrderById(id int) *models.Order {
+	order := store.Orders[id]
+	return order
 }

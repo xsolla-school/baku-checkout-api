@@ -5,9 +5,12 @@ import (
 	"checkout-api/models"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
+	"math/rand"
 	"net/http"
 	"strconv"
-	"strings"
+	"time"
 )
 
 // Implement HTTP handlers:
@@ -20,6 +23,7 @@ type ItemStore interface {
 	GetItem(id int) *models.Item
 	CreateOrder(userID int, items []*models.LineItem, total int, status string) *models.Order
 	GetOrdersByUserId(userId int) []*models.Order
+	GetOrderById(id int) *models.Order
 }
 
 type Handler struct {
@@ -42,12 +46,7 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 }
 
 func (handler *Handler) GetItemByID(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != http.MethodGet {
-		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
-		return
-	}
-
-	idStr := strings.TrimPrefix(request.URL.Path, "/items/")
+	idStr := request.PathValue("id")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
 		http.Error(writer, "invalid item id", http.StatusBadRequest)
@@ -63,11 +62,6 @@ func (handler *Handler) GetItemByID(writer http.ResponseWriter, request *http.Re
 	writeJson(writer, http.StatusOK, item)
 }
 func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != http.MethodPost {
-		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
-		return
-	}
-
 	var requestBody dto.CreateOrderRequest
 	if err := json.NewDecoder(request.Body).Decode(&requestBody); err != nil {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
@@ -144,6 +138,56 @@ func (handler *Handler) GetOrdersByUserId(writer http.ResponseWriter, request *h
 	}
 
 	writeJson(writer, http.StatusOK, userOrders)
+}
+
+func (handler *Handler) MakePayment(writer http.ResponseWriter, request *http.Request) {
+	const maxRetries = 5
+	baseDelay := 100 * time.Millisecond
+	maxDelay := 5 * time.Second
+	orderIdStr := request.PathValue("id")
+	orderId, err := strconv.Atoi(orderIdStr)
+
+	if err != nil {
+		http.Error(writer, "invalid order id", http.StatusBadRequest)
+		return
+	}
+
+	order := handler.itemStore.GetOrderById(orderId)
+	if order == nil {
+		http.Error(writer, "order not found", http.StatusNotFound)
+		return
+	}
+
+	for attempt := 0; attempt < maxRetries; attempt++ {
+		err = makeMockPayment()
+		if err == nil {
+			break
+		}
+		if attempt == maxRetries-1 {
+			writeJson(writer, http.StatusPaymentRequired, struct{ message string }{message: "Payment limit exceeded"})
+			break
+		}
+
+		backoffTime := baseDelay * time.Duration(math.Pow(2, float64(attempt)))
+		if backoffTime > maxDelay {
+			backoffTime = maxDelay
+		}
+
+		fmt.Printf("Attempt %d failed, waiting %v before next retry...\n", attempt+1, backoffTime)
+		time.Sleep(backoffTime)
+	}
+
+	order.Status = "paid"
+	writeJson(writer, http.StatusOK, order)
+
+}
+
+func makeMockPayment() error {
+	if rand.Intn(10) < 7 {
+		return errors.New("temporary failure")
+	}
+	fmt.Println("Payment succeeded!")
+	return nil
 }
 
 func writeJson(writer http.ResponseWriter, statusCode int, data any) {
