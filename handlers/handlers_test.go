@@ -214,3 +214,50 @@ func TestGetUserOrders(t *testing.T) {
 		})
 	}
 }
+
+func TestGetOrderByID(t *testing.T) {
+
+	s := store.NewStore()
+	h := NewHandler(s)
+
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "valid order",
+			method:     http.MethodGet,
+			path:       "/orders/1",
+			wantStatus: http.StatusOK,
+			wantBody:   `{"id":1,"user_id":1,"line_items":[{"item_id":1,"quantity":1,"price":120000},{"item_id":2,"quantity":2,"price":2500}],"total_price":125000,"status":"paid"}`,
+		},
+		{
+			name:       "invalid ID",
+			method:     http.MethodGet,
+			path:       "/orders/abc",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "wrong method",
+			method:     http.MethodPost,
+			path:       "/orders/1",
+			wantStatus: http.StatusMethodNotAllowed,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			w := httptest.NewRecorder()
+			h.GetOrderByID(w, req)
+			if w.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
+			}
+			if tt.wantBody != "" && !strings.Contains(w.Body.String(), tt.wantBody) {
+				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
+			}
+		})
+	}
+}

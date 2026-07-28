@@ -14,6 +14,7 @@ type ItemStore interface {
 	CreateOrder(userID int, items []models.LineItem) (*models.Order, error)
 	GetOrderByID(id int) *models.Order
 	GetUserOrders(userID int) []*models.Order
+	CancelOrder(orderId int) error
 }
 
 type Handler struct {
@@ -147,6 +148,32 @@ func (h *Handler) GetUserOrders(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Cache-Control", "private, max-age=5")
 	writeJson(w, http.StatusOK, userOrders)
+}
+
+func (h *Handler) CancelOrder(w http.ResponseWriter, r *http.Request) {
+
+	if r.Method != http.MethodPost {
+		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
+		return
+	}
+
+	idStr := r.PathValue("id")
+
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		http.Error(w, "Invalid order ID", http.StatusBadRequest)
+		return
+	}
+
+	er := h.itemStore.CancelOrder(id)
+
+	if er != nil {
+		http.Error(w, "Order not found", http.StatusNotFound)
+		return
+
+	}
+
+	writeJson(w, http.StatusOK, er)
 }
 
 func writeJson(w http.ResponseWriter, statusCode int, data any) {

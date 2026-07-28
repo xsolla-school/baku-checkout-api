@@ -130,7 +130,7 @@ func (store *Store) CreateOrder(userID int, items []models.LineItem) (*models.Or
 
 	store.mu.Lock()
 	defer store.mu.Unlock()
-	
+
 	total := 0
 
 	for _, lineItem := range items {
@@ -148,14 +148,14 @@ func (store *Store) CreateOrder(userID int, items []models.LineItem) (*models.Or
 
 	}
 
-	if err := payment.PaymentWithRetry(); err != nil {
+	if err := payment.WithRetry(); err != nil {
 		return nil, fmt.Errorf("could not process order: %w", err)
 	}
 
 	for _, lineItem := range items {
 		itm := store.GetItemByID(lineItem.ItemID)
 
-		err := store.UpdateStock(itm.ID, itm.Stock-lineItem.Quantity)
+		err := store.updateStockInternal(itm.ID, itm.Stock-lineItem.Quantity)
 
 		if err != nil {
 			return nil, err
@@ -193,7 +193,48 @@ func (store *Store) GetUserOrders(id int) []*models.Order {
 	return orders
 }
 
-func (store *Store) UpdateStock(itemID int, stock int) error {
+func (store *Store) CancelOrder(orderId int) error {
+
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	order := store.GetOrderByID(orderId)
+
+	if order == nil {
+		return fmt.Errorf("order not found")
+	}
+
+	if err := payment.Refund(); err != nil {
+		return fmt.Errorf("could not process Refund: %w", err)
+	}
+
+	for _, lineItem := range order.Items {
+		existItem := store.GetItemByID(lineItem.ItemID)
+
+		if existItem == nil {
+			return fmt.Errorf("item %d not found", lineItem.ItemID)
+		}
+
+		err := store.updateStockInternal(lineItem.ItemID, lineItem.Quantity+existItem.Stock)
+		if err != nil {
+			return err
+		}
+	}
+
+	delete(store.Orders, orderId)
+
+	return nil
+
+}
+
+func (store *Store) UpdateStock(id int, stock int) error {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	return store.updateStockInternal(id, stock)
+}
+
+func (store *Store) updateStockInternal(itemID int, stock int) error {
 
 	item := store.GetItemByID(itemID)
 
