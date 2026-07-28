@@ -55,9 +55,22 @@ func (store *Store) GetItem(id int) *models.Item {
 	item := store.Items[id]
 	return item
 }
+
 func (store *Store) CreateOrder(userID int,
-	items []models.LineItem,
+	items []*models.LineItem,
 	total int,
 	status string) *models.Order {
-	return nil
+
+	order := &models.Order{
+		ID:         store.NextOrderId,
+		UserID:     userID,
+		Items:      items,
+		TotalPrice: total,
+		Status:     status,
+	}
+
+	store.Orders[store.NextOrderId] = order
+	store.NextOrderId++
+
+	return order
 }

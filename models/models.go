@@ -18,9 +18,9 @@ type LineItem struct {
 	Price    int `json:"price"`
 }
 type Order struct {
-	ID         int        `json:"id"`
-	UserID     int        `json:"user_id"`
-	Items      []LineItem `json:"line_items"`
-	TotalPrice int        `json:"total_price"`
-	Status     string     `json:"status"`
+	ID         int         `json:"id"`
+	UserID     int         `json:"user_id"`
+	Items      []*LineItem `json:"line_items"`
+	TotalPrice int         `json:"total_price"`
+	Status     string      `json:"status"`
 }
