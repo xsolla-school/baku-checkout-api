@@ -5,9 +5,11 @@ import (
 	"checkout-api/payment"
 	"fmt"
 	"sort"
+	"sync"
 )
 
 type Store struct {
+	mu          sync.Mutex
 	Items       map[int]*models.Item
 	Orders      map[int]*models.Order
 	Users       map[int]*models.User
@@ -126,6 +128,9 @@ func (store *Store) GetItemByID(id int) *models.Item {
 
 func (store *Store) CreateOrder(userID int, items []models.LineItem) (*models.Order, error) {
 
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	
 	total := 0
 
 	for _, lineItem := range items {
