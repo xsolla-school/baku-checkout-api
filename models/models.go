@@ -36,3 +36,7 @@ type FilterRequest struct {
 	Category string `json:"category"`
 	Sort     string `json:"sort"`
 }
+
+type UpdateStockRequest struct {
+	Stock int `json:"stock"`
+}

@@ -15,6 +15,7 @@ type ItemStore interface {
 	GetOrderByID(id int) *models.Order
 	GetUserOrders(userID int) []*models.Order
 	CancelOrder(orderId int) error
+	UpdateStock(id int, stock int) error
 }
 
 type Handler struct {
@@ -51,7 +52,7 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	idStr := strings.TrimPrefix(r.URL.Path, "/items/")
+	idStr := r.PathValue("id")
 
 	id, err := strconv.Atoi(idStr)
 
@@ -171,6 +172,35 @@ func (h *Handler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Order not found", http.StatusNotFound)
 		return
 
+	}
+
+	writeJson(w, http.StatusOK, er)
+}
+
+func (h *Handler) UpdateStock(w http.ResponseWriter, r *http.Request) {
+
+	if r.Method != http.MethodPatch {
+		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req models.UpdateStockRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	idStr := r.PathValue("id")
+	id, err := strconv.Atoi(idStr)
+
+	if err != nil {
+		http.Error(w, "Invalid order ID", http.StatusBadRequest)
+		return
+	}
+
+	er := h.itemStore.UpdateStock(id, req.Stock)
+	if er != nil {
+		return
 	}
 
 	writeJson(w, http.StatusOK, er)
