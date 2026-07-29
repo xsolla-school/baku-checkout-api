@@ -110,6 +110,12 @@ func mockPayment() error {
 }
 
 func (store *Store) CreateOrder(req dto.CreateOrderRequest) (*models.Order, error) {
+	for _, item := range req.Items {
+		if store.GetItem(item.ItemID) == nil {
+			return nil, errors.New("item not found")
+		}
+	}
+
 	delay := 100 * time.Millisecond
 
 	var err error

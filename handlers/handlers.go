@@ -95,12 +95,22 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	order, err := handler.itemStore.CreateOrder(req)
+	_, err := handler.itemStore.CreateOrder(req)
 	if err != nil {
+		if err.Error() == "item not found" {
+			http.Error(writer, "not found", http.StatusBadRequest)
+			return
+		}
+
 		http.Error(writer, fmt.Errorf("%s: %w", http.StatusText(http.StatusInternalServerError), err).Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJson(writer, http.StatusOK, order)
+
+	writeJson(writer, http.StatusCreated, struct {
+		Status string `json:"status"`
+	}{
+		Status: "paid",
+	})
 }
 
 func (handler *Handler) GetOrdersByUserID(writer http.ResponseWriter, request *http.Request) {
