@@ -11,7 +11,9 @@ func main() {
 	itemStore := store.NewStore()
 	handler := handlers.NewHandler(itemStore)
 	http.HandleFunc("/items", handler.GetItems)
-	http.HandleFunc("/items/", handler.GetItemByID)
+	http.HandleFunc("/items/", handler.GetItemById)
+	http.HandleFunc("/orders", handler.CreateOrder)
+	http.HandleFunc("/users/", handler.GetOrdersByUserId)
 
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
