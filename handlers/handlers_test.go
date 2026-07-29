@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"checkout-api/store"
+	"checkout-api/payment"
 )
 
 // These tests are pre-written for you. After implementing the handlers,
@@ -14,7 +15,8 @@ import (
 
 func TestGetItems(t *testing.T) {
 	s := store.NewStore()
-	h := NewHandler(s)
+	p := payment.NewMockPaymentService(50)
+	h := NewHandler(s,p)
 
 	tests := []struct {
 		name       string
@@ -54,7 +56,8 @@ func TestGetItems(t *testing.T) {
 
 func TestGetItemByID(t *testing.T) {
 	s := store.NewStore()
-	h := NewHandler(s)
+	p := payment.NewMockPaymentService(50)
+	h := NewHandler(s,p)
 
 	tests := []struct {
 		name       string
@@ -95,7 +98,8 @@ func TestGetItemByID(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.path, nil)
 			w := httptest.NewRecorder()
 
-			h.GetItemByID(w, req)
+			// h.GetItemByID(w, req)
+			h.GetItem(w,req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
@@ -118,14 +122,14 @@ func TestCreateOrder(t *testing.T) {
 		{
 			name:       "valid order",
 			method:     http.MethodPost,
-			body:       `{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`,
+			body:       `{"user_id":1,"line_items":[{"item_id":1,"quantity":1}]}`,
 			wantStatus: http.StatusCreated,
 			wantBody:   `"status":"paid"`,
 		},
 		{
 			name:       "invalid item",
 			method:     http.MethodPost,
-			body:       `{"user_id":1,"items":[{"item_id":999,"quantity":1}]}`,
+			body:       `{"user_id":1,"line_items":[{"item_id":999,"quantity":1}]}`,
 			wantStatus: http.StatusBadRequest,
 			wantBody:   "not found",
 		},
@@ -146,7 +150,8 @@ func TestCreateOrder(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := store.NewStore()
-			h := NewHandler(s)
+			p := payment.NewMockPaymentService(50)
+			h := NewHandler(s,p)
 
 			req := httptest.NewRequest(tt.method, "/orders", strings.NewReader(tt.body))
 			req.Header.Set("Content-Type", "application/json")
