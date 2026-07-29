@@ -18,6 +18,7 @@ import (
 type Store struct {
 	Items       map[int]*models.Item
 	Orders      map[int]*models.Order
+	Carts       map[int]*models.Cart
 	NextOrderId int
 }
 
@@ -26,6 +27,7 @@ func NewStore() *Store {
 		Items:       make(map[int]*models.Item),
 		Orders:      make(map[int]*models.Order),
 		NextOrderId: 1,
+		Carts:       make(map[int]*models.Cart),
 	}
 
 	store.Items[1] = &models.Item{
@@ -156,4 +158,12 @@ func (store *Store) GetOrdersByUserID(userID int) []*models.Order {
 	}
 
 	return orders
+}
+
+func (store *Store) CreateUserCart(cart *models.Cart) {
+	store.Carts[cart.UserID] = cart
+}
+
+func (store *Store) GetUserCart(userID int) *models.Cart {
+	return store.Carts[userID]
 }
