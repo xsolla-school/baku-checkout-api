@@ -1,6 +1,9 @@
 package main
 
 import (
+	"log"
+	"net/http"
+
 	"checkout-api/handlers"
 	"checkout-api/store"
 	"checkout-api/payment"
@@ -9,14 +12,24 @@ import (
 )
 
 func main() {
-	itemStore := store.NewStore()
-	paymentService := payment.NewMockPaymentService(50)
-	handler := handlers.NewHandler(itemStore,paymentService)
-	
-	http.HandleFunc("/items", handler.GetItems)
-	http.HandleFunc("/items/{id}", handler.GetItem)
-	http.HandleFunc("/orders", handler.CreateOrder)
-	http.HandleFunc("/users/{id}/orders", handler.GetOrderByUserID)
-	
+	s := store.NewStore()
+	h := handlers.NewHandler(s)
+
+	http.HandleFunc("/user/cart",
+		func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodGet:
+				h.GetUserCart(w, r)
+			case http.MethodPost:
+				h.CreateUserCartAndAddItems(w, r)
+			default:
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			}
+		})
+
+	http.HandleFunc("/items", h.GetItems)
+	http.HandleFunc("/items/", h.GetItemByID)
+	http.HandleFunc("/orders", h.CreateOrder)
+
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
