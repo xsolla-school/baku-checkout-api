@@ -3,12 +3,8 @@ package main
 import (
 	"log"
 	"net/http"
-
 	"checkout-api/handlers"
 	"checkout-api/store"
-	"checkout-api/payment"
-	"log"
-	"net/http"
 )
 
 func main() {
