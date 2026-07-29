@@ -261,3 +261,59 @@ func TestGetOrderByID(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateStock(t *testing.T) {
+	s := store.NewStore()
+	h := NewHandler(s)
+
+	tests := []struct {
+		name       string
+		method     string
+		body       string
+		path       string
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "valid stock",
+			method:     http.MethodPatch,
+			body:       `{"id":1, "stock":120000}`,
+			path:       "/items/1",
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "invalid ID",
+			method:     http.MethodPatch,
+			path:       "/items/abc",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "wrong method",
+			method:     http.MethodPost,
+			path:       "/items/1",
+			wantStatus: http.StatusMethodNotAllowed,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+
+			mux.HandleFunc("/items/{id}", h.UpdateStock)
+
+			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body))
+			w := httptest.NewRecorder()
+
+			mux.ServeHTTP(w, req)
+
+			if w.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
+
+			}
+			if tt.wantBody != "" && !strings.Contains(w.Body.String(), tt.wantBody) {
+				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
+
+			}
+
+		})
+	}
+}
