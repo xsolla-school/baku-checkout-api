@@ -10,7 +10,11 @@ import (
 func main() {
 	itemStore := store.NewStore()
 	handler := handlers.NewHandler(itemStore)
+
 	http.HandleFunc("/items", handler.GetItems)
-	
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	http.HandleFunc("/items/{id}", handler.GetItem)
+
+	http.HandleFunc("/orders", handler.CreateOrder)
+
+	log.Fatal(http.ListenAndServe(":8081", nil))
 }
