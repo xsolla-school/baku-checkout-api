@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"bytes"
 	"checkout-api/models"
 	"cmp"
 	"encoding/json"
@@ -101,8 +102,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	}
 
 	var orderPayload CreateOrderRequest
-	err := json.NewDecoder(request.Body).Decode(&orderPayload)
-	if err != nil {
+	if err := json.NewDecoder(request.Body).Decode(&orderPayload); err != nil {
 		http.Error(writer, "Invalid order payload", http.StatusBadRequest)
 		return
 	}
@@ -189,7 +189,13 @@ func makeMockPayment() bool {
 }
 
 func writeJson(writer http.ResponseWriter, statusCode int, data any) {
-	writer.Header().Add("Content-Type", "application/json")
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(data); err != nil {
+		http.Error(writer, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+		return
+	}
+
+	writer.Header().Set("Content-Type", "application/json")
 	writer.WriteHeader(statusCode)
-	json.NewEncoder(writer).Encode(data)
+	writer.Write(buf.Bytes())
 }
