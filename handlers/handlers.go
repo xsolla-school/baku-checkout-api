@@ -9,7 +9,9 @@ import (
 	"math"
 	"math/rand"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -36,15 +38,66 @@ func NewHandler(itemStore ItemStore) *Handler {
 	}
 }
 func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != "GET" {
-		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
-			http.StatusMethodNotAllowed)
-		return
-	}
+	queryParams := request.URL.Query()
+	category := queryParams.Get("category")
+	sortBy := queryParams.Get("sort")
+
 	items := handler.itemStore.GetItems()
-	writeJson(writer, http.StatusOK, items)
+	sortedItems := make([]*models.Item, 0)
+
+	if category != "" {
+		for _, item := range items {
+			if item.Category == category {
+				sortedItems = append(sortedItems, item)
+			}
+		}
+	} else {
+		sortedItems = slices.Clone(items)
+	}
+
+	if sortBy != "" {
+		if sortBy == "id" {
+			slices.SortFunc(sortedItems, sortById)
+		}
+
+		if sortBy == "name" {
+			slices.SortFunc(sortedItems, sortByName)
+		}
+
+		if sortBy == "price" {
+			slices.SortFunc(sortedItems, sortByPrice)
+		}
+	}
+	fmt.Println(sortedItems)
+
+	writer.Header().Set("Cache-Control", "public, max-age=1500")
+	fmt.Println("request sending")
+	writeJson(writer, http.StatusOK, sortedItems)
 }
 
+func sortById(x, y *models.Item) int {
+	if x.ID < y.ID {
+		return -1
+	}
+	if x.ID > y.ID {
+		return 1
+	}
+	return 0
+}
+
+func sortByName(x, y *models.Item) int {
+	return strings.Compare(x.Name, y.Name)
+}
+
+func sortByPrice(x, y *models.Item) int {
+	if x.Price < y.Price {
+		return -1
+	}
+	if x.Price > y.Price {
+		return 1
+	}
+	return 0
+}
 func (handler *Handler) GetItemByID(writer http.ResponseWriter, request *http.Request) {
 	idStr := request.PathValue("id")
 	id, err := strconv.Atoi(idStr)

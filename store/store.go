@@ -25,6 +25,7 @@ func NewStore() *Store {
 		Description: "Laptop",
 		Price:       120000,
 		StockSize:   100,
+		Category:    "electronics",
 	}
 	store.Items[2] = &models.Item{
 		ID:          2,
@@ -32,6 +33,7 @@ func NewStore() *Store {
 		Description: "Mouse",
 		Price:       2500,
 		StockSize:   100,
+		Category:    "electronics",
 	}
 	store.Items[3] = &models.Item{
 		ID:          3,
@@ -39,6 +41,25 @@ func NewStore() *Store {
 		Description: "Keyboard",
 		Price:       8000,
 		StockSize:   100,
+		Category:    "electronics",
+	}
+
+	store.Items[4] = &models.Item{
+		ID:          4,
+		Name:        "T-short",
+		Description: "T-short",
+		Price:       12000,
+		StockSize:   100,
+		Category:    "clothes",
+	}
+
+	store.Items[5] = &models.Item{
+		ID:          5,
+		Name:        "shorts",
+		Description: "shorts",
+		Price:       3500,
+		StockSize:   100,
+		Category:    "clothes",
 	}
 
 	store.Orders[1] = &models.Order{
