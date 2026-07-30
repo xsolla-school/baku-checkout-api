@@ -50,3 +50,6 @@ type UpdateCartItemRequest struct {
 type DeleteCartItemRequest struct {
 	UserID int `json:"user_id"`
 }
+type CreateOrderFromCartRequest struct {
+	UserID int `json:"user_id"`
+}

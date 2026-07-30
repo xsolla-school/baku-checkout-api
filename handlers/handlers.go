@@ -27,6 +27,7 @@ type ItemStore interface {
 	GetUserCart(userID int) *models.Cart
 	UpdateCartItem(userID int, itemID int, quantity int) *models.Cart
 	DeleteCartItem(userID int, itemID int)
+	CreateOrderFromCart(cart *models.Cart, total int) *models.Order
 }
 type Handler struct {
 	itemStore ItemStore
@@ -331,4 +332,39 @@ func (handler *Handler) DeleteCartItem(writer http.ResponseWriter, request *http
 		itemID,
 	)
 	writer.WriteHeader(http.StatusNoContent)
+}
+
+func (handler *Handler) CreateOrderFromCart(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != "POST" {
+		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+	var requestBody models.CreateOrderFromCartRequest
+
+	err := json.NewDecoder(request.Body).Decode(&requestBody)
+	if err != nil {
+		http.Error(writer, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+		return
+	}
+
+	cart, status, message := handler.validateUserCart(requestBody.UserID)
+	if cart == nil {
+		http.Error(writer, message, status)
+		return
+	}
+
+	total := 0
+
+	for _, item := range cart.Items {
+		total += item.Price * item.Quantity
+	}
+
+	paymentErr := payment.ChargeWithRetry(total)
+
+	if paymentErr != nil {
+		http.Error(writer, "payment failed", http.StatusPaymentRequired)
+		return
+	}
+	order := handler.itemStore.CreateOrderFromCart(cart, total)
+	writeJson(writer, http.StatusCreated, order)
 }

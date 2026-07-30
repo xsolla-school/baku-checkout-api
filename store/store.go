@@ -150,3 +150,18 @@ func (store *Store) DeleteCartItem(userID int, itemID int) {
 		delete(store.Carts, userID)
 	}
 }
+
+func (store *Store) CreateOrderFromCart(cart *models.Cart, total int) *models.Order {
+	order := &models.Order{
+		ID:         store.NextOrderId,
+		UserID:     cart.UserID,
+		Items:      cart.Items,
+		TotalPrice: total,
+		Status:     "paid",
+	}
+	store.Orders[order.ID] = order
+	store.NextOrderId += 1
+	delete(store.Carts, cart.UserID)
+
+	return order
+}
