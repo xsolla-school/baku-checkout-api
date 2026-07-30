@@ -1,0 +1,30 @@
+info:
+  name: POST_user_orders
+  type: http
+  seq: 8
+
+http:
+  method: POST
+  url: "{{base_url}}/user/orders"
+  headers:
+    - name: Idempotency-Key
+      value: "{{idempotencyKey}}"
+  body:
+    type: json
+    data: |-
+      {
+        "user_id": 1
+      }
+  auth: inherit
+
+runtime:
+  variables:
+    - name: idempotencyKey
+      value: "550e8400-e29b-41d4-a716-446655440000"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+​

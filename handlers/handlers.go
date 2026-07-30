@@ -25,7 +25,7 @@ type ItemStore interface {
 	UpdateUserCartItem(id int,itemID int, quantity int) (*models.Cart, error)
 	RemoveItemFromCart(userID int, itemID int) *models.Cart
 	GetIdempotencyRecord(key string) *models.IdempotencyRecord
-	SetIdempotencyRecord(key string, record models.IdempotencyRecord)
+	SetIdempotencyRecord(key string, record *models.IdempotencyRecord)
 	DeleteUserCart(userID int)
 }
 
@@ -329,6 +329,7 @@ func (h *Handler) PlaceOrderFromCart(w http.ResponseWriter, r *http.Request){
 	idempotencyKey := r.Header.Get("Idempotency-Key")
 	if idempotencyKey == ""{
 		http.Error(w,"idempotency-key missing", http.StatusBadRequest)
+		return
 	}
 
 	bodyBytes, err := io.ReadAll(r.Body)
@@ -350,6 +351,7 @@ func (h *Handler) PlaceOrderFromCart(w http.ResponseWriter, r *http.Request){
         	return
 		}
 		http.Error(w, "idempotency key conflict", http.StatusConflict)
+		return
 	}
 
 	var req PlaceOrderRequest
@@ -357,4 +359,58 @@ func (h *Handler) PlaceOrderFromCart(w http.ResponseWriter, r *http.Request){
     	http.Error(w, "invalid request body", http.StatusBadRequest)
     	return
 	}
+
+	cart := h.store.GetUserCart(req.UserID)
+	if cart == nil {
+		http.Error(w,"cart not found", http.StatusNotFound)
+		return
+	}
+
+	if len(cart.Items) == 0 {
+		http.Error(w,"cart is empty", http.StatusBadRequest)
+		return
+	}
+
+	total := 0
+	for _, li := range cart.Items {
+    	storeItem := h.store.GetItem(li.ItemID)
+    	if storeItem == nil {
+    	    http.Error(w, fmt.Sprintf("item %d not found", li.ItemID), http.StatusBadRequest)
+    	    return
+    	}
+    	total += storeItem.Price * li.Quantity
+	}
+	paymentResult := mockProcessPayment(total)
+	status := "paid"
+	if !paymentResult.Success{
+		status = "failed"
+	}
+
+	order := h.store.CreateOrder(req.UserID,cart.Items,total,status)
+
+	resp := map[string]any{
+		"order": order,
+		"payment": paymentResult,
+	}
+
+	statusCode := http.StatusCreated
+	if !paymentResult.Success{
+		statusCode = http.StatusPaymentRequired
+	} else {
+		h.store.DeleteUserCart(req.UserID) // Delete cart on success
+	}
+
+	respBody, _ := json.Marshal(resp)
+
+	h.store.SetIdempotencyRecord(idempotencyKey, &models.IdempotencyRecord{
+		RequestHash: 	hashStr,
+		StatusCode:		statusCode,
+		ResponseBody: 	respBody,
+		ExpiresAt:  	time.Now().Add(time.Hour*24),
+	})
+
+	// writeJSON(w,statusCode,respBody) json already encoded
+	w.WriteHeader(statusCode)
+	w.Write(respBody)
+
 }

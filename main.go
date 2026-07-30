@@ -36,7 +36,7 @@ func main() {
 			}
 		})
 	
-	
+	http.HandleFunc("/user/orders", h.PlaceOrderFromCart)
 
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)

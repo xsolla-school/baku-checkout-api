@@ -10,8 +10,8 @@ http:
     type: json
     data: |-
       {
-        "user_id": 13,
-        "quantity":100
+        "user_id": 1,
+        "quantity":3
       }
   auth: inherit
 
@@ -25,4 +25,3 @@ settings:
   timeout: 0
   followRedirects: true
   maxRedirects: 5
-​

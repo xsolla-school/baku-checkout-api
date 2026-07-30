@@ -3,6 +3,7 @@ package store
 import (
 	"checkout-api/models"
 	"errors"
+	"time"
 )
 
 // Store is an in-memory store for items and orders.
@@ -95,12 +96,20 @@ func (s *Store) DeleteUserCart(userID int) {
 }
 
 func (s *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord{
-	return s.idempotency[key]
+	rec, ok := s.idempotency[key]
+	if !ok {
+		return nil
+	}
+	if time.Now().After(rec.ExpiresAt){
+		delete(s.idempotency,key)
+		return nil
+	}
+	return rec
 }
 
-func (s *Store) SetIdempotencyRecord(key string, record models.IdempotencyRecord) {
+func (s *Store) SetIdempotencyRecord(key string, record *models.IdempotencyRecord) {
 	
-	s.idempotency[key] = &record
+	s.idempotency[key] = record
 }
 
 func (s *Store) RemoveItemFromCart(userID int, itemID int) *models.Cart {
