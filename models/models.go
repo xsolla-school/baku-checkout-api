@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 // Define your domain models here:
 // - Item: ID (int), Name (string), Description (string), Price (int, in cents), Stock (int)
 // - LineItem: ItemID (int), Quantity (int), Price (int)
@@ -11,6 +13,7 @@ type Item struct {
 	Description string `json:"description"`
 	Price       int    `json:"price"`
 	StockSize   int    `json:"stock_size"`
+	Category    string `json:"category"`
 }
 type LineItem struct {
 	ItemID   int `json:"item_id"`
@@ -23,4 +26,17 @@ type Order struct {
 	Items      []LineItem `json:"line_items"`
 	TotalPrice int        `json:"total_price"`
 	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+type User struct {
+	ID        int    `json:"id"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+}
+
+type Cart struct {
+	ID     string     `json:"id"`
+	UserID int        `json:"user_id"`
+	Items  []LineItem `json:"items"`
 }
