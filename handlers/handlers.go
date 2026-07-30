@@ -4,6 +4,7 @@ import (
 	"checkout-api/dto"
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"net/http"
 	"slices"
 	"strconv"
@@ -23,14 +24,23 @@ type ItemStore interface {
 	DeleteCart(userId int)
 }
 
+type KeyStore interface {
+	GetResponse(key string) *dto.PaymentResponse
+	SaveResponse(key string, response *dto.PaymentResponse)
+}
+
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
-	store ItemStore
+	store    ItemStore
+	keyStore KeyStore
 }
 
 // NewHandler creates a Handler with the given store.
-func NewHandler(s ItemStore) *Handler {
-	return &Handler{store: s}
+func NewHandler(s ItemStore, keyStore KeyStore) *Handler {
+	return &Handler{
+		store:    s,
+		keyStore: keyStore,
+	}
 }
 
 // CreateOrderRequest is the payload for POST /orders.
@@ -317,12 +327,6 @@ func (h *Handler) DeleteItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	//item := userCart.Items[id]
-	//if item == nil {
-	//	http.Error(w, "item not found", http.StatusNotFound)
-	//	return
-	//}
-
 	itemIndex := -1
 	for i, item := range userCart.Items {
 		if item.ItemID == id {
@@ -342,6 +346,77 @@ func (h *Handler) DeleteItem(w http.ResponseWriter, r *http.Request) {
 		userCart.Items = slices.Delete(userCart.Items, itemIndex, itemIndex+1)
 	}
 
-	fmt.Println(&userCart)
 	writeJSON(w, http.StatusNoContent, nil)
+}
+
+func (h *Handler) MakePayment(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	idempotencyKey := r.Header.Get("X-Idempotency-Key")
+	if idempotencyKey == "" {
+		http.Error(w, "missing X-Idempotency-Key", http.StatusBadRequest)
+		return
+	}
+
+	userIDStr := r.Header.Get("X-User-ID")
+	userID, err := strconv.Atoi(userIDStr)
+	if userIDStr == "" {
+		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
+		return
+	}
+
+	response := h.keyStore.GetResponse(idempotencyKey)
+
+	if response != nil {
+		if userID != response.UserId {
+			http.Error(w, "conflict in request body", http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusOK, response)
+		return
+	}
+
+	if err != nil {
+		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+		return
+	}
+
+	userCart := h.store.GetUserCart(userID)
+	if userCart == nil {
+		http.Error(w, "cart for user not found", http.StatusNotFound)
+		return
+	}
+
+	response = &dto.PaymentResponse{
+		UserId:     userID,
+		Items:      userCart.Items,
+		TotalPrice: calculateTotal(userCart.Items),
+		Status:     makeMockPayment(),
+	}
+
+	httpStatus := http.StatusCreated
+	if response.Status == "failed" {
+		httpStatus = http.StatusPaymentRequired
+	}
+
+	h.keyStore.SaveResponse(idempotencyKey, response)
+	writeJSON(w, httpStatus, response)
+}
+
+func makeMockPayment() string {
+	if rand.Intn(10) < 7 {
+		return "paid"
+	}
+	return "failed"
+}
+
+func calculateTotal(items []*models.LineItem) int {
+	total := 0
+	for _, item := range items {
+		total += item.Quantity
+	}
+	return total
 }

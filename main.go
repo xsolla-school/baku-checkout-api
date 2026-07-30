@@ -10,7 +10,8 @@ import (
 
 func main() {
 	s := store.NewStore()
-	h := handlers.NewHandler(s)
+	idempotencyKeyStore := store.NewIdempotencyKeyStore()
+	h := handlers.NewHandler(s, idempotencyKeyStore)
 
 	http.HandleFunc("/user/cart",
 		func(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +40,8 @@ func main() {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			}
 		})
+
+	http.HandleFunc("/user/orders", h.MakePayment)
 
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
