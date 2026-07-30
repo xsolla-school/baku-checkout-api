@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,15 +27,16 @@ type ItemStore interface {
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
 	store               ItemStore
-	idempotencyRequests map[string]int
+	idempotencyRequests map[string]*CreateOrderRequest
 	idempotencyOrders   map[string]*CreateOrderResponse
 }
 
 // NewHandler creates a Handler with the given store.
 func NewHandler(s ItemStore) *Handler {
 	return &Handler{
-		store:             s,
-		idempotencyOrders: make(map[string]*CreateOrderResponse),
+		store:               s,
+		idempotencyRequests: make(map[string]*CreateOrderRequest),
+		idempotencyOrders:   make(map[string]*CreateOrderResponse),
 	}
 }
 
@@ -125,31 +127,25 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if v, ok := h.idempotencyRequests[idempotencyKey]; ok && v != req.UserID {
-		http.Error(w, "idempotency key collision", http.StatusConflict)
+	v, ok := h.idempotencyRequests[idempotencyKey]
+	if !ok {
+		h.idempotencyRequests[idempotencyKey] = &req
+	}
+	if ok && !reflect.DeepEqual(v, &req) {
+		http.Error(w, "idempotency key reused on a different request", http.StatusConflict)
 		return
 	}
 
 	if res, ok := h.idempotencyOrders[idempotencyKey]; ok && res.Payment.Success {
-		if res.Order.UserID != req.UserID {
-			http.Error(w, "idempotency key collision", http.StatusConflict)
-			return
-		}
 		w.Header().Set("Cache-Control", "max-age=86400")
 		writeJSON(w, http.StatusCreated, res)
 		return
 	}
 
-	cart := h.store.GetUserCart(req.UserID)
-	if cart == nil {
-		http.Error(w, "cart is empty", http.StatusNotFound)
-		return
-	}
-
 	// Validate and calculate total
 	total := 0
-	orderItems := make([]models.LineItem, 0, len(cart.Items))
-	for _, item := range cart.Items {
+	orderItems := make([]models.LineItem, 0, len(req.Items))
+	for _, item := range req.Items {
 		storeItem := h.store.GetItem(item.ItemID)
 		if storeItem == nil {
 			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
@@ -330,20 +326,19 @@ func (h *Handler) UpdateCartItemQuantity(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, cart)
 }
 
+type DeleteCartItemRequest struct {
+	UserID int `json:"user_id"`
+}
+
 func (h *Handler) DeleteCartItem(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	userIDStr := r.Header.Get("X-User-ID")
-	if userIDStr == "" {
-		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
-		return
-	}
-	userID, err := strconv.Atoi(userIDStr)
-	if err != nil {
-		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+	var req DeleteCartItemRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
 
@@ -354,7 +349,7 @@ func (h *Handler) DeleteCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(userID)
+	cart := h.store.GetUserCart(req.UserID)
 	if cart == nil {
 		http.Error(w, "cart is empty", http.StatusNotFound)
 		return
@@ -374,7 +369,7 @@ func (h *Handler) DeleteCartItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(cart.Items) == 0 {
-		h.store.DeleteUserCart(userID)
+		h.store.DeleteUserCart(req.UserID)
 	}
 
 	w.WriteHeader(http.StatusNoContent)
