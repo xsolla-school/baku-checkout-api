@@ -18,6 +18,7 @@ type ItemStore interface {
 	CreateOrder(idempotencyKey string, userID int, items []models.LineItem, total int, status string) *models.Order
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
+	DeleteCart(userID int) (string, error)
 
 	UpdateCartQuantity(userCart *models.Cart, itemID, quantity int) *models.Cart
 	DeleteItem(itemID int, userCart *models.Cart, userID int) string
@@ -145,6 +146,11 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	order := h.store.CreateOrder(idompotencyKey, req.UserID, orderItems, total, status)
 
 	if paymentResult.Success {
+		message, err := h.store.DeleteCart(req.UserID)
+		if err != nil {
+			http.Error(w, message, http.StatusInternalServerError)
+		}
+
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"order":   order,
 			"payment": paymentResult,
@@ -161,7 +167,10 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	err := json.NewEncoder(w).Encode(v)
+	if err != nil {
+		return
+	}
 }
 
 type CreateUserCartRequest struct {

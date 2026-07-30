@@ -3,6 +3,7 @@ package store
 import (
 	"checkout-api/models"
 	"fmt"
+	"time"
 )
 
 // Store is an in-memory store for items and orders.
@@ -11,7 +12,11 @@ type Store struct {
 	orders          map[int]*models.Order
 	nextOrderID     int
 	carts           map[int]*models.Cart
-	IdempotencyKeys map[string]*models.Order
+	idempotencyKeys map[string]*idempotencyStruct
+}
+type idempotencyStruct struct {
+	Order      *models.Order
+	expiration time.Time
 }
 
 // NewStore creates a Store pre-loaded with seed data.
@@ -21,12 +26,47 @@ func NewStore() *Store {
 		orders:          make(map[int]*models.Order),
 		nextOrderID:     1,
 		carts:           make(map[int]*models.Cart),
-		IdempotencyKeys: make(map[string]*models.Order),
+		idempotencyKeys: make(map[string]*idempotencyStruct),
 	}
 
 	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
 	s.items[2] = &models.Item{ID: 2, Name: "Mouse", Description: "Wireless mouse", Price: 2500, Stock: 50}
 	s.items[3] = &models.Item{ID: 3, Name: "Keyboard", Description: "Mechanical keyboard", Price: 8000, Stock: 30}
+	s.items[4] = &models.Item{
+		ID:          4,
+		Name:        "Monitor",
+		Description: "27-inch 4K UHD display",
+		Price:       35000, // $350.00
+		Stock:       20,
+	}
+	s.items[5] = &models.Item{
+		ID:          5,
+		Name:        "Headphones",
+		Description: "Noise-canceling wireless headphones",
+		Price:       15000, // $150.00
+		Stock:       40,
+	}
+	s.items[6] = &models.Item{
+		ID:          6,
+		Name:        "USB-C Hub",
+		Description: "7-in-1 USB-C multiport adapter",
+		Price:       4500, // $45.00
+		Stock:       75,
+	}
+	s.items[7] = &models.Item{
+		ID:          7,
+		Name:        "Webcam",
+		Description: "1080p HD streaming webcam with microphone",
+		Price:       6000, // $60.00
+		Stock:       30,
+	}
+	s.items[8] = &models.Item{
+		ID:          8,
+		Name:        "Desk Mat",
+		Description: "Extended anti-slip gaming mouse pad",
+		Price:       2000, // $20.00
+		Stock:       100,
+	}
 
 	return s
 }
@@ -48,9 +88,11 @@ func (s *Store) GetItem(id int) *models.Item {
 // CreateOrder creates a new order and returns it.
 func (s *Store) CreateOrder(idempotencyKey string, userID int, items []models.LineItem, total int, status string) *models.Order {
 
-	if exist, ok := s.IdempotencyKeys[idempotencyKey]; ok {
-		fmt.Println(*exist)
-		return exist
+	if exist, ok := s.idempotencyKeys[idempotencyKey]; ok {
+		if time.Now().Before(exist.expiration) {
+			return exist.Order
+		}
+		delete(s.idempotencyKeys, idempotencyKey)
 	}
 
 	orderResponse := &models.Order{
@@ -64,7 +106,7 @@ func (s *Store) CreateOrder(idempotencyKey string, userID int, items []models.Li
 	s.orders[orderResponse.ID] = orderResponse
 	s.nextOrderID++
 
-	s.IdempotencyKeys[idempotencyKey] = orderResponse
+	s.idempotencyKeys[idempotencyKey] = &idempotencyStruct{Order: orderResponse, expiration: time.Now().Add(24 * time.Hour)}
 	return orderResponse
 }
 
@@ -101,4 +143,12 @@ func (s *Store) DeleteItem(itemID int, userCart *models.Cart, userID int) string
 	}
 	userCart.Items = afterDeleteList
 	return "Item deleted"
+}
+
+func (s *Store) DeleteCart(userID int) (string, error) {
+	if s.carts[userID] == nil {
+		return "Cart not found", fmt.Errorf("cart not found")
+	}
+	delete(s.carts, userID)
+	return "Cart deleted", nil
 }
