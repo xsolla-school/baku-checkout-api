@@ -25,6 +25,52 @@ func NewStore() *Store {
 	s.items[2] = &models.Item{ID: 2, Name: "Mouse", Description: "Wireless mouse", Price: 2500, Stock: 50}
 	s.items[3] = &models.Item{ID: 3, Name: "Keyboard", Description: "Mechanical keyboard", Price: 8000, Stock: 30}
 
+	s.carts[1] = &models.Cart{
+		ID:     "1",
+		UserID: 1,
+		Items: []*models.LineItem{
+			{ItemID: 1,
+				Quantity: 2,
+				Price:    1500},
+			{ItemID: 3, Quantity: 1, Price: 3200},
+		},
+	}
+
+	s.carts[2] = &models.Cart{
+		ID:     "2",
+		UserID: 2,
+		Items: []*models.LineItem{
+			{ItemID: 2, Quantity: 5, Price: 800},
+		},
+	}
+
+	s.carts[3] = &models.Cart{
+		ID:     "3",
+		UserID: 3,
+		Items: []*models.LineItem{
+			{ItemID: 4, Quantity: 1, Price: 12500},
+			{ItemID: 5, Quantity: 3, Price: 450},
+			{ItemID: 6, Quantity: 2, Price: 2100},
+		},
+	}
+
+	s.carts[4] = &models.Cart{
+		ID:     "4",
+		UserID: 4,
+		Items: []*models.LineItem{
+			{ItemID: 7, Quantity: 4, Price: 670},
+			{ItemID: 8, Quantity: 1, Price: 9900},
+		},
+	}
+
+	s.carts[5] = &models.Cart{
+		ID:     "5",
+		UserID: 5,
+		Items: []*models.LineItem{
+			{ItemID: 9, Quantity: 2, Price: 5400},
+		},
+	}
+
 	return s
 }
 

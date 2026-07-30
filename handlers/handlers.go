@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"checkout-api/dto"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -185,14 +186,14 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	orderItems := make([]models.LineItem, 0, len(req.Items))
+	orderItems := make([]*models.LineItem, 0, len(req.Items))
 	for _, item := range req.Items {
 		storeItem := h.store.GetItem(item.ItemID)
 		if storeItem == nil {
 			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
 			return
 		}
-		orderItems = append(orderItems, models.LineItem{
+		orderItems = append(orderItems, &models.LineItem{
 			ItemID:   item.ItemID,
 			Quantity: item.Quantity,
 			Price:    storeItem.Price,
@@ -232,11 +233,58 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		emptyCart := &models.Cart{
 			ID:     "",
 			UserID: userID,
-			Items:  []models.LineItem{},
+			Items:  []*models.LineItem{},
 		}
 		writeJSON(w, http.StatusOK, emptyCart)
 		return
 	}
 
 	writeJSON(w, http.StatusOK, cart)
+}
+
+func (h *Handler) UpdateQuantity(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	idStr := strings.TrimPrefix(r.URL.Path, "/user/cart/items/")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		fmt.Println(err.Error())
+		http.Error(w, "invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	var req dto.UpdateQuantityRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Quantity < 0 {
+		http.Error(w, "invalid quantity", http.StatusBadRequest)
+		return
+	}
+
+	userCart := h.store.GetUserCart(req.UserId)
+	if userCart == nil {
+		http.Error(w, "cart not found", http.StatusNotFound)
+		return
+	}
+
+	var itemToUpdate *models.LineItem
+	for _, item := range userCart.Items {
+		if item.ItemID == id {
+			itemToUpdate = item
+			break
+		}
+	}
+	if itemToUpdate == nil {
+		http.Error(w, "item not found in cart", http.StatusNotFound)
+		return
+	}
+
+	itemToUpdate.Quantity = req.Quantity
+	writeJSON(w, http.StatusOK, userCart)
 }
