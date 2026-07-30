@@ -144,3 +144,39 @@ func (store *Store) GetUserCart(userID int) *models.Cart {
 	}
 	return nil
 }
+
+func (store *Store) UpdateCartItemQuantity(userID int, itemId int, quantity int) *models.Cart {
+	cart := store.GetUserCart(userID)
+	if cart == nil {
+		return nil
+	}
+
+	for i := range cart.Items {
+		if cart.Items[i].ItemID == itemId {
+			cart.Items[i].Quantity = quantity
+			return cart
+		}
+	}
+	return nil
+}
+
+func (store *Store) RemoveCartItem(userID int, itemID int) *models.Cart {
+	cart := store.GetUserCart(userID)
+	if cart == nil {
+		return nil
+	}
+
+	for i := range cart.Items {
+		if cart.Items[i].ItemID == itemID {
+			cart.Items = append(cart.Items[:i], cart.Items[i+1:]...)
+			if len(cart.Items) == 0 {
+				delete(store.Carts, userID)
+				return nil
+			}
+
+			return cart
+		}
+	}
+
+	return nil
+}

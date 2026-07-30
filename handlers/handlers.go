@@ -26,6 +26,8 @@ type ItemStore interface {
 	GetItemsByCategory(category string) []*models.Item
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
+	UpdateCartItemQuantity(userID int, cartID int, quantity int) *models.Cart
+	RemoveCartItem(userID int, cartID int) *models.Cart
 }
 
 type Handler struct {
@@ -142,8 +144,10 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	writeJson(writer, http.StatusCreated, newOrder)
 }
 func (handler *Handler) GetOrdersByUserId(writer http.ResponseWriter, request *http.Request) {
-	idStr := path.Base(request.URL.Path)
+	idStr := request.PathValue("id")
+
 	id, err := strconv.Atoi(idStr)
+
 	if err != nil {
 		writeJson(writer, http.StatusBadRequest, map[string]string{"error": "invalid ID format, must be an integer"})
 	}
@@ -261,4 +265,111 @@ func (handler *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJson(w, http.StatusOK, cart)
+}
+
+type UpdateCartItemRequest struct {
+	UserID   int `json:"user_id"`
+	ItemId   int `json:"item_id"`
+	Quantity int `json:"quantity"`
+}
+
+func (handler *Handler) UpdateUserCartItemQuantity(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	itemIDStr := r.PathValue("id")
+	itemID, err := strconv.Atoi(itemIDStr)
+	if err != nil {
+		http.Error(w, "invalid item id", http.StatusBadRequest)
+		return
+	}
+
+	var req UpdateCartItemRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Quantity <= 0 {
+		http.Error(w, "quantity must be greater than 0", http.StatusBadRequest)
+		return
+	}
+
+	cart := handler.itemStore.GetUserCart(req.UserID)
+	if cart == nil {
+		http.Error(w, "cart not found", http.StatusNotFound)
+		return
+	}
+
+	itemExists := false
+	for _, item := range cart.Items {
+		if item.ItemID == itemID {
+			itemExists = true
+			break
+		}
+	}
+
+	if !itemExists {
+		http.Error(w, "item not found in cart", http.StatusNotFound)
+		return
+	}
+
+	updatedCart := handler.itemStore.UpdateCartItemQuantity(
+		req.UserID,
+		itemID,
+		req.Quantity,
+	)
+
+	writeJson(w, http.StatusOK, updatedCart)
+}
+
+type DeleteCartItemRequest struct {
+	UserID int `json:"user_id"`
+}
+
+func (handler *Handler) DeleteUserCartItem(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	itemIDStr := r.PathValue("id")
+
+	itemID, err := strconv.Atoi(itemIDStr)
+	if err != nil {
+		http.Error(w, "invalid item id", http.StatusBadRequest)
+		return
+	}
+
+	var req DeleteCartItemRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	cart := handler.itemStore.GetUserCart(req.UserID)
+	if cart == nil {
+		http.Error(w, "cart not found", http.StatusNotFound)
+		return
+	}
+	itemExists := false
+
+	for _, item := range cart.Items {
+		if item.ItemID == itemID {
+			itemExists = true
+			break
+		}
+	}
+
+	if !itemExists {
+		http.Error(w, "item not found in cart", http.StatusNotFound)
+		return
+	}
+
+	handler.itemStore.RemoveCartItem(req.UserID, itemID)
+
+	w.WriteHeader(http.StatusNoContent)
 }

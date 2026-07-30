@@ -25,7 +25,9 @@ func main() {
 	http.HandleFunc("/items", handler.GetItems)
 	http.HandleFunc("/items/", handler.GetItemById)
 	http.HandleFunc("/orders", handler.CreateOrder)
-	http.HandleFunc("/users/orders/", handler.GetOrdersByUserId)
+	http.HandleFunc("/users/{id}/orders", handler.GetOrdersByUserId)
+	http.HandleFunc("/user/cart/items/{id}", handler.UpdateUserCartItemQuantity)
+	http.HandleFunc("user/cart/items/{id}", handler.DeleteUserCartItem)
 
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
