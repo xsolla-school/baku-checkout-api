@@ -26,8 +26,9 @@ type ItemStore interface {
 
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
-	store             ItemStore
-	idempotencyOrders map[string]*CreateOrderResponse
+	store               ItemStore
+	idempotencyRequests map[string]int
+	idempotencyOrders   map[string]*CreateOrderResponse
 }
 
 // NewHandler creates a Handler with the given store.
@@ -128,6 +129,11 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	idempotencyKey := r.Header.Get("Idempotency-Key")
 	if idempotencyKey == "" {
 		http.Error(w, "idempotency key is mandatory", http.StatusBadRequest)
+		return
+	}
+
+	if v, ok := h.idempotencyRequests[idempotencyKey]; ok && v != userID {
+		http.Error(w, "idempotency key collision", http.StatusConflict)
 		return
 	}
 

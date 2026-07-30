@@ -2,14 +2,22 @@ package store
 
 import (
 	"checkout-api/models"
+	"time"
 )
 
 // Store is an in-memory store for items and orders.
+
+type cartEntry struct {
+	cart       *models.Cart
+	lastAccess time.Time
+}
+
 type Store struct {
 	items       map[int]*models.Item
 	orders      map[int]*models.Order
 	nextOrderID int
-	carts       map[int]*models.Cart
+	carts       map[int]*cartEntry
+	cartTTL     time.Duration
 }
 
 func (s *Store) DeleteUserCart(userID int) {
@@ -24,12 +32,15 @@ func NewStore() *Store {
 		items:       make(map[int]*models.Item),
 		orders:      make(map[int]*models.Order),
 		nextOrderID: 1,
-		carts:       make(map[int]*models.Cart),
+		carts:       make(map[int]*cartEntry),
+		cartTTL:     30 * time.Minute,
 	}
 
 	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
 	s.items[2] = &models.Item{ID: 2, Name: "Mouse", Description: "Wireless mouse", Price: 2500, Stock: 50}
 	s.items[3] = &models.Item{ID: 3, Name: "Keyboard", Description: "Mechanical keyboard", Price: 8000, Stock: 30}
+
+	go s.deleteExpiredCarts()
 
 	return s
 }
@@ -72,12 +83,25 @@ func (s *Store) GetOrder(id int) *models.Order {
 }
 
 func (s *Store) CreateUserCart(cart *models.Cart) {
-	s.carts[cart.UserID] = cart
+	s.carts[cart.UserID] = &cartEntry{cart: cart, lastAccess: time.Now()}
 }
 
 func (s *Store) GetUserCart(userID int) *models.Cart {
 	if c, ok := s.carts[userID]; ok {
-		return c
+		c.lastAccess = time.Now()
+		return c.cart
 	}
 	return nil
+}
+
+func (s *Store) deleteExpiredCarts() {
+	ticker := time.NewTicker(time.Minute)
+	for range ticker.C {
+		now := time.Now()
+		for userID, entry := range s.carts {
+			if now.Sub(entry.lastAccess) > s.cartTTL {
+				delete(s.carts, userID)
+			}
+		}
+	}
 }
