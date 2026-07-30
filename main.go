@@ -24,6 +24,8 @@ func main() {
 			}
 		})
 
+	http.HandleFunc("/user/cart/items/", h.UpdateCartItemQuantity)
+
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)
 	http.HandleFunc("/orders", h.CreateOrder)

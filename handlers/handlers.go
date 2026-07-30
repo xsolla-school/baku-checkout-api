@@ -240,3 +240,69 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, cart)
 }
+
+type UpdateCartItemQuantityRequest struct {
+	Quantity int `json:"quantity"`
+}
+
+func (h *Handler) UpdateCartItemQuantity(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	userIDStr := r.Header.Get("X-User-ID")
+	if userIDStr == "" {
+		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
+		return
+	}
+	userID, err := strconv.Atoi(userIDStr)
+	if err != nil {
+		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+		return
+	}
+
+	var req UpdateCartItemQuantityRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Quantity <= 0 {
+		http.Error(w, "quantity must be positive", http.StatusBadRequest)
+		return
+	}
+
+	itemIDStr := strings.TrimPrefix(r.URL.Path, "/user/cart/items/")
+	itemID, err := strconv.Atoi(itemIDStr)
+	if err != nil {
+		http.Error(w, "invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	cart := h.store.GetUserCart(userID)
+	if cart == nil {
+		http.Error(w, "cart not found", http.StatusNotFound)
+		return
+	}
+
+	var changed bool
+	for i, item := range cart.Items {
+		if item.ItemID == itemID {
+			storeItem := h.store.GetItem(item.ItemID)
+			if storeItem == nil {
+				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+				return
+			}
+			cart.Items[i].Quantity = req.Quantity
+			cart.Items[i].Price = storeItem.Price * req.Quantity
+			changed = true
+		}
+	}
+	if !changed {
+		http.Error(w, "item not in cart", http.StatusBadRequest)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, cart)
+}
