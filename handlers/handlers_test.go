@@ -52,7 +52,7 @@ func TestGetItems(t *testing.T) {
 	}
 }
 
-func TestGetItemByID(t *testing.T) {
+func TestGetItem(t *testing.T) {
 	s := store.NewStore()
 	h := NewHandler(s)
 

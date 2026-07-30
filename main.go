@@ -16,5 +16,8 @@ func main() {
 
 	http.HandleFunc("/orders", handler.CreateOrder)
 
+	http.HandleFunc("/users/{id}/orders", handler.GetOrderByUserId)
+	//http.HandleFunc("/payment", handler.MockPayment)
+
 	log.Fatal(http.ListenAndServe(":8081", nil))
 }

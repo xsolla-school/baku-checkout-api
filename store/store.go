@@ -2,6 +2,9 @@ package store
 
 import (
 	"checkout-api/models"
+	"cmp"
+	"fmt"
+	"slices"
 )
 
 // Implement in-memory Store with NewStore() constructor.
@@ -27,6 +30,7 @@ func NewStore() *Store {
 		Description: "Laptop",
 		Price:       120000,
 		StockSize:   100,
+		Category:    "Computer",
 	}
 	store.Items[2] = &models.Item{
 		ID:          2,
@@ -34,6 +38,7 @@ func NewStore() *Store {
 		Description: "Mouse",
 		Price:       2500,
 		StockSize:   100,
+		Category:    "Electronic",
 	}
 	store.Items[3] = &models.Item{
 		ID:          3,
@@ -41,18 +46,35 @@ func NewStore() *Store {
 		Description: "Keyboard",
 		Price:       8000,
 		StockSize:   100,
+		Category:    "Electronic",
 	}
 
 	return store
 }
 
-func (store *Store) GetItems() []*models.Item {
+func (store *Store) GetItems(category string, sort string) []*models.Item {
 	items := make([]*models.Item, 0, len(store.Items))
+
 	for _, item := range store.Items {
-		items = append(items, item)
+		if item.Category == category || category == "" {
+			items = append(items, item)
+		}
 	}
+	slices.SortFunc(items, func(i, j *models.Item) int {
+		switch {
+		case sort == "priceAsc":
+			return cmp.Compare(i.Price, j.Price)
+		case sort == "priceDesc":
+			return cmp.Compare(j.Price, i.Price)
+		default:
+			return cmp.Compare(j.ID, i.ID)
+
+		}
+	})
+
 	return items
 }
+
 func (store *Store) GetItem(id int) *models.Item {
 	return store.Items[id]
 }
@@ -65,8 +87,22 @@ func (store *Store) CreateOrder(userID int, items []models.LineItem, total int, 
 		TotalPrice: total,
 		Status:     status,
 	}
-
 	store.Orders[order.ID] = order
 	store.NextOrderId++
 	return order
+}
+
+func (store *Store) CreateOrderRequest(userID int) ([]*models.Order, error) {
+
+	var orders []*models.Order
+
+	for _, order := range store.Orders {
+		if order.UserID == userID {
+			orders = append(orders, order)
+		}
+	}
+	if len(orders) == 0 {
+		return []*models.Order{}, fmt.Errorf("no orders found for user %d", userID)
+	}
+	return orders, nil
 }
