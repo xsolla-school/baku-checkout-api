@@ -26,7 +26,7 @@ type ItemStore interface {
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
 	UpdateCartItem(userID int, itemID int, quantity int) *models.Cart
-	DeleteCartItem(userID int, itemID int) *models.Cart
+	DeleteCartItem(userID int, itemID int)
 }
 type Handler struct {
 	itemStore ItemStore
@@ -82,12 +82,6 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 
 	writer.Header().Set("Cache-Control", "max-age=86000, public")
 	writeJson(writer, http.StatusOK, items)
-}
-
-func writeJson(writer http.ResponseWriter, statusCode int, data any) {
-	writer.Header().Add("Content-Type", "application/json")
-	writer.WriteHeader(statusCode)
-	json.NewEncoder(writer).Encode(data)
 }
 
 func (handler *Handler) GetItem(writer http.ResponseWriter, request *http.Request) {
@@ -282,27 +276,12 @@ func (handler *Handler) UpdateCartItem(writer http.ResponseWriter, request *http
 		return
 	}
 	userID := requestBody.UserID
-	if handler.itemStore.GetUser(userID) == nil {
-		http.Error(writer, "user not found", http.StatusNotFound)
-		return
-	}
-	cart := handler.itemStore.GetUserCart(userID)
+	cart, status, message := handler.validateUserCart(userID)
 	if cart == nil {
-		http.Error(writer, "cart does not exist", http.StatusConflict)
+		http.Error(writer, message, status)
 		return
 	}
-	if len(cart.Items) <= 0 {
-		http.Error(writer, "no items found in cart", http.StatusBadRequest)
-		return
-	}
-	isItemInCart := false
-	for _, item := range cart.Items {
-		if item.ItemID == itemID {
-			isItemInCart = true
-			break
-		}
-	}
-	if !isItemInCart {
+	if !handler.itemExistsInCart(cart, itemID) {
 		http.Error(writer, "this item not found in cart", http.StatusNotFound)
 		return
 	}
@@ -336,31 +315,18 @@ func (handler *Handler) DeleteCartItem(writer http.ResponseWriter, request *http
 		return
 	}
 	userID := requestBody.UserID
-	if handler.itemStore.GetUser(userID) == nil {
-		http.Error(writer, "user not found", http.StatusNotFound)
-		return
-	}
-	cart := handler.itemStore.GetUserCart(userID)
+	cart, status, message := handler.validateUserCart(userID)
 	if cart == nil {
-		http.Error(writer, "cart does not exist", http.StatusConflict)
+		http.Error(writer, message, status)
 		return
 	}
-	if len(cart.Items) <= 0 {
-		http.Error(writer, "no items found in cart", http.StatusBadRequest)
-		return
-	}
-	isItemInCart := false
-	for _, item := range cart.Items {
-		if item.ItemID == itemID {
-			isItemInCart = true
-			break
-		}
-	}
-	if !isItemInCart {
+
+	if !handler.itemExistsInCart(cart, itemID) {
 		http.Error(writer, "this item not found in cart", http.StatusNotFound)
 		return
 	}
-	updatedCart := handler.itemStore.DeleteCartItem(
+
+	handler.itemStore.DeleteCartItem(
 		requestBody.UserID,
 		itemID,
 	)
