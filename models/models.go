@@ -1,10 +1,13 @@
 package models
 
+import "time"
+
 // Item represents a product available for purchase.
 type Item struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Category    string `json:"category"`
 	Price       int    `json:"price"` // Price in cents
 	Stock       int    `json:"stock"`
 }
@@ -26,7 +29,16 @@ type Order struct {
 }
 
 type Cart struct {
-	ID     string     `json:"id"`
-	UserID int        `json:"user_id"`
-	Items  []LineItem `json:"items"`
+	ID        string     `json:"id"`
+	UserID    int        `json:"user_id"`
+	Items     []LineItem `json:"items"`
+	UpdatedAt time.Time  `json:"-"` // used for 30-minute TTL expiration
+}
+
+// IdempotencyRecord stores the result of an operation for 24 hours.
+type IdempotencyRecord struct {
+	ResponseCode int
+	ResponseBody []byte
+	RequestBody  []byte
+	CreatedAt    time.Time
 }

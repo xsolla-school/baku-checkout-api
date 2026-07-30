@@ -2,14 +2,17 @@ package store
 
 import (
 	"checkout-api/models"
+	"fmt"
+	"time"
 )
 
-// Store is an in-memory store for items and orders.
+// Store is an in-memory store for items, orders, carts, and idempotency keys.
 type Store struct {
 	items       map[int]*models.Item
 	orders      map[int]*models.Order
 	nextOrderID int
 	carts       map[int]*models.Cart
+	idempotency map[string]*models.IdempotencyRecord
 }
 
 // NewStore creates a Store pre-loaded with seed data.
@@ -19,11 +22,12 @@ func NewStore() *Store {
 		orders:      make(map[int]*models.Order),
 		nextOrderID: 1,
 		carts:       make(map[int]*models.Cart),
+		idempotency: make(map[string]*models.IdempotencyRecord),
 	}
 
-	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
-	s.items[2] = &models.Item{ID: 2, Name: "Mouse", Description: "Wireless mouse", Price: 2500, Stock: 50}
-	s.items[3] = &models.Item{ID: 3, Name: "Keyboard", Description: "Mechanical keyboard", Price: 8000, Stock: 30}
+	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Category: "electronics", Price: 120000, Stock: 10}
+	s.items[2] = &models.Item{ID: 2, Name: "Mouse", Description: "Wireless mouse", Category: "electronics", Price: 2500, Stock: 50}
+	s.items[3] = &models.Item{ID: 3, Name: "Keyboard", Description: "Mechanical keyboard", Category: "electronics", Price: 8000, Stock: 30}
 
 	return s
 }
@@ -56,13 +60,104 @@ func (s *Store) CreateOrder(userID int, items []models.LineItem, total int, stat
 	return order
 }
 
+func (s *Store) GetOrdersByUserID(userID int) []*models.Order {
+	userOrders := make([]*models.Order, 0)
+	for _, order := range s.orders {
+		if order.UserID == userID {
+			userOrders = append(userOrders, order)
+		}
+	}
+	return userOrders
+}
+
 func (s *Store) CreateUserCart(cart *models.Cart) {
+	cart.UpdatedAt = time.Now() // time
 	s.carts[cart.UserID] = cart
 }
 
 func (s *Store) GetUserCart(userID int) *models.Cart {
 	if c, ok := s.carts[userID]; ok {
+		// Enforce 30-minute TTL
+		if time.Since(c.UpdatedAt) > 30*time.Minute {
+			delete(s.carts, userID)
+			return nil
+		}
+		c.UpdatedAt = time.Now() // refresh TTL on access
 		return c
 	}
 	return nil
+}
+
+func (s *Store) UpdateCartItemQuantity(UserID int, itemID int, quantity int) (*models.Cart, error) {
+	cart := s.GetUserCart(UserID)
+	if cart == nil {
+		return nil, fmt.Errorf("cart not found")
+	}
+
+	found := false
+
+	for i, item := range cart.Items {
+		if item.ItemID == itemID {
+			cart.Items[i].Quantity = quantity
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return nil, fmt.Errorf("item not found in cart")
+	}
+
+	cart.UpdatedAt = time.Now()
+	return cart, nil
+}
+
+func (s *Store) RemoveCartItem(userID int, itemID int) (bool, error) {
+	cart := s.GetUserCart(userID)
+
+	if cart == nil {
+		return false, fmt.Errorf("cart not found")
+	}
+
+	itemIdx := -1
+
+	for i, item := range cart.Items {
+		if item.ItemID == itemID {
+			itemIdx = i
+			break
+		}
+	}
+
+	if itemIdx == -1 {
+		return false, fmt.Errorf("item not found in cart")
+	}
+
+	cart.Items = append(cart.Items[:itemIdx], cart.Items[itemIdx+1:]...)
+
+	if len(cart.Items) == 0 {
+		delete(s.carts, userID)
+		return true, nil // Returns true if the cart was completely deleted
+	}
+
+	cart.UpdatedAt = time.Now()
+	return false, nil
+}
+
+func (s *Store) DeleteCart(userID int) {
+	delete(s.carts, userID)
+}
+
+func (s *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord {
+	if record, ok := s.idempotency[key]; ok {
+		// Enforce 24-hour TTL for idempotency keys
+		if time.Since(record.CreatedAt) <= 24*time.Hour {
+			return record
+		}
+		delete(s.idempotency, key) // Cleanup expired
+	}
+	return nil
+}
+
+func (s *Store) SaveIdempotencyRecord(key string, record *models.IdempotencyRecord) {
+	s.idempotency[key] = record
 }

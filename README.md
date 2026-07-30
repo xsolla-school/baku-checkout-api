@@ -18,7 +18,7 @@ go run main.go
 
 The server starts on http://localhost:8080.
 
-## API Endpoints
+## API Endpoints and Curl Examples
 
 ### GET /items
 
@@ -28,15 +28,70 @@ Returns all available items.
 curl http://localhost:8080/items
 ```
 
-### POST /orders
+### GET /items/{id}
 
-Creates an order with mock payment processing.
+Retrieves the details of a specific item.
 
 ```bash
-curl -X POST http://localhost:8080/orders \
-  -H "Content-Type: application/json" \
-  -d '{"user_id": 1, "items": [{"item_id": 1, "quantity": 2}]}'
+curl http://localhost:8080/items/1
 ```
+
+### GET /users/{id}/orders
+
+Fetches the complete order history for a given user.
+
+```bash
+curl http://localhost:8080/users/1/orders
+```
+
+### POST /orders
+
+Creates an order with mock payment processing.  Trigger the Missing Idempotency Key Error (400 Bad Request)
+
+```bash
+curl -v -X POST http://localhost:8080/orders -H "Content-Type: application/json" -d "{\"user_id\": 1, \"items\": [{\"item_id\": 2, \"quantity\": 1}]}"
+```
+
+### POST /user/cart
+
+Creates a new shopping cart for the user and adds items.
+
+```bash
+curl -X POST http://localhost:8080/user/cart -H "Content-Type: application/json" -d "{\"user_id\": 1, \"items\": [{\"item_id\": 1, \"quantity\": 1}]}"
+```
+
+### GET /user/cart
+
+Fetches the current active cart for a user.
+
+```bash
+curl http://localhost:8080/user/cart -H "X-User-ID: 1"
+```
+
+### PATCH /user/cart/items/{id}
+
+Updates the quantity of an existing cart item.
+
+```bash
+curl -X PATCH http://localhost:8080/user/cart/items/1 -H "Content-Type: application/json" -d "{\"user_id\": 1, \"quantity\": 3}"
+```
+
+### DELETE /user/cart/items/{id}
+
+Removes the specified item from the cart.
+
+```bash
+curl -v -X DELETE http://localhost:8080/user/cart/items/1 -H "Content-Type: application/json" -d "{\"user_id\": 1}"
+```
+
+### POST /orders (Idempotent)
+
+Creates an order using an idempotency key to prevent duplicate charges.
+
+```bash
+curl -v -X POST http://localhost:8080/orders -H "Content-Type: application/json" -H "Idempotency-Key: test-key-123" -d "{\"user_id\": 1, \"items\": [{\"item_id\": 2, \"quantity\": 1}]}"
+```
+
 
 ## Running Tests
 

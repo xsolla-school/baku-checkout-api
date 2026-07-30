@@ -24,9 +24,22 @@ func main() {
 			}
 		})
 
+	http.HandleFunc("/user/cart/items/", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPatch:
+			h.PatchUserCartItem(w, r)
+		case http.MethodDelete:
+			h.DeleteUserCartItem(w, r)
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)
 	http.HandleFunc("/orders", h.CreateOrder)
+	http.HandleFunc("/users/", h.GetUserOrders) // GET /users/{id}/orders
 
+	log.Println("Server listening on :8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

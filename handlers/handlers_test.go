@@ -148,6 +148,10 @@ func TestCreateOrder(t *testing.T) {
 
 			req := httptest.NewRequest(tt.method, "/orders", strings.NewReader(tt.body))
 			req.Header.Set("Content-Type", "application/json")
+
+			// ADD THIS LINE RIGHT HERE:
+			req.Header.Set("Idempotency-Key", "test-key-123")
+
 			w := httptest.NewRecorder()
 
 			h.CreateOrder(w, req)
@@ -313,6 +317,65 @@ func TestGetUserCart(t *testing.T) {
 			w := httptest.NewRecorder()
 
 			h.GetUserCart(w, req)
+
+			if w.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
+			}
+			if tt.wantBody != "" && !strings.Contains(w.Body.String(), tt.wantBody) {
+				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestGetUserOrders(t *testing.T) {
+	s := store.NewStore()
+	h := NewHandler(s)
+
+	// Pre-populate an order for User 1
+	s.CreateOrder(1, []models.LineItem{{ItemID: 1, Quantity: 1, Price: 120000}}, 120000, "paid")
+
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "valid user orders",
+			method:     http.MethodGet,
+			path:       "/users/1/orders",
+			wantStatus: http.StatusOK,
+			wantBody:   `"user_id":1`,
+		},
+		{
+			name:       "empty orders list for unknown user",
+			method:     http.MethodGet,
+			path:       "/users/99/orders",
+			wantStatus: http.StatusOK,
+			wantBody:   "[]",
+		},
+		{
+			name:       "invalid user ID",
+			method:     http.MethodGet,
+			path:       "/users/abc/orders",
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "wrong method",
+			method:     http.MethodPost,
+			path:       "/users/1/orders",
+			wantStatus: http.StatusMethodNotAllowed,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			w := httptest.NewRecorder()
+
+			h.GetUserOrders(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)

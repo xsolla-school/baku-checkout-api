@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -16,8 +19,14 @@ type ItemStore interface {
 	GetItems() []*models.Item
 	GetItem(id int) *models.Item
 	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
+	GetOrdersByUserID(userID int) []*models.Order
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
+	UpdateCartItemQuantity(userID int, itemID int, quantity int) (*models.Cart, error)
+	RemoveCartItem(userID int, itemID int) (bool, error)
+	DeleteCart(userID int)
+	GetIdempotencyRecord(key string) *models.IdempotencyRecord
+	SaveIdempotencyRecord(key string, record *models.IdempotencyRecord)
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -60,6 +69,30 @@ func mockProcessPayment(amount int) PaymentResult {
 	}
 }
 
+// processPaymentWithRetry wraps the mock payment in an exponential backoff loop
+func processPaymentWithRetry(amount int) PaymentResult {
+	maxRetries := 3
+	backoff := 100 * time.Millisecond
+
+	for attempt := 1; attempt <= maxRetries; attempt++ {
+		result := mockProcessPayment(amount)
+
+		if result.Success {
+			return result
+		}
+
+		if attempt < maxRetries {
+			time.Sleep(backoff)
+			backoff *= 2
+		}
+	}
+
+	return PaymentResult{
+		Success: false,
+		Error:   "Payment processing failed after 3 attempts",
+	}
+}
+
 // GetItems handles GET /items — returns all available items.
 func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -68,7 +101,26 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 	}
 
 	items := h.store.GetItems()
-	writeJSON(w, http.StatusOK, items)
+
+	query := r.URL.Query()
+	categoryFilter := query.Get("category")
+	sortBy := query.Get("sort")
+
+	var filteredItems []*models.Item
+	for _, item := range items {
+		if categoryFilter == "" || strings.EqualFold(item.Category, categoryFilter) {
+			filteredItems = append(filteredItems, item)
+		}
+	}
+
+	if sortBy == "price" {
+		sort.Slice(filteredItems, func(i, j int) bool {
+			return filteredItems[i].Price < filteredItems[j].Price
+		})
+	}
+
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	writeJSON(w, http.StatusOK, filteredItems)
 }
 
 // GetItemByID handles GET /items/{id} — returns a single item.
@@ -101,9 +153,39 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// idempotency check
+	idempotencyKey := r.Header.Get("Idempotency-Key")
+	if idempotencyKey == "" {
+		http.Error(w, `{"error":"missing_idempotency_key"}`, http.StatusBadRequest)
+		return
+	}
+
+	bodyBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if record := h.store.GetIdempotencyRecord(idempotencyKey); record != nil {
+		// 409 Conflict if same key is used for a different payload
+
+		if string(record.RequestBody) != string(bodyBytes) {
+			http.Error(w, `{"error":"conflict_different_body"}`, http.StatusConflict)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(record.ResponseCode)
+		w.Write(record.ResponseBody)
+		return
+	}
+
+	// Restore body for decoding
+	r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+
 	var req CreateOrderRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		http.Error(w, "Invalid request body format", http.StatusBadRequest)
 		return
 	}
 
@@ -126,26 +208,38 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Process payment (mock)
-	paymentResult := mockProcessPayment(total)
-
+	paymentResult := processPaymentWithRetry(total)
 	status := "paid"
+	code := http.StatusCreated
+
 	if !paymentResult.Success {
 		status = "failed"
+		code = http.StatusPaymentRequired
+	} else {
+		// Clear user cart upon successful checkout
+		h.store.DeleteCart(req.UserID)
 	}
 
 	order := h.store.CreateOrder(req.UserID, orderItems, total, status)
 
-	if paymentResult.Success {
-		writeJSON(w, http.StatusCreated, map[string]any{
-			"order":   order,
-			"payment": paymentResult,
-		})
-	} else {
-		writeJSON(w, http.StatusPaymentRequired, map[string]any{
-			"order":   order,
-			"payment": paymentResult,
-		})
+	respData := map[string]any{
+		"order":   order,
+		"payment": paymentResult,
 	}
+
+	respBytes, _ := json.Marshal(respData)
+
+	// Save the successful or declined operation for 24h
+	h.store.SaveIdempotencyRecord(idempotencyKey, &models.IdempotencyRecord{
+		ResponseCode: code,
+		ResponseBody: respBytes,
+		RequestBody:  bodyBytes,
+		CreatedAt:    time.Now(),
+	})
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	w.Write(respBytes)
 }
 
 // writeJSON encodes v as JSON and writes it to the response.
@@ -239,4 +333,87 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, cart)
+}
+
+func (h *Handler) PatchUserCartItem(w http.ResponseWriter, r *http.Request) {
+	idStr := strings.TrimPrefix(r.URL.Path, "/user/cart/items/")
+	itemID, err := strconv.Atoi(idStr)
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		UserID   int `json:"user_id"`
+		Quantity int `json:"quantity"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Quantity <= 0 {
+		http.Error(w, "Quantity must be greater than 0", http.StatusBadRequest)
+		return
+	}
+
+	updatedCart, err := h.store.UpdateCartItemQuantity(req.UserID, itemID, req.Quantity)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, updatedCart)
+}
+
+func (h *Handler) DeleteUserCartItem(w http.ResponseWriter, r *http.Request) {
+	idStr := strings.TrimPrefix(r.URL.Path, "/user/cart/items/")
+	itemID, err := strconv.Atoi(idStr)
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		UserID int `json:"user_id"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	_, err = h.store.RemoveCartItem(req.UserID, itemID)
+
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) GetUserOrders(w http.ResponseWriter, req *http.Request) {
+	if req.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	path := strings.TrimPrefix(req.URL.Path, "/users/")
+	parts := strings.Split(path, "/")
+
+	if len(parts) < 2 || parts[1] != "orders" {
+		http.Error(w, "invalid path", http.StatusBadRequest)
+		return
+	}
+
+	userID, err := strconv.Atoi(parts[0])
+	if err != nil {
+		http.Error(w, "invalid user ID", http.StatusBadRequest)
+		return
+	}
+
+	userOrders := h.store.GetOrdersByUserID(userID)
+	writeJSON(w, http.StatusOK, userOrders)
 }
