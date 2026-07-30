@@ -10,6 +10,19 @@ import (
 func main() {
 	itemStore := store.NewStore()
 	handler := handlers.NewHandler(itemStore)
+
+	http.HandleFunc("/user/cart",
+		func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodGet:
+				handler.GetUserCart(w, r)
+			case http.MethodPost:
+				handler.CreateUserCartAndAddItems(w, r)
+			default:
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			}
+		})
+
 	http.HandleFunc("/items", handler.GetItems)
 	http.HandleFunc("/items/", handler.GetItemById)
 	http.HandleFunc("/orders", handler.CreateOrder)
