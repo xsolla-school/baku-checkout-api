@@ -103,18 +103,21 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	}
 
 	// compare idempotency keys and request bodies
-	bodyBytes, err := io.ReadAll(request.Body) // better to compare raw bytes over strings or map/struct
+	bodyBytes, err := io.ReadAll(request.Body) //? reads the stream into bodyBytes (request.Body gets consumed/emptied)
 	if err != nil {
 		http.Error(writer, "cannot read body", http.StatusBadRequest)
 		return
 	}
-	request.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+	//? recreating a new stream for request.Body so that json.NewDecoder can read it again. (returning the consumed body from bodyBytes)
+	//? Then, wrap it into NopCloser, so that its type becomes io.ReadCloser, which request.Body requires
+	request.Body = io.NopCloser(bytes.NewReader(bodyBytes)) 
 
 	// if the process takes long enough (time.Sleep below to simulate) these locks will wait until the first request with idemkey finishes
 	handler.itemStore.LockIdempotencyKey(idempotencyKey)
 	defer handler.itemStore.UnlockIdempotencyKey(idempotencyKey)
 
 	if cached := handler.itemStore.GetIdempotencyResponse(idempotencyKey); cached != nil {
+		// better to compare raw bytes over strings or map/struct
 		if !bytes.Equal(bodyBytes, cached.RequestBody) {
 			http.Error(writer, "idempotency key mismatch: different request body", http.StatusConflict)
 			return
