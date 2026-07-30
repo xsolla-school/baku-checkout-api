@@ -365,3 +365,27 @@ func (s *Store) AddIdempotencyKey(key string, value *models.Order) {
 	s.IdempotencyKeys[key] = value
 
 }
+
+const cartTTL = 30 * time.Minute
+
+func (s *Store) StartCartCleanupJob() {
+	go func() {
+		fmt.Sprintln("Starting cart cleanup job...")
+		ticker := time.NewTicker(5 * time.Minute)
+		for range ticker.C {
+			fmt.Sprintln("Running cart cleanup job...")
+			s.cleanupExpiredCarts()
+		}
+	}()
+}
+
+func (s *Store) cleanupExpiredCarts() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for userID, cart := range s.Carts {
+		if time.Since(cart.LastActivityAt) > cartTTL {
+			delete(s.Carts, userID)
+		}
+	}
+}

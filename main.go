@@ -3,13 +3,18 @@ package main
 import (
 	"checkout-api/handlers"
 	"checkout-api/store"
+	"fmt"
 	"log"
 	"net/http"
 )
 
 func main() {
 
+	fmt.Sprintln("Starting server on port 8080...")
+
 	newStore := store.NewStore()
+	newStore.StartCartCleanupJob()
+
 	handler := handlers.NewHandler(newStore)
 
 	mux := http.NewServeMux()
