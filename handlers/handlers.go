@@ -93,6 +93,13 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	}
 
 	order := handler.itemStore.CreateOrder(req.UserID, lineItems, total, "pending")
+
+	if paymentResult.Success {
+		order.Status = "paid"
+	}
+
+	order = handler.itemStore.CreateOrder(req.UserID, lineItems, total, order.Status)
+
 	writeJson(writer, http.StatusCreated, map[string]any{
 		"order":   order,
 		"payment": paymentResult,
