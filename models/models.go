@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 // Item represents a product available for purchase.
 type Item struct {
 	ID          int    `json:"id"`
@@ -29,4 +31,11 @@ type Cart struct {
 	ID     string     `json:"id"`
 	UserID int        `json:"user_id"`
 	Items  []LineItem `json:"items"`
+}
+
+type IdempotencyRecord struct {
+    StatusCode     int
+    ResponseBody   []byte
+    RequestHash    string    // sha256 of raw request body
+    ExpiresAt      time.Time // now + 24h
 }

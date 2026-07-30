@@ -11,6 +11,7 @@ type Store struct {
 	orders      map[int]*models.Order
 	nextOrderID int
 	carts       map[int]*models.Cart
+	idempotency map[string] *models.IdempotencyRecord
 }
 
 // NewStore creates a Store pre-loaded with seed data.
@@ -20,6 +21,7 @@ func NewStore() *Store {
 		orders:      make(map[int]*models.Order),
 		nextOrderID: 1,
 		carts:       make(map[int]*models.Cart),
+		idempotency: make(map[string]*models.IdempotencyRecord),
 	}
 
 	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
@@ -86,6 +88,19 @@ func (s *Store) GetUserCart(userID int) *models.Cart {
 		return c
 	}
 	return nil
+}
+
+func (s *Store) DeleteUserCart(userID int) {
+	delete(s.carts,userID)
+}
+
+func (s *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord{
+	return s.idempotency[key]
+}
+
+func (s *Store) SetIdempotencyRecord(key string, record models.IdempotencyRecord) {
+	
+	s.idempotency[key] = &record
 }
 
 func (s *Store) RemoveItemFromCart(userID int, itemID int) *models.Cart {

@@ -1,9 +1,13 @@
 package handlers
 
 import (
+	"bytes"
 	"checkout-api/models"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"time"
 
 	"net/http"
@@ -20,6 +24,9 @@ type ItemStore interface {
 	GetUserCart(userID int) *models.Cart
 	UpdateUserCartItem(id int,itemID int, quantity int) (*models.Cart, error)
 	RemoveItemFromCart(userID int, itemID int) *models.Cart
+	GetIdempotencyRecord(key string) *models.IdempotencyRecord
+	SetIdempotencyRecord(key string, record models.IdempotencyRecord)
+	DeleteUserCart(userID int)
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -45,8 +52,12 @@ type DeleteOrderRequest struct{
 	UserID int `json:"user_id"`	
 }
 
+type PlaceOrderRequest struct{
+	UserID int `json:"user_id"`	
+}
+
 //PatchRequest
-type UpdateCartItemRequest struct {
+type PatchCartItemRequest struct {
     UserID   int `json:"user_id"`
     Quantity int `json:"quantity"`
 }
@@ -233,7 +244,7 @@ func (h* Handler) UpdateItemQuantityInCart(w http.ResponseWriter, r* http.Reques
 		return
 	}
 
-	var req UpdateCartItemRequest
+	var req PatchCartItemRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
@@ -312,4 +323,38 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, cart)
+}
+
+func (h *Handler) PlaceOrderFromCart(w http.ResponseWriter, r *http.Request){
+	idempotencyKey := r.Header.Get("Idempotency-Key")
+	if idempotencyKey == ""{
+		http.Error(w,"idempotency-key missing", http.StatusBadRequest)
+	}
+
+	bodyBytes, err := io.ReadAll(r.Body)
+	if err != nil{
+		http.Error(w,"error reading request", http.StatusBadRequest)
+		return
+	}
+	r.Body.Close()
+
+	hash :=  sha256.Sum256(bodyBytes)
+	hashStr := hex.EncodeToString(hash[:])
+
+	cached := h.store.GetIdempotencyRecord(idempotencyKey)
+	if cached != nil{
+		if cached.RequestHash == hashStr {
+        	w.Header().Set("Content-Type", "application/json")
+        	w.WriteHeader(cached.StatusCode)
+        	w.Write(cached.ResponseBody)
+        	return
+		}
+		http.Error(w, "idempotency key conflict", http.StatusConflict)
+	}
+
+	var req PlaceOrderRequest
+	if err := json.NewDecoder(bytes.NewReader(bodyBytes)).Decode(&req); err != nil {
+    	http.Error(w, "invalid request body", http.StatusBadRequest)
+    	return
+	}
 }
