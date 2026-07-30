@@ -27,6 +27,7 @@ func main() {
 			}
 		})
 	http.HandleFunc("/user/cart/items/", handler.UpdateCartItem)
+	http.HandleFunc("/user/cart/items/", handler.DeleteCartItem)
 
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

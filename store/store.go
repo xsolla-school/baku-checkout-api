@@ -136,3 +136,21 @@ func (store *Store) UpdateCartItem(userID int, itemID int, quantity int) *models
 	}
 	return nil
 }
+
+func (store *Store) DeleteCartItem(userID int, itemID int) *models.Cart {
+	cart := store.Carts[userID]
+	if cart == nil {
+		return nil
+	}
+	for i := range cart.Items {
+		if cart.Items[i].ItemID == itemID {
+			cart.Items = append(cart.Items[:i], cart.Items[i+1:]...)
+			break
+		}
+	}
+	if len(cart.Items) == 0 {
+		delete(store.Carts, userID)
+		return nil
+	}
+	return cart
+}
