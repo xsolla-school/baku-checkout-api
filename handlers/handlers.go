@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"checkout-api/dto"
 	"checkout-api/models"
 	"encoding/json"
 	"errors"
@@ -12,18 +11,17 @@ import (
 	"time"
 )
 
-// Implement HTTP handlers:
-// - NewHandler(s *store.Store) — constructor
-// - GetItems: GET /items → return all items as JSON
-// - CreateOrder: POST /orders → decode request, validate items, calculate total, mock payment, create order
-
 var allowedSort = map[string]bool{"": true, "id": true, "name": true, "price": true}
 
 type ItemStore interface {
 	GetItems(filter models.ItemFilter) []*models.Item
-	GetItemById(id int) *models.Item
+	GetItemByID(id int) *models.Item
 	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
 	GetOrderHistory(userID int) []*models.Order
+	CreateUserCart(cart *models.Cart)
+	GetUserCart(userID int) *models.Cart
+	UpdateCartItem(userID, itemID, quantity int) (*models.Cart, error)
+	DeleteCartItem(userID, itemID int) error
 }
 
 type Handler struct {
@@ -36,81 +34,65 @@ func NewHandler(itemStore ItemStore) *Handler {
 	}
 }
 
-func writeJson(writer http.ResponseWriter, statusCode int, data any) {
-	writer.Header().Add("Content-Type", "application/json")
-	writer.WriteHeader(statusCode)
-	json.NewEncoder(writer).Encode(data)
+func writeJSON(w http.ResponseWriter, statusCode int, data any) {
+	w.Header().Add("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
+	json.NewEncoder(w).Encode(data)
 }
 
-func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != "GET" {
-		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
-			http.StatusMethodNotAllowed)
-		return
-	}
-	query := request.URL.Query()
+func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
 	sortBy := query.Get("sort")
 	if !allowedSort[sortBy] {
-		http.Error(writer, "sort must be one of: id, name, price", http.StatusBadRequest)
+		http.Error(w, "sort must be one of: id, name, price", http.StatusBadRequest)
 		return
 	}
 
-	items := handler.itemStore.GetItems(models.ItemFilter{
+	items := h.itemStore.GetItems(models.ItemFilter{
 		Category: query.Get("category"),
 		SortBy:   sortBy,
 	})
 
-	writer.Header().Set("Cache-Control", "public, max-age=60")
-	writeJson(writer, http.StatusOK, items)
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	writeJSON(w, http.StatusOK, items)
 }
 
-func (handler *Handler) GetItemById(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != "GET" {
-		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
-			http.StatusMethodNotAllowed)
-		return
-	}
-
-	itemID, err := strconv.Atoi(request.PathValue("id"))
+func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
+	itemID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		http.Error(writer, "Wrong Id", http.StatusBadRequest)
+		http.Error(w, "Wrong Id", http.StatusBadRequest)
 		return
 	}
 
-	item := handler.itemStore.GetItemById(itemID)
+	item := h.itemStore.GetItemByID(itemID)
 	if item == nil {
-		http.Error(writer, "item not found", http.StatusNotFound)
+		http.Error(w, "item not found", http.StatusNotFound)
 		return
 	}
 
-	writeJson(writer, http.StatusOK, item)
+	writeJSON(w, http.StatusOK, item)
 }
 
-func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != "POST" {
-		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
-		return
-	}
-
-	var body dto.CreateOrderRequest
-	err := json.NewDecoder(request.Body).Decode(&body)
+func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
+	var body CreateOrderRequest
+	err := json.NewDecoder(r.Body).Decode(&body)
 	if err != nil {
-		http.Error(writer, err.Error(), http.StatusBadRequest)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	if err := validate(body); err != nil {
-		http.Error(writer, err.Error(), http.StatusBadRequest)
+	if err := body.Validate(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
 	totalPrice := 0
 	lineItems := make([]models.LineItem, 0, len(body.Items))
 	for _, lineItem := range body.Items {
-		item := handler.itemStore.GetItemById(lineItem.ItemID)
+		item := h.itemStore.GetItemByID(lineItem.ItemID)
 		if item == nil {
-			handler.itemStore.CreateOrder(body.UserID, lineItems, 0, "failed")
-			http.Error(writer, fmt.Sprintf("item %d not found", lineItem.ItemID), http.StatusBadRequest)
+			h.itemStore.CreateOrder(body.UserID, lineItems, 0, "failed")
+			http.Error(w, fmt.Sprintf("item %d not found", lineItem.ItemID), http.StatusBadRequest)
 			return
 		}
 		lineItems = append(lineItems, models.LineItem{
@@ -122,46 +104,23 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	}
 
 	if err := payWithRetry(totalPrice); err != nil {
-		created := handler.itemStore.CreateOrder(body.UserID, lineItems, totalPrice, "failed")
-		writeJson(writer, http.StatusBadGateway, created)
+		created := h.itemStore.CreateOrder(body.UserID, lineItems, totalPrice, "failed")
+		writeJSON(w, http.StatusBadGateway, created)
 		return
 	}
 
-	created := handler.itemStore.CreateOrder(body.UserID, lineItems, totalPrice, "paid")
-	writeJson(writer, http.StatusCreated, created)
+	created := h.itemStore.CreateOrder(body.UserID, lineItems, totalPrice, "paid")
+	writeJSON(w, http.StatusCreated, created)
 }
 
-func (handler *Handler) GetOrderHistory(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != "GET" {
-		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
-		return
-	}
-
-	userID, err := strconv.Atoi(request.PathValue("id"))
+func (h *Handler) GetOrderHistory(w http.ResponseWriter, r *http.Request) {
+	userID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		http.Error(writer, "invalid user id", http.StatusBadRequest)
+		http.Error(w, "invalid user id", http.StatusBadRequest)
 		return
 	}
-	orders := handler.itemStore.GetOrderHistory(userID)
-	writeJson(writer, http.StatusOK, orders)
-}
-
-func validate(request dto.CreateOrderRequest) error {
-	if request.UserID <= 0 {
-		return errors.New("user_id must be positive")
-	}
-	if len(request.Items) == 0 {
-		return errors.New("order must contain at least one item")
-	}
-	for _, item := range request.Items {
-		if item.ItemID <= 0 {
-			return errors.New("item_id must be positive")
-		}
-		if item.Quantity <= 0 {
-			return fmt.Errorf("item %d: quantity must be positive", item.ItemID)
-		}
-	}
-	return nil
+	orders := h.itemStore.GetOrderHistory(userID)
+	writeJSON(w, http.StatusOK, orders)
 }
 
 func chargePayment(amount int) error {
@@ -187,4 +146,120 @@ func payWithRetry(amount int) error {
 		}
 	}
 	return fmt.Errorf("payment failed after %d attempts: %w", maxAttempts, err)
+}
+
+func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {
+	var req CreateUserCartRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if err := req.Validate(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if h.itemStore.GetUserCart(req.UserID) != nil {
+		http.Error(w, "cart already exists", http.StatusConflict)
+		return
+	}
+
+	cartItems := make([]models.LineItem, 0, len(req.Items))
+	for _, item := range req.Items {
+		storeItem := h.itemStore.GetItemByID(item.ItemID)
+		if storeItem == nil {
+			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
+			return
+		}
+		cartItems = append(cartItems, models.LineItem{
+			ItemID:   item.ItemID,
+			Quantity: item.Quantity,
+			Price:    storeItem.Price,
+		})
+	}
+
+	userCart := &models.Cart{
+		ID:     fmt.Sprintf("cart_%d", time.Now().UnixNano()),
+		UserID: req.UserID,
+		Items:  cartItems,
+	}
+
+	h.itemStore.CreateUserCart(userCart)
+	writeJSON(w, http.StatusCreated, userCart)
+}
+
+func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
+	userIDStr := r.Header.Get("X-User-ID")
+	if userIDStr == "" {
+		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
+		return
+	}
+
+	userID, err := strconv.Atoi(userIDStr)
+	if err != nil {
+		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+		return
+	}
+
+	cart := h.itemStore.GetUserCart(userID)
+	if cart == nil {
+		emptyCart := &models.Cart{
+			ID:     "",
+			UserID: userID,
+			Items:  []models.LineItem{},
+		}
+		writeJSON(w, http.StatusOK, emptyCart)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, cart)
+}
+
+func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
+	var request UpdateCartItemRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if err := request.Validate(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	itemID, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "invalid item id", http.StatusBadRequest)
+		return
+	}
+
+	updatedCart, err := h.itemStore.UpdateCartItem(request.UserID, itemID, request.Quantity)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, updatedCart)
+}
+
+func (h *Handler) DeleteCartItem(w http.ResponseWriter, r *http.Request) {
+	var request DeleteCartItemRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if err := request.Validate(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	itemID, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "invalid item id", http.StatusBadRequest)
+		return
+	}
+
+	err = h.itemStore.DeleteCartItem(request.UserID, itemID)
+	writeJSON(w, http.StatusNoContent, err)
 }

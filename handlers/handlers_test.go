@@ -12,6 +12,10 @@ import (
 
 // These tests are pre-written for you. After implementing the handlers,
 // run them with: go test -v ./handlers/
+//
+// Requests go through h.Routes() rather than calling handlers directly, so the
+// mux performs method matching and path-value extraction exactly as it does in
+// the running server. That is what produces the 405 responses below.
 
 func TestGetItems(t *testing.T) {
 	s := store.NewStore()
@@ -41,7 +45,7 @@ func TestGetItems(t *testing.T) {
 			req := httptest.NewRequest(tt.method, "/items", nil)
 			w := httptest.NewRecorder()
 
-			h.GetItems(w, req)
+			h.Routes().ServeHTTP(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
@@ -99,10 +103,9 @@ func TestGetItemByID(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.path, nil)
-			req.SetPathValue("id", tt.id)
 			w := httptest.NewRecorder()
 
-			h.GetItemById(w, req)
+			h.Routes().ServeHTTP(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
@@ -159,7 +162,7 @@ func TestCreateOrder(t *testing.T) {
 			req.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
 
-			h.CreateOrder(w, req)
+			h.Routes().ServeHTTP(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
@@ -217,10 +220,9 @@ func TestGetOrderHistory(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, "/users/"+tt.userID+"/orders", nil)
-			req.SetPathValue("id", tt.userID)
 			w := httptest.NewRecorder()
 
-			h.GetOrderHistory(w, req)
+			h.Routes().ServeHTTP(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)

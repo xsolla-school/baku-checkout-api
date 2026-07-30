@@ -2,30 +2,29 @@ package store
 
 import (
 	"cmp"
+	"errors"
 	"slices"
 	"strings"
 
 	"checkout-api/models"
 )
 
-// Implement in-memory Store with NewStore() constructor.
-// Seed data: Laptop (120000), Mouse (2500), Keyboard (8000) — prices in cents.
-// Methods: GetItems(), GetItem(id int), CreateOrder(userID int, items []models.LineItem, total int, status string)
-
 type Store struct {
 	Items       map[int]*models.Item
 	Orders      map[int]*models.Order
-	NextOrderId int
+	NextOrderID int
+	carts       map[int]*models.Cart
 }
 
 func NewStore() *Store {
-	store := &Store{
+	s := &Store{
 		Items:       make(map[int]*models.Item),
 		Orders:      make(map[int]*models.Order),
-		NextOrderId: 1,
+		NextOrderID: 1,
+		carts:       make(map[int]*models.Cart),
 	}
 
-	store.Items[1] = &models.Item{
+	s.Items[1] = &models.Item{
 		ID:          1,
 		Name:        "Laptop",
 		Description: "Laptop",
@@ -33,7 +32,7 @@ func NewStore() *Store {
 		Price:       120000,
 		StockSize:   100,
 	}
-	store.Items[2] = &models.Item{
+	s.Items[2] = &models.Item{
 		ID:          2,
 		Name:        "Mouse",
 		Description: "Mouse",
@@ -41,7 +40,7 @@ func NewStore() *Store {
 		Price:       2500,
 		StockSize:   100,
 	}
-	store.Items[3] = &models.Item{
+	s.Items[3] = &models.Item{
 		ID:          3,
 		Name:        "Keyboard",
 		Description: "Keyboard",
@@ -50,12 +49,12 @@ func NewStore() *Store {
 		StockSize:   100,
 	}
 
-	return store
+	return s
 }
 
-func (store *Store) GetItems(filter models.ItemFilter) []*models.Item {
-	items := make([]*models.Item, 0, len(store.Items))
-	for _, item := range store.Items {
+func (s *Store) GetItems(filter models.ItemFilter) []*models.Item {
+	items := make([]*models.Item, 0, len(s.Items))
+	for _, item := range s.Items {
 		if filter.Category == "" || strings.EqualFold(item.Category, filter.Category) {
 			items = append(items, item)
 		}
@@ -79,38 +78,82 @@ func (store *Store) GetItems(filter models.ItemFilter) []*models.Item {
 	return items
 }
 
-func (store *Store) GetItemById(id int) *models.Item {
-
-	return store.Items[id]
+func (s *Store) GetItemByID(id int) *models.Item {
+	return s.Items[id]
 }
 
-func (store *Store) CreateOrder(
+func (s *Store) CreateOrder(
 	userID int,
 	lineItems []models.LineItem,
 	totalPrice int,
 	status string) *models.Order {
 
 	order := &models.Order{
-		ID:         store.NextOrderId,
+		ID:         s.NextOrderID,
 		UserID:     userID,
 		Items:      lineItems,
 		TotalPrice: totalPrice,
 		Status:     status,
 	}
 
-	store.Orders[store.NextOrderId] = order
-	store.NextOrderId++
+	s.Orders[s.NextOrderID] = order
+	s.NextOrderID++
 
 	return order
-
 }
 
-func (store *Store) GetOrderHistory(userID int) []*models.Order {
-	orders := make([]*models.Order, 0, len(store.Orders))
-	for _, order := range store.Orders {
+func (s *Store) GetOrderHistory(userID int) []*models.Order {
+	orders := make([]*models.Order, 0, len(s.Orders))
+	for _, order := range s.Orders {
 		if userID == order.UserID {
 			orders = append(orders, order)
 		}
 	}
 	return orders
+}
+
+func (s *Store) CreateUserCart(cart *models.Cart) {
+	s.carts[cart.UserID] = cart
+}
+
+func (s *Store) GetUserCart(userID int) *models.Cart {
+	return s.carts[userID]
+}
+
+func (s *Store) UpdateCartItem(userID, itemID, quantity int) (*models.Cart, error) {
+	cart, ok := s.carts[userID]
+	if !ok {
+		return nil, errors.New("cart not found")
+	}
+
+	for i := range cart.Items {
+		if cart.Items[i].ItemID == itemID {
+			cart.Items[i].Quantity = quantity
+			return cart, nil
+		}
+	}
+
+	return nil, errors.New("item not in cart")
+}
+
+func (s *Store) DeleteCartItem(userID, itemID int) error {
+	cart, ok := s.carts[userID]
+
+	if !ok {
+		return errors.New("cart not found")
+	}
+
+	lineItems := make([]models.LineItem, 0, len(cart.Items))
+
+	for i := range cart.Items {
+		if cart.Items[i].ItemID != itemID {
+			lineItems = append(lineItems, cart.Items[i])
+		}
+	}
+	cart.Items = lineItems
+
+	if len(lineItems) == 0 {
+		delete(s.carts, userID)
+	}
+	return nil
 }
