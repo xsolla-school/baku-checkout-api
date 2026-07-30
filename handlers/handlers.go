@@ -10,6 +10,7 @@ import (
 	"path"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -28,15 +29,19 @@ type ItemStore interface {
 	GetUserCart(userID int) *models.Cart
 	UpdateCartItemQuantity(userID int, cartID int, quantity int) *models.Cart
 	RemoveCartItem(userID int, cartID int) *models.Cart
+	DeleteUserCart(userID int)
 }
 
 type Handler struct {
-	itemStore ItemStore
+	itemStore     ItemStore
+	idempotencyMu sync.Mutex
+	idempotency   map[string]IdempotencyRecord
 }
 
 func NewHandler(itemStore ItemStore) *Handler {
 	return &Handler{
-		itemStore: itemStore,
+		itemStore:   itemStore,
+		idempotency: make(map[string]IdempotencyRecord),
 	}
 }
 func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
@@ -59,7 +64,7 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 			http.StatusMethodNotAllowed)
 		return
 	}
-	writer.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+	writer.Header().Set("Cache-Control", "public, max-age=60")
 	writeJson(writer, http.StatusOK, items)
 }
 func (handler *Handler) GetItemById(writer http.ResponseWriter, request *http.Request) {
@@ -96,8 +101,29 @@ type OrderItemInput struct {
 }
 
 type CreateOrderRequest struct {
-	UserId int              `json:"user_id"`
-	Items  []OrderItemInput `json:"items"`
+	UserId int `json:"user_id"`
+}
+
+type IdempotencyRecord struct {
+	StatusCode int
+	Body       []byte
+	ExpiresAt  time.Time
+}
+
+// helper for saving idempotency response
+func (handler *Handler) saveIdempotencyResponse(
+	key string,
+	statusCode int,
+	body []byte,
+) {
+	handler.idempotencyMu.Lock()
+	defer handler.idempotencyMu.Unlock()
+
+	handler.idempotency[key] = IdempotencyRecord{
+		StatusCode: statusCode,
+		Body:       body,
+		ExpiresAt:  time.Now().Add(24 * time.Hour),
+	}
 }
 
 func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Request) {
@@ -105,43 +131,122 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
+	//TODO: check userID and add getUserbyId method
+	//implementation of idempotency keys
+	idempotencyKey := request.Header.Get("Idempotency-Key")
+	if idempotencyKey == "" {
+		writeJson(writer, http.StatusBadRequest, map[string]string{
+			"error": "missing Idempotency-Key header",
+		})
+		return
+	}
+
+	handler.idempotencyMu.Lock()
+
+	record, exists := handler.idempotency[idempotencyKey]
+
+	if exists {
+		if time.Now().Before(record.ExpiresAt) {
+			handler.idempotencyMu.Unlock()
+
+			writer.WriteHeader(record.StatusCode)
+			writer.Write(record.Body)
+			return
+		}
+
+		delete(handler.idempotency, idempotencyKey)
+	}
+
+	handler.idempotencyMu.Unlock()
+
 	var req CreateOrderRequest
+
 	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
 		writeJson(writer, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if len(req.Items) == 0 {
+
+	cart := handler.itemStore.GetUserCart(req.UserId)
+
+	if cart == nil {
+		writeJson(writer, http.StatusNotFound, map[string]string{
+			"error": "cart not found",
+		})
+		return
+	}
+	if len(cart.Items) == 0 {
 		writeJson(writer, http.StatusBadRequest, map[string]string{"error": "no items provided"})
 		return
 	}
 	var lineItems []models.LineItem
 	var total int
-	for _, inputItem := range req.Items {
+
+	for _, inputItem := range cart.Items {
 		if inputItem.Quantity < 1 {
-			writeJson(writer, http.StatusBadRequest, map[string]string{"error": "quantity must be at least 1"})
+			writeJson(writer, http.StatusBadRequest, map[string]string{
+				"error": "quantity must be at least 1",
+			})
 			return
 		}
-		itemRecord := handler.itemStore.GetItemById(inputItem.ItemId)
+
+		itemRecord := handler.itemStore.GetItemById(inputItem.ItemID)
 		if itemRecord == nil {
-			writeJson(writer, http.StatusBadRequest, map[string]string{"error": "item not found"})
+			writeJson(writer, http.StatusBadRequest, map[string]string{
+				"error": "item not found",
+			})
 			return
 		}
-		err := ProcessPaymentWithRetry()
-		if err != nil {
-			writeJson(writer, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		//TODO: check userID and add getUserbyId method
+
 		total += itemRecord.Price * inputItem.Quantity
+
 		lineItems = append(lineItems, models.LineItem{
-			ItemID:   inputItem.ItemId,
+			ItemID:   inputItem.ItemID,
 			Quantity: inputItem.Quantity,
 			Price:    itemRecord.Price,
 		})
 	}
+
+	err := ProcessPaymentWithRetry()
+
+	if err != nil {
+		body, _ := json.Marshal(map[string]string{
+			"error": err.Error(),
+		})
+
+		handler.saveIdempotencyResponse(
+			idempotencyKey,
+			http.StatusPaymentRequired,
+			body,
+		)
+
+		writer.WriteHeader(http.StatusPaymentRequired)
+		writer.Write(body)
+		return
+	}
+
 	status := "paid"
+
 	newOrder := handler.itemStore.CreateOrder(req.UserId, lineItems, total, status)
-	writeJson(writer, http.StatusCreated, newOrder)
+	handler.itemStore.DeleteUserCart(req.UserId)
+	body, err := json.Marshal(newOrder)
+	if err != nil {
+		http.Error(
+			writer,
+			"failed to encode order",
+			http.StatusInternalServerError,
+		)
+		return
+	}
+
+	handler.saveIdempotencyResponse(
+		idempotencyKey,
+		http.StatusCreated,
+		body,
+	)
+
+	writer.WriteHeader(http.StatusCreated)
+	writer.Write(body)
+
 }
 func (handler *Handler) GetOrdersByUserId(writer http.ResponseWriter, request *http.Request) {
 	idStr := request.PathValue("id")
@@ -150,10 +255,12 @@ func (handler *Handler) GetOrdersByUserId(writer http.ResponseWriter, request *h
 
 	if err != nil {
 		writeJson(writer, http.StatusBadRequest, map[string]string{"error": "invalid ID format, must be an integer"})
+		return
 	}
 	orders := handler.itemStore.GetOrdersByUserId(id)
 	if orders == nil {
 		writeJson(writer, http.StatusNotFound, map[string]string{"error": "orders not found"})
+		return
 	}
 	if request.Method != "GET" {
 		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
@@ -165,7 +272,7 @@ func (handler *Handler) GetOrdersByUserId(writer http.ResponseWriter, request *h
 func ProcessPaymentWithRetry() error {
 	delay := time.Millisecond * 100
 	var err error
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if rand.Intn(100) > 50 {
 			err = errors.New("payment failed")
 		}
@@ -269,7 +376,6 @@ func (handler *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 
 type UpdateCartItemRequest struct {
 	UserID   int `json:"user_id"`
-	ItemId   int `json:"item_id"`
 	Quantity int `json:"quantity"`
 }
 

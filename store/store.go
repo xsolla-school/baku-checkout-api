@@ -51,7 +51,7 @@ func NewStore() *Store {
 		Category:    "Electronics",
 	}
 	store.Items[4] = &models.Item{
-		ID:          3,
+		ID:          4,
 		Name:        "Book",
 		Description: "Book",
 		Price:       300,
@@ -179,4 +179,7 @@ func (store *Store) RemoveCartItem(userID int, itemID int) *models.Cart {
 	}
 
 	return nil
+}
+func (store *Store) DeleteUserCart(userID int) {
+	delete(store.Carts, userID)
 }
