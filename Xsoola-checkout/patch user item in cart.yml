@@ -1,0 +1,31 @@
+info:
+  name: patch user item in cart
+  type: http
+  seq: 1
+
+http:
+  method: PATCH
+  url: "{{localhost}}:{{port}}/user/cart/items/{{id}}"
+  params:
+    - name: ""
+      value: ""
+      type: query
+  body:
+    type: json
+    data: |-
+      {
+        "user_id": 13,
+        "quantity":100
+      }
+  auth: inherit
+
+runtime:
+  variables:
+    - name: id
+      value: "1"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5

@@ -20,6 +20,8 @@ request:
       value: 127.0.0.1
     - name: port
       value: "8080"
+    - name: base_url
+      value: "{{localhost}}:{{port}}"
 bundled: false
 extensions:
   bruno:

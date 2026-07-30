@@ -22,6 +22,9 @@ func main() {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			}
 		})
+	
+	http.HandleFunc("/user/cart/items/{id}",h.UpdateItemQuantityInCart)
+	
 
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)

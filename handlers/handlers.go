@@ -39,6 +39,12 @@ type CreateOrderRequest struct {
 	} `json:"items"`
 }
 
+//PatchRequest
+type UpdateCartItemRequest struct {
+    UserID   int `json:"user_id"`
+    Quantity int `json:"quantity"`
+}
+
 // PaymentResult represents a response from the payment provider.
 type PaymentResult struct {
 	Success       bool   `json:"success"`
@@ -207,6 +213,61 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 
 	h.store.CreateUserCart(userCart)
 	writeJSON(w, http.StatusCreated, userCart)
+}
+
+func (h* Handler) UpdateItemQuantityInCart(w http.ResponseWriter, r* http.Request){
+	if r.Method != http.MethodPatch {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	itemID, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.Error(w,"Invalid item ID", http.StatusBadRequest)
+	}
+
+	var req UpdateCartItemRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	cart := h.store.GetUserCart(req.UserID)
+	if cart == nil{
+		http.Error(w, "cart does not exists", http.StatusNotFound)
+		return
+	}
+
+	found := false
+	for idx, item := range cart.Items {
+		if itemID == item.ItemID {
+			cart.Items[idx].Quantity = req.Quantity
+			found = true
+		}
+	}
+	if !found {
+		http.Error(w, "item Does not found", http.StatusNotFound)
+		return
+	}
+	writeJSON(w,http.StatusOK,cart)
+
+}
+
+func (h* Handler) DeleteItemInCart(w http.ResponseWriter, r *http.Request){
+	if r.Method != http.MethodDelete {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}	
+	itemID, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		http.Error(w,"Invalid item ID", http.StatusBadRequest)
+	}
+
+	var req int
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
 }
 
 func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {

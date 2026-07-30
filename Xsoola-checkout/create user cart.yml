@@ -1,0 +1,25 @@
+info:
+  name: create user cart
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{base_url}}/user/cart"
+  body:
+    type: json
+    data: |-
+      {
+        "user_id": 13,
+        "items": [{
+          "item_id": 1,
+          "quantity": 12
+        }]
+      }
+  auth: inherit
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
