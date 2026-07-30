@@ -1,22 +1,20 @@
 package handlers
 
 import (
-	"checkout-api/dto"
-	"checkout-api/models"
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-)
 
-// Implement HTTP handlers:
-// - NewHandler(s *store.Store) — constructor
-// - GetItems: GET /items → return all items as JSON
-// - CreateOrder: POST /orders → decode request, validate items, calculate total, mock payment, create order
+	"checkout-api/dto"
+	"checkout-api/models"
+)
 
 type ItemStore interface {
 	GetItems(category string, sortBy string) []*models.Item
@@ -27,7 +25,7 @@ type ItemStore interface {
 	GetUserCart(userID int) *models.Cart
 	DeleteUserCart(userID int)
 	GetIdempotencyResponse(key string) *models.IdempotencyRecord
-	SetIdempotencyResponse(key string, statusCode int, data map[string]string)
+	SetIdempotencyResponse(key string, statusCode int, data map[string]string, requestBody []byte)
 }
 
 type Handler struct {
@@ -61,7 +59,7 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 
 func writeJson(writer http.ResponseWriter, statusCode int, data any) {
 	writer.Header().Add("Content-Type", "application/json")
-	writer.WriteHeader(statusCode)
+	writer.WriteHeader(statusCode) // status codes are to be in a header
 	json.NewEncoder(writer).Encode(data)
 }
 
@@ -89,53 +87,7 @@ func (handler *Handler) GetItemByID(writer http.ResponseWriter, request *http.Re
 	writeJson(writer, http.StatusOK, item)
 }
 
-// func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Request) {
-// 	if request.Method != "POST" {
-// 		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
-// 			http.StatusMethodNotAllowed)
-// 		return
-// 	}
-
-// 	idempotencyKey := request.Header.Get("Idempotency-Key")
-// 	if idempotencyKey == "" {
-// 		http.Error(writer, "missing Idempotency-Key header", http.StatusBadRequest)
-// 		return
-// 	}
-
-// 	if cached := handler.itemStore.GetIdempotencyResponse(
-// 		idempotencyKey); cached != nil {
-// 		writeJson(writer, cached.StatusCode, cached.Body)
-// 	}
-
-// 	var req dto.CreateOrderRequest
-// 	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
-// 		http.Error(writer, "invalid JSON", http.StatusBadRequest)
-// 		return
-// 	}
-
-// 	_, err := handler.itemStore.CreateOrder(req)
-// 	if err != nil {
-// 		if err.Error() == "item not found" {
-// 			http.Error(writer, "not found", http.StatusBadRequest)
-// 			return
-// 		}
-
-// 		http.Error(writer, fmt.Errorf("%s: %w", http.StatusText(http.StatusInternalServerError), err).Error(), http.StatusInternalServerError)
-// 		return
-// 	}
-
-// 	handler.itemStore.DeleteUserCart(req.UserID)
-
-// 	writeJson(writer, http.StatusCreated, struct {
-// 		Status string `json:"status"`
-// 	}{
-// 		Status: "paid",
-// 	})
-// }
-
 func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Request) {
-	
-
 	if request.Method != "POST" {
 		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
 			http.StatusMethodNotAllowed)
@@ -148,12 +100,25 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
+	// compare idempotency keys and request bodies
+	bodyBytes, err := io.ReadAll(request.Body) // better to compare raw bytes over strings or map/struct
+	if err != nil {
+		http.Error(writer, "cannot read body", http.StatusBadRequest)
+		return
+	}
+	request.Body = io.NopCloser(bytes.NewReader(bodyBytes))
+
 	if cached := handler.itemStore.GetIdempotencyResponse(idempotencyKey); cached != nil {
+		if !bytes.Equal(bodyBytes, cached.RequestBody) {
+			http.Error(writer, "idempotency key mismatch: different request body", http.StatusConflict)
+			return
+		}
 		log.Println("returning cached response (idempotency)...")
 		writeJson(writer, cached.StatusCode, cached.Data)
 		return
 	}
 
+	// todo: idempotency trespassed, fix it
 	time.Sleep(3 * time.Second)
 
 	var req dto.CreateOrderRequest
@@ -162,7 +127,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	_, err := handler.itemStore.CreateOrder(req)
+	_, err = handler.itemStore.CreateOrder(req)
 	if err != nil {
 		if err.Error() == "item not found" {
 			http.Error(writer, "not found", http.StatusBadRequest)
@@ -170,14 +135,14 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		}
 
 		data := map[string]string{"error": "payment failed"}
-		handler.itemStore.SetIdempotencyResponse(idempotencyKey, http.StatusPaymentRequired, data)
+		handler.itemStore.SetIdempotencyResponse(idempotencyKey, http.StatusPaymentRequired, data, bodyBytes)
 		writeJson(writer, http.StatusPaymentRequired, data)
 		return
 	}
 
 	handler.itemStore.DeleteUserCart(req.UserID)
 	data := map[string]string{"status": "paid"}
-	handler.itemStore.SetIdempotencyResponse(idempotencyKey, http.StatusCreated, data)
+	handler.itemStore.SetIdempotencyResponse(idempotencyKey, http.StatusCreated, data, bodyBytes)
 	writeJson(writer, http.StatusCreated, data)
 }
 
@@ -190,9 +155,8 @@ func (handler *Handler) GetOrdersByUserID(writer http.ResponseWriter, request *h
 		return
 	}
 
-	path := strings.TrimPrefix(request.URL.Path, "/users/") // id/orders
-	parts := strings.Split(path, "/")                       // id, orders
-	log.Println(parts)
+	path := strings.TrimPrefix(request.URL.Path, "/users/") // {id}/orders
+	parts := strings.Split(path, "/")                       // {id}, orders
 	if len(parts) != 2 || parts[1] != "orders" {
 		http.NotFound(writer, request)
 		return
@@ -278,7 +242,7 @@ func (handler *Handler) GetUserCart(writer http.ResponseWriter, request *http.Re
 	cart := handler.itemStore.GetUserCart(userID)
 	if cart == nil {
 		emptyCart := &models.Cart{
-			ID:     "", //? unclear
+			ID:     "", //? no ID is passed because it's not stored anywhere, it's solely for response body
 			UserID: userID,
 			Items:  []models.LineItem{},
 		}
@@ -408,7 +372,7 @@ func (handler *Handler) DeleteUserCartItem(writer http.ResponseWriter, request *
 	var found bool
 	for i := range cart.Items {
 		if cart.Items[i].ItemID == itemID {
-			cart.Items = slices.Delete(cart.Items, i, i+1)
+			cart.Items = slices.Delete(cart.Items, i, i+1) // delete for slices
 			found = true
 			break
 		}

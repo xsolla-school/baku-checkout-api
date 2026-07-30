@@ -1,21 +1,21 @@
 package store
 
 import (
-	"checkout-api/dto"
-	"checkout-api/models"
 	"errors"
 	"log"
 	"math/rand"
 	"sort"
 	"strings"
+	"sync"
 	"time"
+
+	"checkout-api/dto"
+	"checkout-api/models"
 )
 
-// Implement in-memory Store with NewStore() constructor.
-// Seed data: Laptop (120000), Mouse (2500), Keyboard (8000) — prices in cents.
-// Methods: GetItems(), GetItem(id int), CreateOrder(userID int, items []models.LineItem, total int, status string)
-
 type Store struct {
+	mu sync.RWMutex // read/write mutex
+
 	Items       map[int]*models.Item
 	Orders      map[int]*models.Order
 	Carts       map[int]*models.Cart
@@ -86,6 +86,7 @@ func (store *Store) GetItems(category string, sortBy string) []*models.Item {
 		}
 	}
 
+	// i < j -> ascending, j < i -> descending
 	sort.Slice(items, func(i, j int) bool {
 		switch strings.ToLower(sortBy) {
 		case "price":
@@ -115,12 +116,17 @@ func mockPayment() error {
 }
 
 func (store *Store) CreateOrder(req dto.CreateOrderRequest) (*models.Order, error) {
+	// locks create order until it's done (function succeeds or fails)
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
 	for _, item := range req.Items {
 		if store.GetItem(item.ItemID) == nil {
 			return nil, errors.New("item not found")
 		}
 	}
 
+	// implement delay and retries
 	delay := 100 * time.Millisecond
 
 	var err error
@@ -146,7 +152,7 @@ func (store *Store) CreateOrder(req dto.CreateOrderRequest) (*models.Order, erro
 		Status:     req.Status,
 	}
 	store.Orders[store.NextOrderId] = order
-	store.NextOrderId++
+	store.NextOrderId++ // increment dummy ID
 
 	return order, err
 }
@@ -164,15 +170,25 @@ func (store *Store) GetOrdersByUserID(userID int) []*models.Order {
 }
 
 func (store *Store) CreateUserCart(cart *models.Cart) {
+	cart.AccessedAt = time.Now()
 	store.Carts[cart.UserID] = cart
 }
 
 func (store *Store) GetUserCart(userID int) *models.Cart {
-	return store.Carts[userID]
+	cart := store.Carts[userID]
+	if cart == nil {
+		return nil
+	}
+	if time.Since(cart.AccessedAt) > 30*time.Minute {
+		store.DeleteUserCart(userID)
+		return nil
+	}
+	cart.AccessedAt = time.Now() // reset time if accessed
+	return cart
 }
 
 func (store *Store) DeleteUserCart(userID int) {
-	delete(store.Carts, userID)
+	delete(store.Carts, userID) // deletion for maps
 }
 
 // idempotency handling
@@ -184,10 +200,11 @@ func (store *Store) GetIdempotencyResponse(key string) *models.IdempotencyRecord
 	return record
 }
 
-func (store *Store) SetIdempotencyResponse(key string, statusCode int, data map[string]string) {
-    store.Idempotency[key] = &models.IdempotencyRecord{
-        StatusCode: statusCode,
-        Data:       data,
-        ExpiresAt:  time.Now().Add(24 * time.Hour),
-    }
+func (store *Store) SetIdempotencyResponse(key string, statusCode int, data map[string]string, requestBody []byte) {
+	store.Idempotency[key] = &models.IdempotencyRecord{
+		StatusCode:  statusCode,
+		Data:        data,
+		RequestBody: requestBody,
+		ExpiresAt:   time.Now().Add(24 * time.Hour),
+	}
 }

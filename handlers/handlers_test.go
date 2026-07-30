@@ -10,9 +10,6 @@ import (
 	"checkout-api/store"
 )
 
-// These tests are pre-written for you. After implementing the handlers,
-// run them with: go test -v ./handlers/
-
 func TestGetItems(t *testing.T) {
 	s := store.NewStore()
 	h := NewHandler(s)
