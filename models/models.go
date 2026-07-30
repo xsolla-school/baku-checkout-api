@@ -21,7 +21,7 @@ type Item struct {
 type LineItem struct {
 	ItemID   int `json:"item_id"`
 	Quantity int `json:"quantity"`
-	Price    int `json:"price"` // Price at time of adding
+	Price    int `json:"price"`
 }
 
 // Order represents a completed purchase.

@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -44,20 +43,6 @@ type PaymentResult struct {
 	Success       bool   `json:"success"`
 	TransactionID string `json:"transaction_id,omitempty"`
 	Error         string `json:"error,omitempty"`
-}
-
-func extractUserID(r *http.Request) (int, error) {
-	idStr := r.Header.Get("X-User-ID")
-	if idStr == "" {
-		return 0, errors.New("missing X-User-ID header")
-	}
-
-	id, err := strconv.Atoi(idStr)
-	if err != nil {
-		return 0, errors.New("invalid X-User-ID header")
-	}
-
-	return id, nil
 }
 
 // mockProcessPayment simulates a payment provider call.
@@ -108,6 +93,14 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, item)
 }
 
+type CreateOrderRequest struct {
+	UserID int `json:"user_id"`
+	Items  []struct {
+		ItemID   int `json:"item_id"`
+		Quantity int `json:"quantity"`
+	} `json:"items"`
+}
+
 type CreateOrderResponse struct {
 	Order   *models.Order  `json:"order"`
 	Payment *PaymentResult `json:"payment"`
@@ -120,8 +113,8 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, err := extractUserID(r)
-	if err != nil {
+	var req CreateOrderRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -132,13 +125,13 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if v, ok := h.idempotencyRequests[idempotencyKey]; ok && v != userID {
+	if v, ok := h.idempotencyRequests[idempotencyKey]; ok && v != req.UserID {
 		http.Error(w, "idempotency key collision", http.StatusConflict)
 		return
 	}
 
 	if res, ok := h.idempotencyOrders[idempotencyKey]; ok && res.Payment.Success {
-		if res.Order.UserID != userID {
+		if res.Order.UserID != req.UserID {
 			http.Error(w, "idempotency key collision", http.StatusConflict)
 			return
 		}
@@ -147,7 +140,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(userID)
+	cart := h.store.GetUserCart(req.UserID)
 	if cart == nil {
 		http.Error(w, "cart is empty", http.StatusNotFound)
 		return
@@ -167,11 +160,10 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		orderItems = append(orderItems, models.LineItem{
 			ItemID:   item.ItemID,
 			Quantity: item.Quantity,
-			Price:    storeItem.Price,
 		})
 	}
 
-	order := h.store.CreateOrder(userID)
+	order := h.store.CreateOrder(req.UserID)
 	// Process payment (mock)
 	paymentResult := mockProcessPayment(total)
 
@@ -198,7 +190,8 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 type CreateUserCartRequest struct {
-	Items []struct {
+	UserID int `json:"user_id"`
+	Items  []struct {
 		ItemID   int `json:"item_id"`
 		Quantity int `json:"quantity"`
 	} `json:"items"`
@@ -210,19 +203,13 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	userID, err := extractUserID(r)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-
 	var req CreateUserCartRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	if h.store.GetUserCart(userID) != nil {
+	if h.store.GetUserCart(req.UserID) != nil {
 		http.Error(w, "cart already exists", http.StatusConflict)
 		return
 	}
@@ -248,7 +235,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 
 	userCart := &models.Cart{
 		ID:     fmt.Sprintf("cart_%d", time.Now().UnixNano()),
-		UserID: userID,
+		UserID: req.UserID,
 		Items:  orderItems,
 	}
 
@@ -262,9 +249,15 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, err := extractUserID(r)
+	userIDStr := r.Header.Get("X-User-ID")
+	if userIDStr == "" {
+		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
+		return
+	}
+	userID, err := strconv.Atoi(userIDStr)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusUnauthorized)
+		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+		return
 	}
 
 	cart := h.store.GetUserCart(userID)
@@ -282,6 +275,7 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 }
 
 type UpdateCartItemQuantityRequest struct {
+	UserID   int `json:"user_id"`
 	Quantity int `json:"quantity"`
 }
 
@@ -289,11 +283,6 @@ func (h *Handler) UpdateCartItemQuantity(w http.ResponseWriter, r *http.Request)
 	if r.Method != http.MethodPatch {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
-	}
-
-	userID, err := extractUserID(r)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusUnauthorized)
 	}
 
 	var req UpdateCartItemQuantityRequest
@@ -314,7 +303,7 @@ func (h *Handler) UpdateCartItemQuantity(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	cart := h.store.GetUserCart(userID)
+	cart := h.store.GetUserCart(req.UserID)
 	if cart == nil {
 		http.Error(w, "cart is empty", http.StatusNotFound)
 		return
@@ -347,9 +336,14 @@ func (h *Handler) DeleteCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, err := extractUserID(r)
+	userIDStr := r.Header.Get("X-User-ID")
+	if userIDStr == "" {
+		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
+		return
+	}
+	userID, err := strconv.Atoi(userIDStr)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusUnauthorized)
+		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
 		return
 	}
 
