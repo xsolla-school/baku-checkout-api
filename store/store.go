@@ -6,13 +6,16 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 )
 
 type Store struct {
-	mu          sync.Mutex
-	Items       map[int]*models.Item
-	Orders      map[int]*models.Order
-	Users       map[int]*models.User
+	mu     sync.Mutex
+	Users  map[int]*models.User
+	Items  map[int]*models.Item
+	Carts  map[int]*models.Cart
+	Orders map[int]*models.Order
+
 	NextOrderId int
 	NextUserId  int
 	NextItemId  int
@@ -23,6 +26,7 @@ func NewStore() *Store {
 		Items:       make(map[int]*models.Item),
 		Orders:      make(map[int]*models.Order),
 		Users:       make(map[int]*models.User),
+		Carts:       make(map[int]*models.Cart),
 		NextItemId:  4,
 		NextUserId:  3,
 		NextOrderId: 3,
@@ -101,10 +105,10 @@ func NewStore() *Store {
 	return store
 }
 
-func (store *Store) GetItems(filterRequest models.FilterRequest) []*models.Item {
-	items := make([]*models.Item, 0, len(store.Items))
+func (s *Store) GetItems(filterRequest models.FilterRequest) []*models.Item {
+	items := make([]*models.Item, 0, len(s.Items))
 
-	for _, item := range store.Items {
+	for _, item := range s.Items {
 
 		if filterRequest.Category != "" && item.Category != filterRequest.Category {
 
@@ -122,19 +126,19 @@ func (store *Store) GetItems(filterRequest models.FilterRequest) []*models.Item 
 
 	return items
 }
-func (store *Store) GetItemByID(id int) *models.Item {
-	return store.Items[id]
+func (s *Store) GetItemByID(id int) *models.Item {
+	return s.Items[id]
 }
 
-func (store *Store) CreateOrder(userID int, items []models.LineItem) (*models.Order, error) {
+func (s *Store) CreateOrder(userID int, items []models.LineItem) (*models.Order, error) {
 
-	store.mu.Lock()
-	defer store.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	total := 0
 
 	for _, lineItem := range items {
-		itm := store.GetItemByID(lineItem.ItemID)
+		itm := s.GetItemByID(lineItem.ItemID)
 
 		if itm == nil {
 			return nil, fmt.Errorf("item %d not found", lineItem.ItemID)
@@ -153,9 +157,9 @@ func (store *Store) CreateOrder(userID int, items []models.LineItem) (*models.Or
 	}
 
 	for _, lineItem := range items {
-		itm := store.GetItemByID(lineItem.ItemID)
+		itm := s.GetItemByID(lineItem.ItemID)
 
-		err := store.updateStockInternal(itm.ID, itm.Stock-lineItem.Quantity)
+		err := s.updateStockInternal(itm.ID, itm.Stock-lineItem.Quantity)
 
 		if err != nil {
 			return nil, err
@@ -163,27 +167,27 @@ func (store *Store) CreateOrder(userID int, items []models.LineItem) (*models.Or
 	}
 
 	order := &models.Order{
-		ID:         store.NextOrderId,
+		ID:         s.NextOrderId,
 		UserID:     userID,
 		Items:      items,
 		TotalPrice: total,
 		Status:     "paid",
 	}
 
-	store.Orders[order.ID] = order
-	store.NextOrderId++
+	s.Orders[order.ID] = order
+	s.NextOrderId++
 
 	return order, nil
 }
 
-func (store *Store) GetOrderByID(id int) *models.Order {
-	return store.Orders[id]
+func (s *Store) GetOrderByID(id int) *models.Order {
+	return s.Orders[id]
 }
 
-func (store *Store) GetUserOrders(id int) []*models.Order {
+func (s *Store) GetUserOrders(id int) []*models.Order {
 
-	orders := make([]*models.Order, 0, len(store.Orders))
-	for _, order := range store.Orders {
+	orders := make([]*models.Order, 0, len(s.Orders))
+	for _, order := range s.Orders {
 
 		if order.UserID == id {
 			orders = append(orders, order)
@@ -193,12 +197,12 @@ func (store *Store) GetUserOrders(id int) []*models.Order {
 	return orders
 }
 
-func (store *Store) CancelOrder(orderId int) error {
+func (s *Store) CancelOrder(orderId int) error {
 
-	store.mu.Lock()
-	defer store.mu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	order := store.GetOrderByID(orderId)
+	order := s.GetOrderByID(orderId)
 
 	if order == nil {
 		return fmt.Errorf("order not found")
@@ -209,34 +213,34 @@ func (store *Store) CancelOrder(orderId int) error {
 	}
 
 	for _, lineItem := range order.Items {
-		existItem := store.GetItemByID(lineItem.ItemID)
+		existItem := s.GetItemByID(lineItem.ItemID)
 
 		if existItem == nil {
 			return fmt.Errorf("item %d not found", lineItem.ItemID)
 		}
 
-		err := store.updateStockInternal(lineItem.ItemID, lineItem.Quantity+existItem.Stock)
+		err := s.updateStockInternal(lineItem.ItemID, lineItem.Quantity+existItem.Stock)
 		if err != nil {
 			return err
 		}
 	}
 
-	delete(store.Orders, orderId)
+	delete(s.Orders, orderId)
 
 	return nil
 
 }
 
-func (store *Store) UpdateStock(id int, stock int) error {
-	store.mu.Lock()
-	defer store.mu.Unlock()
+func (s *Store) UpdateStock(id int, stock int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	return store.updateStockInternal(id, stock)
+	return s.updateStockInternal(id, stock)
 }
 
-func (store *Store) updateStockInternal(itemID int, stock int) error {
+func (s *Store) updateStockInternal(itemID int, stock int) error {
 
-	item := store.GetItemByID(itemID)
+	item := s.GetItemByID(itemID)
 
 	if item == nil {
 
@@ -245,4 +249,78 @@ func (store *Store) updateStockInternal(itemID int, stock int) error {
 	item.Stock = stock
 
 	return nil
+}
+
+func (s *Store) GetUserCart(userID int) *models.Cart {
+	return s.Carts[userID]
+}
+
+func (s *Store) CreateCart(createCartRequest models.CreateCartRequest) (*models.Cart, error) {
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.GetUserCart(createCartRequest.UserID) != nil {
+		return nil, fmt.Errorf("user cart %d already exists", createCartRequest.UserID)
+	}
+
+	for _, item := range createCartRequest.CartItems {
+
+		itm := s.GetItemByID(item.ItemID)
+		if itm == nil {
+			return nil, fmt.Errorf("item %d not found", item.ItemID)
+		}
+		if itm.Stock < item.Quantity {
+			return nil, fmt.Errorf("item %d is too low", item.ItemID)
+		}
+	}
+
+	cart := &models.Cart{
+		UserID:         createCartRequest.UserID,
+		CartItems:      createCartRequest.CartItems,
+		LastActivityAt: time.Now(),
+	}
+
+	s.Carts[createCartRequest.UserID] = cart
+
+	return cart, nil
+}
+
+func (s *Store) UpdateCartItems(userID int, itemID int, quantity int) (*models.Cart, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if quantity <= 0 {
+		return nil, fmt.Errorf("quantity must be greater than 0")
+	}
+
+	itm := s.GetItemByID(itemID)
+	if itm == nil {
+		return nil, fmt.Errorf("item %d not found", itemID)
+	}
+	if itm.Stock < quantity {
+		return nil, fmt.Errorf("item %d stock is too low", itemID)
+	}
+
+	cart := s.GetUserCart(userID)
+	if cart == nil {
+		return nil, fmt.Errorf("user cart %d not found", userID)
+	}
+
+	found := false
+	for i := range cart.CartItems {
+		if cart.CartItems[i].ItemID == itemID {
+			cart.CartItems[i].Quantity = quantity
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return nil, fmt.Errorf("item %d not found in cart", itemID)
+	}
+
+	cart.LastActivityAt = time.Now()
+
+	return cart, nil
 }

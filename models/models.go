@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 type Item struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`
@@ -27,16 +29,13 @@ type User struct {
 	LastName  string `json:"last_name"`
 }
 
-type CreateOrderRequest struct {
-	UserID int        `json:"user_id"`
-	Items  []LineItem `json:"line_items"`
+type CartItem struct {
+	ItemID   int `json:"item_id"`
+	Quantity int `json:"quantity"`
 }
 
-type FilterRequest struct {
-	Category string `json:"category"`
-	Sort     string `json:"sort"`
-}
-
-type UpdateStockRequest struct {
-	Stock int `json:"stock"`
+type Cart struct {
+	UserID         int        `json:"user_id"`
+	CartItems      []CartItem `json:"items"`
+	LastActivityAt time.Time  `json:"-"`
 }

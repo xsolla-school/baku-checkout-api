@@ -11,6 +11,7 @@ import (
 type ItemStore interface {
 	GetItems(filterRequest models.FilterRequest) []*models.Item
 	GetItemByID(id int) *models.Item
+	CreateCart(createCartRequest models.CreateCartRequest) (models.Cart, error)
 	CreateOrder(userID int, items []models.LineItem) (*models.Order, error)
 	GetOrderByID(id int) *models.Order
 	GetUserOrders(userID int) []*models.Order
