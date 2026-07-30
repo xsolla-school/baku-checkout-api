@@ -10,10 +10,22 @@ import (
 func main() {
 	itemStore := store.NewStore()
 	handler := handlers.NewHandler(itemStore)
+
 	http.HandleFunc("/items", handler.GetItems)
 	http.HandleFunc("/items/", handler.GetItem)
 	http.HandleFunc("/orders", handler.CreateOrder)
 	http.HandleFunc("/users/", handler.GetOrdersByUser)
+	http.HandleFunc("/user/cart",
+		func(writer http.ResponseWriter, request *http.Request) {
+			switch request.Method {
+			case http.MethodGet:
+				handler.GetUserCart(writer, request)
+			case http.MethodPost:
+				handler.CreateUserCart(writer, request)
+			default:
+				http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+			}
+		})
 
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

@@ -34,3 +34,13 @@ type User struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
 }
+type Cart struct {
+	ID     string     `json:"id"`
+	UserID int        `json:"user_id"`
+	Items  []LineItem `json:"items"`
+}
+
+type CreateUserCartRequest struct {
+	UserID int        `json:"user_id"`
+	Items  []LineItem `json:"items"`
+}
