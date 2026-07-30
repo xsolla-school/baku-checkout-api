@@ -24,13 +24,14 @@ type Store struct {
 
 func NewStore() *Store {
 	store := &Store{
-		Items:       make(map[int]*models.Item),
-		Orders:      make(map[int]*models.Order),
-		Users:       make(map[int]*models.User),
-		Carts:       make(map[int]*models.Cart),
-		NextItemId:  4,
-		NextUserId:  3,
-		NextOrderId: 3,
+		Items:           make(map[int]*models.Item),
+		Orders:          make(map[int]*models.Order),
+		Users:           make(map[int]*models.User),
+		Carts:           make(map[int]*models.Cart),
+		IdempotencyKeys: make(map[string]*models.Order),
+		NextItemId:      4,
+		NextUserId:      3,
+		NextOrderId:     3,
 	}
 
 	store.Items[1] = &models.Item{

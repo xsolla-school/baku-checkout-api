@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"checkout-api/models"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"checkout-api/store"
 )
@@ -89,10 +91,13 @@ func TestGetItemByID(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.HandleFunc("/items/{id}", h.GetItemByID)
+
 			req := httptest.NewRequest(tt.method, tt.path, nil)
 			w := httptest.NewRecorder()
 
-			h.GetItemByID(w, req)
+			mux.ServeHTTP(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
@@ -108,34 +113,40 @@ func TestCreateOrder(t *testing.T) {
 	tests := []struct {
 		name       string
 		method     string
-		body       string
+		path       string
+		cartItemID int
+		noCart     bool
 		wantStatus int
 		wantBody   string
 	}{
 		{
 			name:       "valid order",
 			method:     http.MethodPost,
-			body:       `{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`,
+			path:       "/user/orders",
+			cartItemID: 1,
 			wantStatus: http.StatusCreated,
 			wantBody:   `"status":"paid"`,
 		},
 		{
 			name:       "invalid item",
 			method:     http.MethodPost,
-			body:       `{"user_id":1,"line_items":[{"item_id":999,"quantity":1}]}`,
+			path:       "/user/orders",
+			cartItemID: 999,
 			wantStatus: http.StatusBadRequest,
 			wantBody:   "not found",
 		},
 		{
-			name:       "empty body",
+			name:       "cart is empty",
 			method:     http.MethodPost,
-			body:       "",
+			path:       "/user/orders",
+			noCart:     true,
 			wantStatus: http.StatusBadRequest,
+			wantBody:   "empty",
 		},
 		{
 			name:       "wrong method",
 			method:     http.MethodGet,
-			body:       "",
+			path:       "/user/orders",
 			wantStatus: http.StatusMethodNotAllowed,
 		},
 	}
@@ -143,12 +154,24 @@ func TestCreateOrder(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := store.NewStore()
+
+			if !tt.noCart && tt.cartItemID != 0 {
+				s.Carts[1] = &models.Cart{
+					UserID: 1,
+					CartItems: []models.CartItem{
+						{ItemID: tt.cartItemID, Quantity: 1},
+					},
+					LastActivityAt: time.Now(),
+				}
+			}
+
 			h := NewHandler(s)
 
-			req := httptest.NewRequest(tt.method, "/orders", strings.NewReader(tt.body))
+			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(""))
+			req.Header.Set("X-User-Id", "1")
+			req.Header.Set("Idempotency-Key", "test-key-"+tt.name)
 			req.Header.Set("Content-Type", "application/json")
 			w := httptest.NewRecorder()
-
 			h.CreateOrder(w, req)
 
 			if w.Code != tt.wantStatus {

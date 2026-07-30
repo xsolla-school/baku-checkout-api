@@ -71,6 +71,7 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 
 	if item == nil {
 		http.Error(w, "Item not found", http.StatusNotFound)
+		return
 	}
 
 	w.Header().Set("Cache-Control", "private, max-age=5")
@@ -109,7 +110,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	createdOrder, err := h.store.CreateOrder(id)
 
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
