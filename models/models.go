@@ -53,3 +53,8 @@ type DeleteCartItemRequest struct {
 type CreateOrderFromCartRequest struct {
 	UserID int `json:"user_id"`
 }
+type IdempotencyRecord struct {
+	IdempotencyKey string                     `json:"idempotency_key"`
+	Order          *Order                     `json:"order"`
+	Request        CreateOrderFromCartRequest `json:"request"`
+}

@@ -28,6 +28,8 @@ type ItemStore interface {
 	UpdateCartItem(userID int, itemID int, quantity int) *models.Cart
 	DeleteCartItem(userID int, itemID int)
 	CreateOrderFromCart(cart *models.Cart, total int) *models.Order
+	GetOrderByIdempotencyKey(key string) *models.IdempotencyRecord
+	SaveIdempotencyKey(key string, request models.CreateOrderFromCartRequest, order *models.Order)
 }
 type Handler struct {
 	itemStore ItemStore
@@ -347,6 +349,22 @@ func (handler *Handler) CreateOrderFromCart(writer http.ResponseWriter, request 
 		return
 	}
 
+	idempotencyKey := request.Header.Get("Idempotency-Key")
+	if idempotencyKey == "" {
+		http.Error(writer, "missing idempotency key", http.StatusBadRequest)
+		return
+	}
+
+	record := handler.itemStore.GetOrderByIdempotencyKey(idempotencyKey)
+	if record != nil {
+		if record.Request != requestBody {
+			http.Error(writer, "idempotency key reused with different body", http.StatusConflict)
+			return
+		}
+		writeJson(writer, http.StatusCreated, record.Order)
+		return
+	}
+
 	cart, status, message := handler.validateUserCart(requestBody.UserID)
 	if cart == nil {
 		http.Error(writer, message, status)
@@ -365,6 +383,8 @@ func (handler *Handler) CreateOrderFromCart(writer http.ResponseWriter, request 
 		http.Error(writer, "payment failed", http.StatusPaymentRequired)
 		return
 	}
+
 	order := handler.itemStore.CreateOrderFromCart(cart, total)
+	handler.itemStore.SaveIdempotencyKey(idempotencyKey, requestBody, order)
 	writeJson(writer, http.StatusCreated, order)
 }

@@ -9,20 +9,22 @@ import (
 // Methods: GetItems(), GetItem(id int), CreateOrder(userID int, items []models.LineItem, total int, status string)
 
 type Store struct {
-	Items       map[int]*models.Item
-	Orders      map[int]*models.Order
-	Users       map[int]*models.User
-	NextOrderId int
-	Carts       map[int]*models.Cart
+	Items          map[int]*models.Item
+	Orders         map[int]*models.Order
+	Users          map[int]*models.User
+	NextOrderId    int
+	Carts          map[int]*models.Cart
+	IdempotencyKey map[string]*models.IdempotencyRecord
 }
 
 func NewStore() *Store {
 	store := &Store{
-		Items:       make(map[int]*models.Item),
-		Orders:      make(map[int]*models.Order),
-		Users:       make(map[int]*models.User),
-		NextOrderId: 1,
-		Carts:       make(map[int]*models.Cart),
+		Items:          make(map[int]*models.Item),
+		Orders:         make(map[int]*models.Order),
+		Users:          make(map[int]*models.User),
+		NextOrderId:    1,
+		Carts:          make(map[int]*models.Cart),
+		IdempotencyKey: make(map[string]*models.IdempotencyRecord),
 	}
 
 	store.Items[1] = &models.Item{
@@ -164,4 +166,17 @@ func (store *Store) CreateOrderFromCart(cart *models.Cart, total int) *models.Or
 	delete(store.Carts, cart.UserID)
 
 	return order
+}
+
+func (store *Store) GetOrderByIdempotencyKey(key string) *models.IdempotencyRecord {
+	order := store.IdempotencyKey[key]
+	return order
+}
+
+func (store *Store) SaveIdempotencyKey(key string, request models.CreateOrderFromCartRequest, order *models.Order) {
+	store.IdempotencyKey[key] = &models.IdempotencyRecord{
+		IdempotencyKey: key,
+		Request:        request,
+		Order:          order,
+	}
 }
