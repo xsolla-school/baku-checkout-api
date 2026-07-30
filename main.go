@@ -27,7 +27,18 @@ func main() {
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)
 	http.HandleFunc("/orders", h.CreateOrder)
-	http.HandleFunc("/user/cart/items/", h.UpdateQuantity)
+
+	http.HandleFunc("/user/cart/items/",
+		func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodPatch:
+				h.UpdateQuantity(w, r)
+			case http.MethodDelete:
+				h.DeleteItem(w, r)
+			default:
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			}
+		})
 
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

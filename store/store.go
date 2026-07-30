@@ -112,3 +112,7 @@ func (s *Store) GetUserCart(userID int) *models.Cart {
 	}
 	return nil
 }
+
+func (s *Store) DeleteCart(userId int) {
+	delete(s.carts, userId)
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ type ItemStore interface {
 	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
+	DeleteCart(userId int)
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -287,4 +289,59 @@ func (h *Handler) UpdateQuantity(w http.ResponseWriter, r *http.Request) {
 
 	itemToUpdate.Quantity = req.Quantity
 	writeJSON(w, http.StatusOK, userCart)
+}
+
+func (h *Handler) DeleteItem(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	idStr := strings.TrimPrefix(r.URL.Path, "/user/cart/items/")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		fmt.Println(err.Error())
+		http.Error(w, "invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	var req dto.DeleteItemRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	userCart := h.store.GetUserCart(req.UserId)
+	if userCart == nil {
+		http.Error(w, "cart not found", http.StatusNotFound)
+		return
+	}
+
+	//item := userCart.Items[id]
+	//if item == nil {
+	//	http.Error(w, "item not found", http.StatusNotFound)
+	//	return
+	//}
+
+	itemIndex := -1
+	for i, item := range userCart.Items {
+		if item.ItemID == id {
+			itemIndex = i
+			break
+		}
+	}
+
+	if itemIndex == -1 {
+		http.Error(w, "item not found", http.StatusNotFound)
+		return
+	}
+
+	if len(userCart.Items) == 1 {
+		h.store.DeleteCart(req.UserId)
+	} else {
+		userCart.Items = slices.Delete(userCart.Items, itemIndex, itemIndex+1)
+	}
+
+	fmt.Println(&userCart)
+	writeJSON(w, http.StatusNoContent, nil)
 }
