@@ -151,6 +151,7 @@ func TestCreateOrder(t *testing.T) {
 
 			req := httptest.NewRequest(tt.method, "/orders", strings.NewReader(tt.body))
 			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Idempotency-Key", "test-key-"+tt.name)
 			w := httptest.NewRecorder()
 
 			h.CreateOrder(w, req)

@@ -19,6 +19,7 @@ type Store struct {
 	Items       map[int]*models.Item
 	Orders      map[int]*models.Order
 	Carts       map[int]*models.Cart
+	Idempotency map[string]*models.IdempotencyRecord
 	NextOrderId int
 }
 
@@ -26,8 +27,10 @@ func NewStore() *Store {
 	store := &Store{
 		Items:       make(map[int]*models.Item),
 		Orders:      make(map[int]*models.Order),
-		NextOrderId: 1,
 		Carts:       make(map[int]*models.Cart),
+		Idempotency: make(map[string]*models.IdempotencyRecord),
+
+		NextOrderId: 1,
 	}
 
 	store.Items[1] = &models.Item{
@@ -166,4 +169,25 @@ func (store *Store) CreateUserCart(cart *models.Cart) {
 
 func (store *Store) GetUserCart(userID int) *models.Cart {
 	return store.Carts[userID]
+}
+
+func (store *Store) DeleteUserCart(userID int) {
+	delete(store.Carts, userID)
+}
+
+// idempotency handling
+func (store *Store) GetIdempotencyResponse(key string) *models.IdempotencyRecord {
+	record, ok := store.Idempotency[key]
+	if !ok || time.Now().After(record.ExpiresAt) {
+		return nil
+	}
+	return record
+}
+
+func (store *Store) SetIdempotencyResponse(key string, statusCode int, data map[string]string) {
+    store.Idempotency[key] = &models.IdempotencyRecord{
+        StatusCode: statusCode,
+        Data:       data,
+        ExpiresAt:  time.Now().Add(24 * time.Hour),
+    }
 }

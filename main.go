@@ -12,7 +12,7 @@ func main() {
 	itemStore := store.NewStore()
 	handler := handlers.NewHandler(itemStore)
 	http.HandleFunc("/items", handler.GetItems)
-	http.HandleFunc("/items/", handler.GetItemByID) //? slash at the end if dynamic
+	http.HandleFunc("/items/", handler.GetItemByID)      //? slash at the end if dynamic
 	http.HandleFunc("/user/orders", handler.CreateOrder) // todo: update the handler
 	// http.HandleFunc("GET /users/{id}/orders", handler.GetOrdersByUserID) //! go 1.22+
 	http.HandleFunc("/users/", handler.GetOrdersByUserID) // /users/{id}/orders
