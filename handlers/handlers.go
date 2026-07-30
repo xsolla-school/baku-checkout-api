@@ -2,8 +2,12 @@ package handlers
 
 import (
 	"checkout-api/models"
+	"checkout-api/payment"
 	"encoding/json"
 	"net/http"
+	"sort"
+	"strconv"
+	"strings"
 )
 
 // Implement HTTP handlers:
@@ -14,9 +18,10 @@ import (
 type ItemStore interface {
 	GetItems() []*models.Item
 	GetItem(id int) *models.Item
+	GetUser(id int) *models.User
 	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
+	GetOrdersByUser(userID int) []*models.Order
 }
-
 type Handler struct {
 	itemStore ItemStore
 }
@@ -32,7 +37,44 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 			http.StatusMethodNotAllowed)
 		return
 	}
+	query := request.URL.Query()
+	category := query.Get("category")
+	sortType := query.Get("sort")
+
 	items := handler.itemStore.GetItems()
+
+	if category != "" && category != "electronics" && category != "accessories" {
+		http.Error(writer, "invalid category", http.StatusBadRequest)
+		return
+	}
+
+	filteredItems := []*models.Item{}
+
+	if category != "" {
+		for _, item := range items {
+			if item.Category == category {
+				filteredItems = append(filteredItems, item)
+			}
+		}
+		items = filteredItems
+	}
+
+	if sortType != "" && sortType != "price" && sortType != "alphabetic" {
+		http.Error(writer, "invalid sort option", http.StatusBadRequest)
+		return
+	}
+	if sortType == "price" {
+		sort.Slice(items, func(i, j int) bool {
+			return items[i].Price < items[j].Price
+		})
+	}
+	if sortType == "alphabetic" {
+		sort.Slice(items, func(i, j int) bool {
+			return items[i].Name < items[j].Name
+		})
+	}
+
+	writer.Header().Set("Cache-Control", "max-age=86000, public")
 	writeJson(writer, http.StatusOK, items)
 }
 
@@ -40,4 +82,95 @@ func writeJson(writer http.ResponseWriter, statusCode int, data any) {
 	writer.Header().Add("Content-Type", "application/json")
 	writer.WriteHeader(statusCode)
 	json.NewEncoder(writer).Encode(data)
+}
+
+func (handler *Handler) GetItem(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != "GET" {
+		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+	idString := strings.TrimPrefix(request.URL.Path, "/items/")
+	id, err := strconv.Atoi(idString)
+	if err != nil {
+		http.Error(writer, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+		return
+	}
+	item := handler.itemStore.GetItem(id)
+	if item == nil {
+		http.Error(writer, http.StatusText(http.StatusNotFound), http.StatusNotFound)
+		return
+	}
+	writeJson(writer, http.StatusOK, item)
+}
+
+func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != "POST" {
+		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+	var requestBody models.CreateOrderRequest
+	err := json.NewDecoder(request.Body).Decode(&requestBody)
+
+	if err != nil {
+		http.Error(writer, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+		return
+	}
+
+	user := handler.itemStore.GetUser(requestBody.UserID)
+	if user == nil {
+		http.Error(writer, "user not found", http.StatusNotFound)
+		return
+	}
+
+	if len(requestBody.Items) == 0 {
+		http.Error(writer, "no item is selected", http.StatusBadRequest)
+		return
+	}
+	var total int
+	for _, item := range requestBody.Items {
+		storeItem := handler.itemStore.GetItem(item.ItemID)
+		if storeItem == nil {
+			http.Error(writer, "Not Found", http.StatusBadRequest)
+			return
+		}
+		total += storeItem.Price * item.Quantity
+	}
+
+	paymentErr := payment.ChargeWithRetry(total)
+	if paymentErr != nil {
+		http.Error(writer, "payment failed", http.StatusInternalServerError)
+		return
+	}
+
+	createdOrder := handler.itemStore.CreateOrder(requestBody.UserID, requestBody.Items, total, "paid")
+
+	writeJson(writer, http.StatusCreated, createdOrder)
+}
+
+func (handler *Handler) GetOrdersByUser(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != "GET" {
+		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+
+	pathParts := strings.Split(strings.TrimPrefix(request.URL.Path, "/users/"), "/")
+	if len(pathParts) != 2 || pathParts[1] != "orders" {
+		http.Error(writer, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+		return
+	}
+	userID, err := strconv.Atoi(pathParts[0])
+	if err != nil {
+		http.Error(writer, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+		return
+	}
+
+	user := handler.itemStore.GetUser(userID)
+	if user == nil {
+		http.Error(writer, http.StatusText(http.StatusNotFound), http.StatusNotFound)
+		return
+	}
+	orders := handler.itemStore.GetOrdersByUser(userID)
+
+	writeJson(writer, http.StatusOK, orders)
+
 }

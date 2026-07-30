@@ -11,6 +11,7 @@ type Item struct {
 	Description string `json:"description"`
 	Price       int    `json:"price"`
 	StockSize   int    `json:"stock_size"`
+	Category    string `json:"category"`
 }
 type LineItem struct {
 	ItemID   int `json:"item_id"`
@@ -20,7 +21,16 @@ type LineItem struct {
 type Order struct {
 	ID         int        `json:"id"`
 	UserID     int        `json:"user_id"`
-	Items      []LineItem `json:"line_items"`
+	Items      []LineItem `json:"items"`
 	TotalPrice int        `json:"total_price"`
 	Status     string     `json:"status"`
+}
+type CreateOrderRequest struct {
+	UserID int        `json:"user_id"`
+	Items  []LineItem `json:"items"`
+}
+type User struct {
+	ID    int    `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
 }

@@ -1,6 +1,8 @@
 package store
 
-import "checkout-api/models"
+import (
+	"checkout-api/models"
+)
 
 // Implement in-memory Store with NewStore() constructor.
 // Seed data: Laptop (120000), Mouse (2500), Keyboard (8000) — prices in cents.
@@ -9,6 +11,7 @@ import "checkout-api/models"
 type Store struct {
 	Items       map[int]*models.Item
 	Orders      map[int]*models.Order
+	Users       map[int]*models.User
 	NextOrderId int
 }
 
@@ -16,6 +19,7 @@ func NewStore() *Store {
 	store := &Store{
 		Items:       make(map[int]*models.Item),
 		Orders:      make(map[int]*models.Order),
+		Users:       make(map[int]*models.User),
 		NextOrderId: 1,
 	}
 
@@ -25,6 +29,7 @@ func NewStore() *Store {
 		Description: "Laptop",
 		Price:       120000,
 		StockSize:   100,
+		Category:    "electronics",
 	}
 	store.Items[2] = &models.Item{
 		ID:          2,
@@ -32,6 +37,7 @@ func NewStore() *Store {
 		Description: "Mouse",
 		Price:       2500,
 		StockSize:   100,
+		Category:    "electronics",
 	}
 	store.Items[3] = &models.Item{
 		ID:          3,
@@ -39,6 +45,26 @@ func NewStore() *Store {
 		Description: "Keyboard",
 		Price:       8000,
 		StockSize:   100,
+		Category:    "electronics",
+	}
+	store.Items[4] = &models.Item{
+		ID:          4,
+		Name:        "Laptop Bag",
+		Description: "Laptop bag",
+		Price:       23000,
+		StockSize:   70,
+		Category:    "accessories",
+	}
+	store.Users[1] = &models.User{
+		ID:    1,
+		Name:  "Alice",
+		Email: "alice@gmail.com",
+	}
+
+	store.Users[2] = &models.User{
+		ID:    2,
+		Name:  "John",
+		Email: "john@gmail.com",
 	}
 
 	return store
@@ -51,12 +77,41 @@ func (store *Store) GetItems() []*models.Item {
 	}
 	return items
 }
+
 func (store *Store) GetItem(id int) *models.Item {
-	return nil
+	item := store.Items[id]
+	return item
 }
-func (store *Store) CreateOrder(userID int,
+
+func (store *Store) GetUser(id int) *models.User {
+	user := store.Users[id]
+	return user
+}
+
+func (store *Store) CreateOrder(
+	userID int,
 	items []models.LineItem,
 	total int,
 	status string) *models.Order {
-	return nil
+
+	order := &models.Order{
+		ID:         store.NextOrderId,
+		UserID:     userID,
+		Items:      items,
+		TotalPrice: total,
+		Status:     status,
+	}
+	store.Orders[order.ID] = order
+	store.NextOrderId += 1
+	return order
+}
+
+func (store *Store) GetOrdersByUser(userID int) []*models.Order {
+	orders := make([]*models.Order, 0)
+	for _, order := range store.Orders {
+		if order.UserID == userID {
+			orders = append(orders, order)
+		}
+	}
+	return orders
 }
