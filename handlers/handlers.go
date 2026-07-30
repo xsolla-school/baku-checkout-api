@@ -18,6 +18,8 @@ type ItemStore interface {
 	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
+	UpdateUserCartItem(id int,itemID int, quantity int) (*models.Cart, error)
+	RemoveItemFromCart(userID int, itemID int) *models.Cart
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -37,6 +39,10 @@ type CreateOrderRequest struct {
 		ItemID   int `json:"item_id"`
 		Quantity int `json:"quantity"`
 	} `json:"items"`
+}
+
+type DeleteOrderRequest struct{
+	UserID int `json:"user_id"`	
 }
 
 //PatchRequest
@@ -224,6 +230,7 @@ func (h* Handler) UpdateItemQuantityInCart(w http.ResponseWriter, r* http.Reques
 	itemID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
 		http.Error(w,"Invalid item ID", http.StatusBadRequest)
+		return
 	}
 
 	var req UpdateCartItemRequest
@@ -238,18 +245,13 @@ func (h* Handler) UpdateItemQuantityInCart(w http.ResponseWriter, r* http.Reques
 		return
 	}
 
-	found := false
-	for idx, item := range cart.Items {
-		if itemID == item.ItemID {
-			cart.Items[idx].Quantity = req.Quantity
-			found = true
-		}
-	}
-	if !found {
-		http.Error(w, "item Does not found", http.StatusNotFound)
+	cart, err = h.store.UpdateUserCartItem(req.UserID, itemID, req.Quantity)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	writeJSON(w,http.StatusOK,cart)
+
+	writeJSON(w, http.StatusOK, cart)
 
 }
 
@@ -263,11 +265,21 @@ func (h* Handler) DeleteItemInCart(w http.ResponseWriter, r *http.Request){
 		http.Error(w,"Invalid item ID", http.StatusBadRequest)
 	}
 
-	var req int
+	var req DeleteOrderRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
+
+	cart := h.store.GetUserCart(req.UserID)
+	if cart == nil{
+		http.Error(w, "cart does not exists", http.StatusNotFound)
+		return
+	}
+
+	cart = h.store.RemoveItemFromCart(req.UserID,itemID)
+	writeJSON(w,http.StatusNoContent,nil)
+
 }
 
 func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {

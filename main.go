@@ -22,8 +22,20 @@ func main() {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			}
 		})
+
+
+	http.HandleFunc("/user/cart/items/{id}",
+		func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodPatch:
+				h.UpdateItemQuantityInCart(w, r)
+			case http.MethodDelete:
+				h.DeleteItemInCart(w, r)
+			default:
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			}
+		})
 	
-	http.HandleFunc("/user/cart/items/{id}",h.UpdateItemQuantityInCart)
 	
 
 	http.HandleFunc("/items", h.GetItems)

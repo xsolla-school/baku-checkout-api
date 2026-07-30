@@ -1,0 +1,28 @@
+info:
+  name: PATCH_user_cart_item
+  type: http
+  seq: 5
+
+http:
+  method: PATCH
+  url: "{{base_url}}/user/cart/items/{{id}}"
+  body:
+    type: json
+    data: |-
+      {
+        "user_id": 13,
+        "quantity":100
+      }
+  auth: inherit
+
+runtime:
+  variables:
+    - name: id
+      value: "1"
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+​

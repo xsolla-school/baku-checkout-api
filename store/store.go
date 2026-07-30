@@ -2,8 +2,8 @@ package store
 
 import (
 	"checkout-api/models"
+	"errors"
 )
-
 
 // Store is an in-memory store for items and orders.
 type Store struct {
@@ -43,6 +43,26 @@ func (s *Store) GetItem(id int) *models.Item {
 	return s.items[id]
 }
 
+func (s *Store) UpdateUserCartItem(userID int, itemID int, quantity int) (*models.Cart, error) {
+	cart, ok := s.carts[userID]
+	if !ok {
+		return nil, errors.New("cart not found")
+	}
+
+	found := false
+	for idx, item := range cart.Items{
+		if itemID == item.ItemID{
+			cart.Items[idx].Quantity = quantity
+			found = true
+		}
+	}
+
+	if !found {
+		return nil, errors.New("item does not exist in cart")
+	}
+	return cart, nil
+}
+
 // CreateOrder creates a new order and returns it.
 func (s *Store) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
 	order := &models.Order{
@@ -67,3 +87,21 @@ func (s *Store) GetUserCart(userID int) *models.Cart {
 	}
 	return nil
 }
+
+func (s *Store) RemoveItemFromCart(userID int, itemID int) *models.Cart {
+	cart := s.carts[userID]
+
+	for i, li := range cart.Items {
+		if li.ItemID == itemID {
+			cart.Items = append(cart.Items[:i], cart.Items[i+1:]...)
+			if len(cart.Items) == 0 {
+				delete(s.carts, userID)
+			}
+			return nil
+		}
+	}
+
+	return nil
+
+}
+

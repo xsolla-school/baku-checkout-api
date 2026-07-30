@@ -1,21 +1,16 @@
 info:
-  name: patch user item in cart
+  name: DELETE_user_cart_item
   type: http
-  seq: 1
+  seq: 6
 
 http:
-  method: PATCH
-  url: "{{localhost}}:{{port}}/user/cart/items/{{id}}"
-  params:
-    - name: ""
-      value: ""
-      type: query
+  method: DELETE
+  url: "{{base_url}}/user/cart/items/{{id}}"
   body:
     type: json
     data: |-
       {
-        "user_id": 13,
-        "quantity":100
+        "user_id": 13
       }
   auth: inherit
 
@@ -29,3 +24,4 @@ settings:
   timeout: 0
   followRedirects: true
   maxRedirects: 5
+​

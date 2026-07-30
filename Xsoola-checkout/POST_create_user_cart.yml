@@ -1,7 +1,7 @@
 info:
-  name: create user cart
+  name: POST_create_user_cart
   type: http
-  seq: 1
+  seq: 3
 
 http:
   method: POST
@@ -23,3 +23,4 @@ settings:
   timeout: 0
   followRedirects: true
   maxRedirects: 5
+​
