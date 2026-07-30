@@ -10,10 +10,13 @@ import (
 func main() {
 	itemStore := store.NewStore()
 	handler := handlers.NewHandler(itemStore)
+
+	// Subpath matching requires a trailing slash in Standard Go http.ServeMux
 	http.HandleFunc("/items", handler.GetItems)
-	http.HandleFunc("/item", handler.GetItemById)
+	http.HandleFunc("/items/", handler.GetItemById)
 	http.HandleFunc("/orders", handler.CreateOrder)
-	http.HandleFunc("/users", handler.History)
+	http.HandleFunc("/users/", handler.History)
+	http.HandleFunc("/user/cart/items/", handler.CartItems)
 
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
