@@ -10,11 +10,12 @@ import (
 )
 
 type Store struct {
-	mu     sync.Mutex
-	Users  map[int]*models.User
-	Items  map[int]*models.Item
-	Carts  map[int]*models.Cart
-	Orders map[int]*models.Order
+	mu              sync.Mutex
+	Users           map[int]*models.User
+	Items           map[int]*models.Item
+	Carts           map[int]*models.Cart
+	Orders          map[int]*models.Order
+	IdempotencyKeys map[string]*models.Order
 
 	NextOrderId int
 	NextUserId  int
@@ -130,25 +131,37 @@ func (s *Store) GetItemByID(id int) *models.Item {
 	return s.Items[id]
 }
 
-func (s *Store) CreateOrder(userID int, items []models.LineItem) (*models.Order, error) {
+func (s *Store) CreateOrder(userID int) (*models.Order, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	total := 0
+	userCart := s.GetUserCart(userID)
+	if userCart == nil || len(userCart.CartItems) == 0 {
+		return nil, fmt.Errorf("cart is empty")
+	}
 
-	for _, lineItem := range items {
-		itm := s.GetItemByID(lineItem.ItemID)
+	total := 0
+	lineItems := make([]models.LineItem, 0, len(userCart.CartItems))
+
+	for _, item := range userCart.CartItems {
+		itm := s.GetItemByID(item.ItemID)
 
 		if itm == nil {
-			return nil, fmt.Errorf("item %d not found", lineItem.ItemID)
+			return nil, fmt.Errorf("item %d not found", item.ItemID)
 		}
 
-		if itm.Stock < lineItem.Quantity {
-			return nil, fmt.Errorf("item %d is too low", lineItem.ItemID)
+		if itm.Stock < item.Quantity {
+			return nil, fmt.Errorf("item %d is too low", item.ItemID)
 		}
 
-		total += itm.Price * lineItem.Quantity
+		total += itm.Price * item.Quantity
+
+		lineItems = append(lineItems, models.LineItem{
+			ItemID:   item.ItemID,
+			Quantity: item.Quantity,
+			Price:    itm.Price,
+		})
 
 	}
 
@@ -156,10 +169,10 @@ func (s *Store) CreateOrder(userID int, items []models.LineItem) (*models.Order,
 		return nil, fmt.Errorf("could not process order: %w", err)
 	}
 
-	for _, lineItem := range items {
-		itm := s.GetItemByID(lineItem.ItemID)
+	for _, item := range userCart.CartItems {
+		itm := s.GetItemByID(item.ItemID)
 
-		err := s.updateStockInternal(itm.ID, itm.Stock-lineItem.Quantity)
+		err := s.updateStockInternal(itm.ID, itm.Stock-item.Quantity)
 
 		if err != nil {
 			return nil, err
@@ -169,13 +182,14 @@ func (s *Store) CreateOrder(userID int, items []models.LineItem) (*models.Order,
 	order := &models.Order{
 		ID:         s.NextOrderId,
 		UserID:     userID,
-		Items:      items,
+		Items:      lineItems,
 		TotalPrice: total,
 		Status:     "paid",
 	}
 
 	s.Orders[order.ID] = order
 	s.NextOrderId++
+	s.deleteCartInternal(userID)
 
 	return order, nil
 }
@@ -255,16 +269,16 @@ func (s *Store) GetUserCart(userID int) *models.Cart {
 	return s.Carts[userID]
 }
 
-func (s *Store) CreateCart(createCartRequest models.CreateCartRequest) (*models.Cart, error) {
+func (s *Store) CreateCart(userID int, cartItems []models.CartItem) (*models.Cart, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.GetUserCart(createCartRequest.UserID) != nil {
-		return nil, fmt.Errorf("user cart %d already exists", createCartRequest.UserID)
+	if s.GetUserCart(userID) != nil {
+		return nil, fmt.Errorf("user cart %d already exists", userID)
 	}
 
-	for _, item := range createCartRequest.CartItems {
+	for _, item := range cartItems {
 
 		itm := s.GetItemByID(item.ItemID)
 		if itm == nil {
@@ -276,12 +290,12 @@ func (s *Store) CreateCart(createCartRequest models.CreateCartRequest) (*models.
 	}
 
 	cart := &models.Cart{
-		UserID:         createCartRequest.UserID,
-		CartItems:      createCartRequest.CartItems,
+		UserID:         userID,
+		CartItems:      cartItems,
 		LastActivityAt: time.Now(),
 	}
 
-	s.Carts[createCartRequest.UserID] = cart
+	s.Carts[userID] = cart
 
 	return cart, nil
 }
@@ -323,4 +337,30 @@ func (s *Store) UpdateCartItems(userID int, itemID int, quantity int) (*models.C
 	cart.LastActivityAt = time.Now()
 
 	return cart, nil
+}
+
+func (s *Store) DeleteCart(userID int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.deleteCartInternal(userID)
+}
+
+func (s *Store) deleteCartInternal(userID int) {
+	delete(s.Carts, userID)
+}
+
+func (s *Store) CheckIdempotencyKey(key string) *models.Order {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.IdempotencyKeys[key]
+}
+
+func (s *Store) AddIdempotencyKey(key string, value *models.Order) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.IdempotencyKeys[key] = value
+
 }

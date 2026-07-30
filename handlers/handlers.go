@@ -8,24 +8,29 @@ import (
 	"strings"
 )
 
-type ItemStore interface {
+type Store interface {
 	GetItems(filterRequest models.FilterRequest) []*models.Item
 	GetItemByID(id int) *models.Item
-	CreateCart(createCartRequest models.CreateCartRequest) (models.Cart, error)
-	CreateOrder(userID int, items []models.LineItem) (*models.Order, error)
+	CreateCart(userID int, cartItems []models.CartItem) (*models.Cart, error)
+	DeleteCart(userID int)
+	CreateOrder(userID int) (*models.Order, error)
+	UpdateCartItems(userID int, itemID int, quantity int) (*models.Cart, error)
 	GetOrderByID(id int) *models.Order
+	GetUserCart(userID int) *models.Cart
 	GetUserOrders(userID int) []*models.Order
 	CancelOrder(orderId int) error
 	UpdateStock(id int, stock int) error
+	CheckIdempotencyKey(key string) *models.Order
+	AddIdempotencyKey(key string, order *models.Order)
 }
 
 type Handler struct {
-	itemStore ItemStore
+	store Store
 }
 
-func NewHandler(itemStore ItemStore) *Handler {
+func NewHandler(s Store) *Handler {
 	return &Handler{
-		itemStore: itemStore,
+		store: s,
 	}
 }
 
@@ -40,7 +45,7 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 	filterRequest.Category = queryParams.Get("category")
 	filterRequest.Sort = queryParams.Get("sort")
 
-	items := h.itemStore.GetItems(filterRequest)
+	items := h.store.GetItems(filterRequest)
 
 	w.Header().Set("Cache-Control", "private, max-age=5")
 	writeJson(w, http.StatusOK, items)
@@ -62,7 +67,7 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item := h.itemStore.GetItemByID(id)
+	item := h.store.GetItemByID(id)
 
 	if item == nil {
 		http.Error(w, "Item not found", http.StatusNotFound)
@@ -79,24 +84,36 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req models.CreateOrderRequest
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+	idempotencyKey := r.Header.Get("Idempotency-Key")
+	if idempotencyKey == "" {
+		http.Error(w, "Idempotency key not provided", http.StatusBadRequest)
 		return
 	}
 
-	if len(req.Items) == 0 {
-		http.Error(w, "order must contain at least one item", http.StatusBadRequest)
+	existOrder := h.store.CheckIdempotencyKey(idempotencyKey)
+
+	if existOrder != nil {
+
+		writeJson(w, http.StatusCreated, existOrder)
 		return
 	}
 
-	createdOrder, err := h.itemStore.CreateOrder(req.UserID, req.Items)
+	idStr := r.Header.Get("X-User-Id")
+	id, err := strconv.Atoi(idStr)
 
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
 		return
 	}
+
+	createdOrder, err := h.store.CreateOrder(id)
+
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	h.store.AddIdempotencyKey(idempotencyKey, createdOrder)
 
 	writeJson(w, http.StatusCreated, createdOrder)
 }
@@ -116,7 +133,7 @@ func (h *Handler) GetOrderByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	order := h.itemStore.GetOrderByID(id)
+	order := h.store.GetOrderByID(id)
 
 	if order == nil {
 		http.Error(w, "Order not found", http.StatusNotFound)
@@ -141,7 +158,7 @@ func (h *Handler) GetUserOrders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userOrders := h.itemStore.GetUserOrders(id)
+	userOrders := h.store.GetUserOrders(id)
 
 	if userOrders == nil {
 		http.Error(w, "User order not found", http.StatusNotFound)
@@ -167,7 +184,7 @@ func (h *Handler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	er := h.itemStore.CancelOrder(id)
+	er := h.store.CancelOrder(id)
 
 	if er != nil {
 		http.Error(w, "Order not found", http.StatusNotFound)
@@ -199,12 +216,106 @@ func (h *Handler) UpdateStock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	er := h.itemStore.UpdateStock(id, req.Stock)
+	er := h.store.UpdateStock(id, req.Stock)
 	if er != nil {
 		return
 	}
 
 	writeJson(w, http.StatusOK, er)
+}
+
+func (h *Handler) CreateCart(w http.ResponseWriter, r *http.Request) {
+
+	if r.Method != http.MethodPost {
+		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req models.Cart
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	cart, err := h.store.CreateCart(req.UserID, req.CartItems)
+
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJson(w, http.StatusOK, cart)
+}
+
+func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
+
+	if r.Method != http.MethodGet {
+		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
+		return
+	}
+
+	idStr := r.Header.Get("X-User-Id")
+	id, err := strconv.Atoi(idStr)
+
+	if err != nil {
+		http.Error(w, "Invalid cart ID", http.StatusBadRequest)
+		return
+	}
+
+	cart := h.store.GetUserCart(id)
+
+	if cart == nil {
+		http.Error(w, "Cart not found", http.StatusNotFound)
+		return
+	}
+
+	writeJson(w, http.StatusOK, cart)
+}
+
+func (h *Handler) UpdateCartItems(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
+		return
+	}
+
+	idStr := r.Header.Get("X-User-Id")
+	id, err := strconv.Atoi(idStr)
+
+	if err != nil {
+		http.Error(w, "Invalid cart ID", http.StatusBadRequest)
+		return
+	}
+
+	var req models.CartItem
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	items, err := h.store.UpdateCartItems(id, req.ItemID, req.Quantity)
+
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	writeJson(w, http.StatusOK, items)
+}
+
+func (h *Handler) DeleteCart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
+		return
+	}
+	idStr := r.Header.Get("X-User-Id")
+	id, err := strconv.Atoi(idStr)
+
+	if err != nil {
+		http.Error(w, "Invalid user ID", http.StatusBadRequest)
+		return
+	}
+
+	h.store.DeleteCart(id)
+	writeJson(w, http.StatusNoContent, map[string]string{"message": "deleted"})
 }
 
 func writeJson(w http.ResponseWriter, statusCode int, data any) {

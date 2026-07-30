@@ -39,3 +39,10 @@ type Cart struct {
 	CartItems      []CartItem `json:"items"`
 	LastActivityAt time.Time  `json:"-"`
 }
+
+type IdempotencyRecord struct {
+	Key        string
+	StatusCode int
+	Body       []byte
+	CreatedAt  time.Time
+}
