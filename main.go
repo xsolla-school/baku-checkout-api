@@ -28,5 +28,17 @@ func main() {
 	http.HandleFunc("/items/", h.GetItemByID)
 	http.HandleFunc("/orders", h.CreateOrder)
 
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	http.HandleFunc("/user/cart/items/{id}",
+		func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodPatch:
+				h.UpdateCartQuantity(w, r)
+			case http.MethodDelete:
+				h.DeleteItem(w, r)
+			default:
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			}
+		})
+
+	log.Fatal(http.ListenAndServe(":8081", nil))
 }

@@ -15,9 +15,12 @@ import (
 type ItemStore interface {
 	GetItems() []*models.Item
 	GetItem(id int) *models.Item
-	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
+	CreateOrder(idempotencyKey string, userID int, items []models.LineItem, total int, status string) *models.Order
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
+
+	UpdateCartQuantity(userCart *models.Cart, itemID, quantity int) *models.Cart
+	DeleteItem(itemID int, userCart *models.Cart, userID int) string
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -125,6 +128,12 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	idompotencyKey := r.Header.Get("Idompotency_key")
+	if strings.Trim(idompotencyKey, "") == "" {
+		http.Error(w, "Idompotency key not provided", http.StatusBadRequest)
+		return
+	}
+
 	// Process payment (mock)
 	paymentResult := mockProcessPayment(total)
 
@@ -133,7 +142,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		status = "failed"
 	}
 
-	order := h.store.CreateOrder(req.UserID, orderItems, total, status)
+	order := h.store.CreateOrder(idompotencyKey, req.UserID, orderItems, total, status)
 
 	if paymentResult.Success {
 		writeJSON(w, http.StatusCreated, map[string]any{
@@ -239,4 +248,71 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, cart)
+}
+
+func (h *Handler) UpdateCartQuantity(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+
+	var req struct {
+		UserID   int `json:"user_id"`
+		Quantity int `json:"quantity"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+	}
+
+	itemIDStr := r.PathValue("id")
+	itemID, err := strconv.Atoi(itemIDStr)
+	if err != nil {
+		http.Error(w, "invalid item id", http.StatusBadRequest)
+		return
+	}
+
+	if h.store.GetItem(itemID) == nil {
+		http.Error(w, "item does not exits", http.StatusConflict)
+		return
+	}
+	userCart := h.store.GetUserCart(req.UserID)
+	if userCart == nil {
+		http.Error(w, "cart not found", http.StatusNotFound)
+		return
+	}
+	if req.Quantity < 0 {
+		http.Error(w, "quantity must be positive", http.StatusBadRequest)
+		return
+	}
+
+	var updatedCart *models.Cart
+	updatedCart = h.store.UpdateCartQuantity(userCart, itemID, req.Quantity)
+	writeJSON(w, http.StatusOK, updatedCart)
+}
+
+func (h *Handler) DeleteItem(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	itemIDStr := r.PathValue("id")
+	itemID, err := strconv.Atoi(itemIDStr)
+	if err != nil {
+		http.Error(w, "invalid item id", http.StatusBadRequest)
+	}
+	var req struct {
+		UserID int `json:"user_id"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+	}
+
+	userCart := h.store.GetUserCart(req.UserID)
+	if userCart == nil {
+		http.Error(w, "cart not found", http.StatusNotFound)
+	}
+
+	h.store.DeleteItem(itemID, userCart, req.UserID)
+	writeJSON(w, http.StatusNoContent, http.StatusNoContent)
 }
