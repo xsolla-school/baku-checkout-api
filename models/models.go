@@ -11,16 +11,23 @@ type Item struct {
 	Description string `json:"description"`
 	Price       int    `json:"price"`
 	StockSize   int    `json:"stock_size"`
+	Category    string `json:"category"`
 }
 type LineItem struct {
-	ItemID   int `json:"item_id"`
-	Quantity int `json:"quantity"`
-	Price    int `json:"price"`
+	ItemID   int    `json:"item_id"`
+	Quantity int    `json:"quantity"`
+	Price    int    `json:"price"`
+	Category string `json:"category"`
 }
 type Order struct {
 	ID         int        `json:"id"`
 	UserID     int        `json:"user_id"`
-	Items      []LineItem `json:"line_items"`
+	Items      []LineItem `json:"items"`
 	TotalPrice int        `json:"total_price"`
 	Status     string     `json:"status"`
+}
+type Cart struct {
+	ID     string     `json:"id"`
+	UserID int        `json:"user_id"`
+	Items  []LineItem `json:"items"`
 }
