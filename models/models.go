@@ -1,5 +1,13 @@
 package models
 
+type PaymentStatus string
+
+const (
+	PaymentStatusPending PaymentStatus = "pending"
+	PaymentStatusPaid    PaymentStatus = "paid"
+	PaymentStatusFailed  PaymentStatus = "failed"
+)
+
 // Item represents a product available for purchase.
 type Item struct {
 	ID          int    `json:"id"`
@@ -18,11 +26,11 @@ type LineItem struct {
 
 // Order represents a completed purchase.
 type Order struct {
-	ID     int        `json:"id"`
-	UserID int        `json:"user_id"`
-	Items  []LineItem `json:"items"`
-	Total  int        `json:"total"`
-	Status string     `json:"status"` // pending, paid, failed
+	ID     int           `json:"id"`
+	UserID int           `json:"user_id"`
+	Cart   *Cart         `json:"cart"`
+	Total  int           `json:"total"`
+	Status PaymentStatus `json:"status"` // pending, paid, failed
 }
 
 type Cart struct {

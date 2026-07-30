@@ -37,7 +37,7 @@ func main() {
 
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)
-	http.HandleFunc("/orders", h.CreateOrder)
+	http.HandleFunc("/user/orders", h.CreateOrder)
 
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

@@ -49,17 +49,26 @@ func (s *Store) GetItem(id int) *models.Item {
 }
 
 // CreateOrder creates a new order and returns it.
-func (s *Store) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
+func (s *Store) CreateOrder(userID int) *models.Order {
+	cart := s.GetUserCart(userID)
+	var total int
+	for _, item := range cart.Items {
+		total += item.Price * item.Quantity
+	}
 	order := &models.Order{
 		ID:     s.nextOrderID,
 		UserID: userID,
-		Items:  items,
+		Cart:   cart,
 		Total:  total,
-		Status: status,
+		Status: models.PaymentStatusPending,
 	}
 	s.orders[order.ID] = order
 	s.nextOrderID++
 	return order
+}
+
+func (s *Store) GetOrder(id int) *models.Order {
+	return s.orders[id]
 }
 
 func (s *Store) CreateUserCart(cart *models.Cart) {
