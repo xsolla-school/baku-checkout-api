@@ -25,6 +25,7 @@ type ItemStore interface {
 	GetOrdersByUser(userID int) []*models.Order
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
+	UpdateCartItem(userID int, itemID int, quantity int) interface{}
 }
 type Handler struct {
 	itemStore ItemStore
@@ -256,4 +257,62 @@ func (handler *Handler) GetUserCart(writer http.ResponseWriter, request *http.Re
 	}
 
 	writeJson(writer, http.StatusOK, cart)
+}
+
+func (handler *Handler) UpdateCartItem(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != "PATCH" {
+		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+	requestBody := models.UpdateCartItemRequest{}
+	err := json.NewDecoder(request.Body).Decode(&requestBody)
+	if err != nil {
+		http.Error(writer, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+		return
+	}
+	if requestBody.Quantity <= 0 {
+		http.Error(writer, "quantity should be greater than zero", http.StatusBadRequest)
+		return
+	}
+	itemIDString := strings.TrimPrefix(request.URL.Path, "/user/cart/items/")
+	itemID, err := strconv.Atoi(itemIDString)
+	if err != nil {
+		http.Error(writer, "invalid itemID", http.StatusBadRequest)
+		return
+	}
+	userID := requestBody.UserID
+	if handler.itemStore.GetUser(userID) == nil {
+		http.Error(writer, "user not found", http.StatusNotFound)
+		return
+	}
+	cart := handler.itemStore.GetUserCart(userID)
+	if cart == nil {
+		http.Error(writer, "cart does not exist", http.StatusConflict)
+		return
+	}
+	if len(cart.Items) <= 0 {
+		http.Error(writer, "no items found in cart", http.StatusBadRequest)
+		return
+	}
+	isItemInCart := false
+	for _, item := range cart.Items {
+		if item.ItemID == itemID {
+			isItemInCart = true
+			break
+		}
+	}
+	if !isItemInCart {
+		http.Error(writer, "this item not found in cart", http.StatusNotFound)
+		return
+	}
+	updatedCart := handler.itemStore.UpdateCartItem(
+		requestBody.UserID,
+		itemID,
+		requestBody.Quantity,
+	)
+	if updatedCart == nil {
+		http.Error(writer, "failed to update cart", http.StatusInternalServerError)
+		return
+	}
+	writeJson(writer, http.StatusOK, updatedCart)
 }

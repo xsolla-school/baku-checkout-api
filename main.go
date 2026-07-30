@@ -26,6 +26,7 @@ func main() {
 				http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
 			}
 		})
+	http.HandleFunc("/user/cart/items/", handler.UpdateCartItem)
 
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

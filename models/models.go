@@ -39,8 +39,11 @@ type Cart struct {
 	UserID int        `json:"user_id"`
 	Items  []LineItem `json:"items"`
 }
-
 type CreateUserCartRequest struct {
 	UserID int        `json:"user_id"`
 	Items  []LineItem `json:"items"`
+}
+type UpdateCartItemRequest struct {
+	UserID   int `json:"user_id"`
+	Quantity int `json:"quantity"`
 }

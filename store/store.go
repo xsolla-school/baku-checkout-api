@@ -90,11 +90,7 @@ func (store *Store) GetUser(id int) *models.User {
 	return user
 }
 
-func (store *Store) CreateOrder(
-	userID int,
-	items []models.LineItem,
-	total int,
-	status string) *models.Order {
+func (store *Store) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
 
 	order := &models.Order{
 		ID:         store.NextOrderId,
@@ -125,4 +121,18 @@ func (store *Store) CreateUserCart(cart *models.Cart) {
 func (store *Store) GetUserCart(userID int) *models.Cart {
 	cart := store.Carts[userID]
 	return cart
+}
+
+func (store *Store) UpdateCartItem(userID int, itemID int, quantity int) *models.Cart {
+	cart := store.Carts[userID]
+	if cart == nil {
+		return nil
+	}
+	for i := range cart.Items {
+		if cart.Items[i].ItemID == itemID {
+			cart.Items[i].Quantity = quantity
+			return cart
+		}
+	}
+	return nil
 }
