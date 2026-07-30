@@ -26,6 +26,8 @@ type ItemStore interface {
 	DeleteUserCart(userID int)
 	GetIdempotencyResponse(key string) *models.IdempotencyRecord
 	SetIdempotencyResponse(key string, statusCode int, data map[string]string, requestBody []byte)
+	LockIdempotencyKey(key string)
+	UnlockIdempotencyKey(key string)
 }
 
 type Handler struct {
@@ -108,6 +110,10 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	}
 	request.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 
+	// if the process takes long enough (time.Sleep below to simulate) these locks will wait until the first request with idemkey finishes
+	handler.itemStore.LockIdempotencyKey(idempotencyKey)
+	defer handler.itemStore.UnlockIdempotencyKey(idempotencyKey)
+
 	if cached := handler.itemStore.GetIdempotencyResponse(idempotencyKey); cached != nil {
 		if !bytes.Equal(bodyBytes, cached.RequestBody) {
 			http.Error(writer, "idempotency key mismatch: different request body", http.StatusConflict)
@@ -118,7 +124,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	// todo: idempotency trespassed, fix it
+	// todo: idempotency trespassed, fix it (edit: fixed above)
 	time.Sleep(3 * time.Second)
 
 	var req dto.CreateOrderRequest

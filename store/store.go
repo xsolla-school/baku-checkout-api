@@ -14,7 +14,7 @@ import (
 )
 
 type Store struct {
-	mu sync.RWMutex // read/write mutex
+	keyLocks sync.Map // map[string]*sync.Mutex
 
 	Items       map[int]*models.Item
 	Orders      map[int]*models.Order
@@ -116,10 +116,6 @@ func mockPayment() error {
 }
 
 func (store *Store) CreateOrder(req dto.CreateOrderRequest) (*models.Order, error) {
-	// locks create order until it's done (function succeeds or fails)
-	store.mu.Lock()
-	defer store.mu.Unlock()
-
 	for _, item := range req.Items {
 		if store.GetItem(item.ItemID) == nil {
 			return nil, errors.New("item not found")
@@ -206,5 +202,17 @@ func (store *Store) SetIdempotencyResponse(key string, statusCode int, data map[
 		Data:        data,
 		RequestBody: requestBody,
 		ExpiresAt:   time.Now().Add(24 * time.Hour),
+	}
+}
+
+func (store *Store) LockIdempotencyKey(key string) {
+	v, _ := store.keyLocks.LoadOrStore(key, &sync.Mutex{})
+	v.(*sync.Mutex).Lock() // should be casted to sync.Mutex because it returns any
+}
+
+func (store *Store) UnlockIdempotencyKey(key string) {
+	v, ok := store.keyLocks.Load(key)
+	if ok {
+		v.(*sync.Mutex).Unlock()
 	}
 }
