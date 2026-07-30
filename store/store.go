@@ -2,6 +2,7 @@ package store
 
 import (
 	"checkout-api/models"
+	"time"
 )
 
 // Implement in-memory Store with NewStore() constructor.
@@ -122,6 +123,16 @@ func (store *Store) CreateUserCart(cart *models.Cart) {
 
 func (store *Store) GetUserCart(userID int) *models.Cart {
 	cart := store.Carts[userID]
+
+	if cart == nil {
+		return nil
+	}
+
+	if time.Since(cart.LastActivity) > 30*time.Minute {
+		delete(store.Carts, userID)
+		return nil
+	}
+
 	return cart
 }
 
@@ -133,6 +144,7 @@ func (store *Store) UpdateCartItem(userID int, itemID int, quantity int) *models
 	for i := range cart.Items {
 		if cart.Items[i].ItemID == itemID {
 			cart.Items[i].Quantity = quantity
+			cart.LastActivity = time.Now()
 			return cart
 		}
 	}
@@ -145,6 +157,7 @@ func (store *Store) DeleteCartItem(userID int, itemID int) {
 	for i := range cart.Items {
 		if cart.Items[i].ItemID == itemID {
 			cart.Items = append(cart.Items[:i], cart.Items[i+1:]...)
+			cart.LastActivity = time.Now()
 			break
 		}
 	}

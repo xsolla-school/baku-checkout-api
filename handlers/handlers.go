@@ -218,9 +218,10 @@ func (handler *Handler) CreateUserCart(writer http.ResponseWriter, request *http
 	}
 
 	newCart := &models.Cart{
-		ID:     fmt.Sprintf("cart_%d", time.Now().UnixNano()),
-		UserID: requestBody.UserID,
-		Items:  cartItems,
+		ID:           fmt.Sprintf("cart_%d", time.Now().UnixNano()),
+		UserID:       requestBody.UserID,
+		Items:        cartItems,
+		LastActivity: time.Now(),
 	}
 
 	handler.itemStore.CreateUserCart(newCart)
