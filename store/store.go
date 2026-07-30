@@ -12,6 +12,12 @@ type Store struct {
 	carts       map[int]*models.Cart
 }
 
+func (s *Store) DeleteUserCart(userID int) {
+	if _, ok := s.carts[userID]; ok {
+		delete(s.carts, userID)
+	}
+}
+
 // NewStore creates a Store pre-loaded with seed data.
 func NewStore() *Store {
 	s := &Store{
