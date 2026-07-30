@@ -22,6 +22,7 @@ func NewStore() *Store {
 	store.Items[1] = &models.Item{
 		ID:          1,
 		Name:        "Laptop",
+		Category:    "Electronics",
 		Description: "Laptop",
 		Price:       120000,
 		StockSize:   100,
@@ -29,6 +30,7 @@ func NewStore() *Store {
 	store.Items[2] = &models.Item{
 		ID:          2,
 		Name:        "Mouse",
+		Category:    "accessories",
 		Description: "Mouse",
 		Price:       2500,
 		StockSize:   100,
@@ -36,6 +38,7 @@ func NewStore() *Store {
 	store.Items[3] = &models.Item{
 		ID:          3,
 		Name:        "Keyboard",
+		Category:    "accessories",
 		Description: "Keyboard",
 		Price:       8000,
 		StockSize:   100,
@@ -55,8 +58,26 @@ func (store *Store) GetItem(id int) *models.Item {
 	return store.Items[id]
 }
 func (store *Store) CreateOrder(userID int,
-	items []models.LineItem,
-	total int,
-	status string) *models.Order {
-	return nil
+	items []models.LineItem, total int, status string) *models.Order {
+	order := &models.Order{
+		ID:         store.NextOrderId,
+		UserID:     userID,
+		Items:      items,
+		TotalPrice: total,
+		Status:     status,
+	}
+	store.Orders[store.NextOrderId] = order
+	return order
+}
+
+func (store *Store) GetOrders(userID int) []*models.Order {
+	var orders []*models.Order
+
+	for _, order := range store.Orders {
+		if order.UserID == userID {
+			orders = append(orders, order)
+		}
+	}
+
+	return orders
 }
