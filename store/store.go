@@ -139,10 +139,19 @@ func (store *Store) CreateUserCart(cart *models.Cart) {
 }
 
 func (store *Store) GetUserCart(userID int) *models.Cart {
-	if c, ok := store.Carts[userID]; ok {
-		return c
+	cart, ok := store.Carts[userID]
+	if !ok {
+		return nil
 	}
-	return nil
+
+	if time.Since(cart.LastActivityAt) >= 30*time.Minute {
+		delete(store.Carts, userID)
+		return nil
+	}
+
+	cart.LastActivityAt = time.Now()
+
+	return cart
 }
 
 func (store *Store) UpdateCartItemQuantity(userID int, itemId int, quantity int) *models.Cart {
