@@ -218,7 +218,7 @@ func (handler *Handler) MakePayment(writer http.ResponseWriter, request *http.Re
 		}
 		if attempt == maxRetries-1 {
 			writeJson(writer, http.StatusPaymentRequired, struct{ message string }{message: "Payment limit exceeded"})
-			break
+			return
 		}
 
 		backoffTime := baseDelay * time.Duration(math.Pow(2, float64(attempt)))
