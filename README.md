@@ -136,7 +136,21 @@ curl -i -X POST http://localhost:8080/user/orders \
     "user_id": 1
   }'
 ```
+---
 
+### 6. Place Order — Same Idempotency-Key With Different Body (Returns HTTP 409)
+
+Reusing an `Idempotency-Key` with a different request body returns HTTP 409 Conflict.
+
+```bash
+curl -i -X POST http://localhost:8080/user/orders \
+  -H "Idempotency-Key: order-key-abc-123" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "user_id": 2
+  }'
+```
+---
 
 ## License
 

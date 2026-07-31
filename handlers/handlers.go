@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"bytes"
 	"checkout-api/models"
 	"encoding/json"
 	"fmt"
@@ -30,8 +29,8 @@ type ItemStore interface {
 	UpdateCartItemQuantity(userID int, itemID int, quantity int) (*models.Cart, error)
 	DeleteCartItem(userID int, itemID int) (*models.Cart, bool, error)
 	DeleteUserCart(userID int)
-	GetIdempotencyRecord(key string) (*models.IdempotencyRecord, bool)
-	SaveIdempotencyRecord(record *models.IdempotencyRecord)
+	ReserveIdempotencyRecord(key string, requestBody []byte, idempotencyCacheDuration time.Duration) (*models.IdempotencyRecord, string)
+	CompleteIdempotencyRecord(record *models.IdempotencyRecord, statusCode int, contentType string, responseBody []byte)
 }
 
 type Handler struct {
@@ -470,25 +469,6 @@ func (handler *Handler) CreateUserOrder(responseWriter http.ResponseWriter, requ
 		return
 	}
 
-	// check if we have seen this Idempotency-Key before
-	cachedRecord, isKeyFound := handler.itemStore.GetIdempotencyRecord(idempotencyHeaderValue)
-	if isKeyFound {
-
-		if time.Since(cachedRecord.CreatedAt) < 24*time.Hour {
-
-			// optional task part : return 409 conflict if body is different
-			if !bytes.Equal(cachedRecord.RequestBody, requestBodyBytes) {
-				http.Error(responseWriter, "Idempotency-Key reused with a different request body", http.StatusConflict)
-				return
-			}
-
-			responseWriter.Header().Set("Content-Type", "application/json")
-			responseWriter.WriteHeader(cachedRecord.StatusCode)
-			responseWriter.Write(cachedRecord.ResponseBody)
-			return
-		}
-	}
-
 	// decode
 	var requestPayload CreateOrderFromUserCartRequest
 	decodeError := json.Unmarshal(requestBodyBytes, &requestPayload)
@@ -497,16 +477,32 @@ func (handler *Handler) CreateUserOrder(responseWriter http.ResponseWriter, requ
 		return
 	}
 
+	// reserve our spot before payment starts, so the same key cannot make two orders
+	idempotencyRecord, idempotencyState := handler.itemStore.ReserveIdempotencyRecord(idempotencyHeaderValue, requestBodyBytes, 24*time.Hour)
+	switch idempotencyState {
+	case models.IdempotencyConflict:
+		http.Error(responseWriter, "Idempotency-Key reused with a different request body", http.StatusConflict)
+		return
+	case models.IdempotencyCached:
+		writeIdempotencyRecord(responseWriter, idempotencyRecord)
+		return
+	case models.IdempotencyProcessing:
+		// another matching request is still running, wait and replay its result
+		<-idempotencyRecord.Finished
+		writeIdempotencyRecord(responseWriter, idempotencyRecord)
+		return
+	}
+
 	userCart := handler.itemStore.GetUserCart(requestPayload.UserID)
 	if userCart == nil || len(userCart.Items) == 0 {
-		http.Error(responseWriter, "Cart is empty or does not exist", http.StatusBadRequest)
+		writeIdempotentError(responseWriter, handler, idempotencyRecord, http.StatusBadRequest, "Cart is empty or does not exist")
 		return
 	}
 
 	totalAmountInCents := 0
 	for index := 0; index < len(userCart.Items); index++ {
-		itemTotal := userCart.Items[index].Price * userCart.Items[index].Quantity
-		totalAmountInCents += itemTotal
+		// cart item price is already quantity * item price, former approach caused double counting and overcharging on multiple quantity items
+		totalAmountInCents += userCart.Items[index].Price
 	}
 
 	paymentResult, paymentError := processMockPayment()
@@ -537,19 +533,26 @@ func (handler *Handler) CreateUserOrder(responseWriter http.ResponseWriter, requ
 	// encode to bytes for caching
 	responseBytes, _ := json.Marshal(responsePayload)
 
-	// saving record into idempotency cache (24h)
-	newIdempotencyRecord := &models.IdempotencyRecord{
-		Key:          idempotencyHeaderValue,
-		RequestBody:  requestBodyBytes,
-		StatusCode:   statusCode,
-		ResponseBody: responseBytes,
-		CreatedAt:    time.Now(),
-	}
-	handler.itemStore.SaveIdempotencyRecord(newIdempotencyRecord)
+	// saving the finished response into idempotency cache (24h)
+	handler.itemStore.CompleteIdempotencyRecord(idempotencyRecord, statusCode, "application/json", responseBytes)
 
 	responseWriter.Header().Set("Content-Type", "application/json")
 	responseWriter.WriteHeader(statusCode)
 	responseWriter.Write(responseBytes)
+}
+
+func writeIdempotencyRecord(responseWriter http.ResponseWriter, record *models.IdempotencyRecord) {
+	if record.ContentType != "" {
+		responseWriter.Header().Set("Content-Type", record.ContentType)
+	}
+	responseWriter.WriteHeader(record.StatusCode)
+	responseWriter.Write(record.ResponseBody)
+}
+
+func writeIdempotentError(responseWriter http.ResponseWriter, handler *Handler, record *models.IdempotencyRecord, statusCode int, message string) {
+	responseBody := []byte(message + "\n")
+	handler.itemStore.CompleteIdempotencyRecord(record, statusCode, "text/plain; charset=utf-8", responseBody)
+	http.Error(responseWriter, message, statusCode)
 }
 
 func writeJson(writer http.ResponseWriter, statusCode int, data any) {

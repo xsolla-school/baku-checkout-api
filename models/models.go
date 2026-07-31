@@ -36,10 +36,21 @@ type Cart struct {
 }
 
 type IdempotencyRecord struct {
-	Key          string    `json:"key"`
-	RequestBody  []byte    `json:"request"`
-	StatusCode   int       `json:"status_code"`
-	ResponseBody []byte    `json:"response"`
-	CreatedAt    time.Time `json:"created_at"`
+	Key          string        `json:"key"`
+	RequestBody  []byte        `json:"request"`
+	StatusCode   int           `json:"status_code"`
+	ContentType  string        `json:"content_type"`
+	ResponseBody []byte        `json:"response"`
+	CreatedAt    time.Time     `json:"created_at"`
+	Completed    bool          `json:"-"`
+	Finished     chan struct{} `json:"-"`
 }
 
+// idempotency status
+
+const (
+	IdempotencyReserved   = "reserved"
+	IdempotencyCached     = "cached"
+	IdempotencyConflict   = "conflict"
+	IdempotencyProcessing = "processing"
+)

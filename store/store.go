@@ -1,11 +1,11 @@
 package store
 
 import (
+	"bytes"
 	"checkout-api/models"
-	"time"
+	"errors"
 	"sync"
-	"errors" 
-
+	"time"
 )
 
 // Implement in-memory Store with NewStore() constructor.
@@ -13,23 +13,27 @@ import (
 // Methods: GetItems(), GetItem(id int), CreateOrder(userID int, items []models.LineItem, total int, status string)
 
 type Store struct {
-	Items       map[int]*models.Item
-	Orders      map[int]*models.Order
-	Cart        map[int]*models.Cart
+	Items              map[int]*models.Item
+	Orders             map[int]*models.Order
+	Cart               map[int]*models.Cart
 	IdempotencyRecords map[string]*models.IdempotencyRecord
-	NextOrderId int
-	mutex       sync.RWMutex
+	NextOrderId        int
+	mutex              sync.RWMutex
 }
+
+// cart timeout
+
+const cartInactivityTimeout = 30 * time.Minute
 
 //added a few new store items and categorized them
 
 func NewStore() *Store {
 	store := &Store{
-		Items:       make(map[int]*models.Item),
-		Orders:      make(map[int]*models.Order),
-		Cart:        make(map[int]*models.Cart),
+		Items:              make(map[int]*models.Item),
+		Orders:             make(map[int]*models.Order),
+		Cart:               make(map[int]*models.Cart),
 		IdempotencyRecords: make(map[string]*models.IdempotencyRecord),
-		NextOrderId: 1,
+		NextOrderId:        1,
 	}
 
 	store.Items[1] = &models.Item{
@@ -227,25 +231,38 @@ func (store *Store) CreateUserCart(cart *models.Cart) {
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 
+	if cart.UpdatedAt.IsZero() {
+		cart.UpdatedAt = time.Now()
+	}
 	store.Cart[cart.UserID] = cart
 }
 
 func (store *Store) GetUserCart(userID int) *models.Cart {
-	store.mutex.RLock()
-	defer store.mutex.RUnlock()
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
 
 	if cart, ok := store.Cart[userID]; ok {
+		if store.isCartExpired(cart, time.Now()) {
+			// carts reset after 30 minutes without activity
+			delete(store.Cart, userID)
+			return nil
+		}
 		return cart
 	}
 	return nil
 }
 
 func (store *Store) UpdateCartItemQuantity(userID int, itemID int, quantity int) (*models.Cart, error) {
-	store.mutex.Lock()      // still haven't fully understood how this works
+	store.mutex.Lock() // still haven't fully understood how this works
 	defer store.mutex.Unlock()
 
 	userCart, isCartFound := store.Cart[userID]
 	if !isCartFound {
+		return nil, errors.New("cart not found for this user id")
+	}
+	if store.isCartExpired(userCart, time.Now()) {
+		// expired cart behaves the same as a missing cart,
+		delete(store.Cart, userID)
 		return nil, errors.New("cart not found for this user id")
 	}
 
@@ -270,14 +287,18 @@ func (store *Store) UpdateCartItemQuantity(userID int, itemID int, quantity int)
 	return userCart, nil
 }
 
-
 // removes an item from the cart, returns boolean
 func (store *Store) DeleteCartItem(userID int, itemID int) (*models.Cart, bool, error) {
 	store.mutex.Lock()
-	defer store.mutex.Unlock()  //starting to understand how this works, first locks then unlocks after return
+	defer store.mutex.Unlock() //starting to understand how this works, first locks then unlocks after return
 
 	userCart, isCartFound := store.Cart[userID]
 	if !isCartFound {
+		return nil, false, errors.New("cart not found for this user id")
+	}
+	if store.isCartExpired(userCart, time.Now()) {
+		// expired cart behaves the same as a missing cart
+		delete(store.Cart, userID)
 		return nil, false, errors.New("cart not found for this user id")
 	}
 
@@ -318,20 +339,56 @@ func (store *Store) DeleteUserCart(userID int) {
 	delete(store.Cart, userID)
 }
 
-
 // Idempotency helpers
 
-func (store *Store) GetIdempotencyRecord(key string) (*models.IdempotencyRecord, bool) {
-	store.mutex.RLock()
-	defer store.mutex.RUnlock()
-
-	record, exists := store.IdempotencyRecords[key]
-	return record, exists
-}
-
-func (store *Store) SaveIdempotencyRecord(record *models.IdempotencyRecord) {
+func (store *Store) ReserveIdempotencyRecord(key string, requestBody []byte, idempotencyCacheDuration time.Duration) (*models.IdempotencyRecord, string) {
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 
-	store.IdempotencyRecords[record.Key] = record
+	currentTime := time.Now()
+	if record, exists := store.IdempotencyRecords[key]; exists {
+		if currentTime.Sub(record.CreatedAt) < idempotencyCacheDuration {
+			if !bytes.Equal(record.RequestBody, requestBody) {
+				return record, models.IdempotencyConflict
+			}
+			if record.Completed {
+				// same key and same body returns the cached response for 24h as expected
+				return record, models.IdempotencyCached
+			}
+			// same request is already running, so wait instead of charging twice like before
+			return record, models.IdempotencyProcessing
+		}
+		delete(store.IdempotencyRecords, key)
+	}
+
+	record := &models.IdempotencyRecord{
+		Key:         key,
+		RequestBody: append([]byte(nil), requestBody...),
+		CreatedAt:   currentTime,
+		Finished:    make(chan struct{}),
+	}
+	store.IdempotencyRecords[key] = record
+	return record, models.IdempotencyReserved
+}
+
+// completes the idempotency record
+
+func (store *Store) CompleteIdempotencyRecord(record *models.IdempotencyRecord, statusCode int, contentType string, responseBody []byte) {
+	if record == nil {
+		return
+	}
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	record.StatusCode = statusCode
+	record.ContentType = contentType
+	record.ResponseBody = append([]byte(nil), responseBody...)
+	if !record.Completed {
+		record.Completed = true
+		close(record.Finished)
+	}
+}
+
+func (store *Store) isCartExpired(cart *models.Cart, currentTime time.Time) bool {
+	return cart != nil && !cart.UpdatedAt.IsZero() && currentTime.Sub(cart.UpdatedAt) > cartInactivityTimeout
 }
