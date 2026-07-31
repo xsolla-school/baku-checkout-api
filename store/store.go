@@ -5,15 +5,32 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"checkout-api/models"
 )
+
+const (
+	idempotencyTTL = 24 * time.Hour
+	cartTTL        = 30 * time.Minute
+)
+
+type idempotencyKey struct {
+	userID int
+	key    string
+}
+
+type idempotencyRecord struct {
+	order     *models.Order
+	createdAt time.Time
+}
 
 type Store struct {
 	Items       map[int]*models.Item
 	Orders      map[int]*models.Order
 	NextOrderID int
 	carts       map[int]*models.Cart
+	idempotency map[idempotencyKey]idempotencyRecord
 }
 
 func NewStore() *Store {
@@ -22,6 +39,7 @@ func NewStore() *Store {
 		Orders:      make(map[int]*models.Order),
 		NextOrderID: 1,
 		carts:       make(map[int]*models.Cart),
+		idempotency: make(map[idempotencyKey]idempotencyRecord),
 	}
 
 	s.Items[1] = &models.Item{
@@ -112,19 +130,43 @@ func (s *Store) GetOrderHistory(userID int) []*models.Order {
 	return orders
 }
 
+func (s *Store) activeCart(userID int) (*models.Cart, bool) {
+	cart, ok := s.carts[userID]
+	if !ok {
+		return nil, false
+	}
+
+	if time.Since(cart.LastActivity) > cartTTL {
+		delete(s.carts, userID)
+		return nil, false
+	}
+
+	return cart, true
+}
+
 func (s *Store) CreateUserCart(cart *models.Cart) {
+	cart.LastActivity = time.Now()
 	s.carts[cart.UserID] = cart
 }
 
 func (s *Store) GetUserCart(userID int) *models.Cart {
-	return s.carts[userID]
+	cart, ok := s.activeCart(userID)
+	if !ok {
+		return nil
+	}
+
+	cart.LastActivity = time.Now()
+
+	return cart
 }
 
 func (s *Store) UpdateCartItem(userID, itemID, quantity int) (*models.Cart, error) {
-	cart, ok := s.carts[userID]
+	cart, ok := s.activeCart(userID)
 	if !ok {
 		return nil, errors.New("cart not found")
 	}
+
+	cart.LastActivity = time.Now()
 
 	for i := range cart.Items {
 		if cart.Items[i].ItemID == itemID {
@@ -137,11 +179,12 @@ func (s *Store) UpdateCartItem(userID, itemID, quantity int) (*models.Cart, erro
 }
 
 func (s *Store) DeleteCartItem(userID, itemID int) error {
-	cart, ok := s.carts[userID]
-
+	cart, ok := s.activeCart(userID)
 	if !ok {
 		return errors.New("cart not found")
 	}
+
+	cart.LastActivity = time.Now()
 
 	lineItems := make([]models.LineItem, 0, len(cart.Items))
 
@@ -156,4 +199,35 @@ func (s *Store) DeleteCartItem(userID, itemID int) error {
 		delete(s.carts, userID)
 	}
 	return nil
+}
+
+func (s *Store) DeleteCart(userID int) {
+	delete(s.carts, userID)
+}
+
+func (s *Store) GetIdempotentOrder(userID int, key string) (*models.Order, bool) {
+	record, ok := s.idempotency[idempotencyKey{
+		userID: userID,
+		key:    key,
+	}]
+
+	if !ok {
+		return nil, false
+	}
+
+	if time.Since(record.createdAt) > idempotencyTTL {
+		return nil, false
+	}
+
+	return record.order, true
+}
+
+func (s *Store) SaveIdempotentOrder(userID int, key string, order *models.Order) {
+	s.idempotency[idempotencyKey{
+		userID: userID,
+		key:    key,
+	}] = idempotencyRecord{
+		order:     order,
+		createdAt: time.Now(),
+	}
 }

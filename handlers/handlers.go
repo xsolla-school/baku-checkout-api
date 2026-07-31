@@ -22,6 +22,9 @@ type ItemStore interface {
 	GetUserCart(userID int) *models.Cart
 	UpdateCartItem(userID, itemID, quantity int) (*models.Cart, error)
 	DeleteCartItem(userID, itemID int) error
+	DeleteCart(userID int)
+	GetIdempotentOrder(userID int, key string) (*models.Order, bool)
+	SaveIdempotentOrder(userID int, key string, order *models.Order)
 }
 
 type Handler struct {
@@ -91,7 +94,6 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	for _, lineItem := range body.Items {
 		item := h.itemStore.GetItemByID(lineItem.ItemID)
 		if item == nil {
-			h.itemStore.CreateOrder(body.UserID, lineItems, 0, "failed")
 			http.Error(w, fmt.Sprintf("item %d not found", lineItem.ItemID), http.StatusBadRequest)
 			return
 		}
@@ -104,8 +106,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := payWithRetry(totalPrice); err != nil {
-		created := h.itemStore.CreateOrder(body.UserID, lineItems, totalPrice, "failed")
-		writeJSON(w, http.StatusBadGateway, created)
+		http.Error(w, "payment failed", http.StatusBadGateway)
 		return
 	}
 
@@ -262,4 +263,55 @@ func (h *Handler) DeleteCartItem(w http.ResponseWriter, r *http.Request) {
 
 	err = h.itemStore.DeleteCartItem(request.UserID, itemID)
 	writeJSON(w, http.StatusNoContent, err)
+}
+
+func (h *Handler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
+	key := r.Header.Get("Idempotency-Key")
+	if key == "" {
+		http.Error(w, "missing Idempotency-Key header", http.StatusBadRequest)
+		return
+	}
+
+	var request PlaceOrderRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if err := request.Validate(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if order, found := h.itemStore.GetIdempotentOrder(request.UserID, key); found {
+		if order == nil {
+			http.Error(w, "payment failed", http.StatusPaymentRequired)
+			return
+		}
+		writeJSON(w, http.StatusCreated, order)
+		return
+	}
+
+	cart := h.itemStore.GetUserCart(request.UserID)
+	if cart == nil || len(cart.Items) == 0 {
+		http.Error(w, "cart is empty", http.StatusBadRequest)
+		return
+	}
+
+	totalPrice := 0
+	for i := range cart.Items {
+		totalPrice += cart.Items[i].Price * cart.Items[i].Quantity
+	}
+
+	if err := payWithRetry(totalPrice); err != nil {
+		h.itemStore.SaveIdempotentOrder(request.UserID, key, nil)
+		http.Error(w, "payment failed", http.StatusPaymentRequired)
+		return
+	}
+
+	order := h.itemStore.CreateOrder(request.UserID, cart.Items, totalPrice, "paid")
+	h.itemStore.DeleteCart(request.UserID)
+	h.itemStore.SaveIdempotentOrder(request.UserID, key, order)
+
+	writeJSON(w, http.StatusCreated, order)
 }

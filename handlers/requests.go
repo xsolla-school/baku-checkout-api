@@ -85,3 +85,14 @@ func (r DeleteCartItemRequest) Validate() error {
 	}
 	return nil
 }
+
+type PlaceOrderRequest struct {
+	UserID int `json:"user_id"`
+}
+
+func (r PlaceOrderRequest) Validate() error {
+	if r.UserID <= 0 {
+		return errors.New("user_id must be positive")
+	}
+	return nil
+}

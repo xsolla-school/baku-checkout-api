@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 type Item struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`
@@ -27,7 +29,8 @@ type ItemFilter struct {
 }
 
 type Cart struct {
-	ID     string     `json:"id"`
-	UserID int        `json:"user_id"`
-	Items  []LineItem `json:"items"`
+	ID           string     `json:"id"`
+	UserID       int        `json:"user_id"`
+	Items        []LineItem `json:"items"`
+	LastActivity time.Time  `json:"-"`
 }

@@ -13,6 +13,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /user/cart", h.CreateUserCartAndAddItems)
 	mux.HandleFunc("PATCH /user/cart/items/{id}", h.UpdateCartItem)
 	mux.HandleFunc("DELETE /user/cart/items/{id}", h.DeleteCartItem)
+	mux.HandleFunc("POST /user/orders", h.PlaceOrder)
 
 	return mux
 }
