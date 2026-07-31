@@ -23,6 +23,7 @@ func NewStore() *Store {
 		ID:          1,
 		Name:        "Laptop",
 		Description: "Laptop",
+		Category:    "electronics",
 		Price:       120000,
 		StockSize:   100,
 	}
@@ -30,6 +31,7 @@ func NewStore() *Store {
 		ID:          2,
 		Name:        "Mouse",
 		Description: "Mouse",
+		Category:    "electronics",
 		Price:       2500,
 		StockSize:   100,
 	}
@@ -37,6 +39,7 @@ func NewStore() *Store {
 		ID:          3,
 		Name:        "Keyboard",
 		Description: "Keyboard",
+		Category:    "electronics",
 		Price:       8000,
 		StockSize:   100,
 	}
@@ -50,13 +53,34 @@ func (store *Store) GetItems() []*models.Item {
 		items = append(items, item)
 	}
 	return items
+	//this functions returns all items 
 }
 func (store *Store) GetItem(id int) *models.Item {
 	return store.Items[id]
+	// but this function returns only one item and finds them by id
 }
 func (store *Store) CreateOrder(userID int,
 	items []models.LineItem,
 	total int,
 	status string) *models.Order {
-	return nil
+	order := &models.Order{
+		ID:         store.NextOrderId,
+		UserID:     userID,
+		Items:      items,
+		TotalPrice: total,
+		Status:     status,
+	}
+	store.Orders[store.NextOrderId] = order
+	store.NextOrderId++  // It's increasing by 1, so next order will have unused ID
+	return order  //  but NextOrderId is not returned here, it is stored
+}
+
+func(store *Store) GetUserOrders(id int) []*models.Order { // So now we can see all orders done by spesific user
+	userOrders := make([]*models.Order, 0)
+	for _, order := range store.Orders {
+		if order.UserID == id {
+			userOrders = append(userOrders, order)
+		}
+	}
+	return userOrders
 }
