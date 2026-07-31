@@ -90,7 +90,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 
 	// if mock payment fails (which has an 80% success rate atm), return 402 Payment Required
 
-	paymentResult, err := processMockPayment()
+	paymentResult, err := processMockPaymentFn()
 	if err != nil {
 		writeJson(writer, http.StatusPaymentRequired, map[string]any{
 			"error":   paymentResult.Error,
@@ -99,13 +99,12 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	order := handler.itemStore.CreateOrder(req.UserID, lineItems, total, "pending")
-
+	status := "pending"
 	if paymentResult.Success {
-		order.Status = "paid"
+		status = "paid"
 	}
 
-	order = handler.itemStore.CreateOrder(req.UserID, lineItems, total, order.Status)
+	order := handler.itemStore.CreateOrder(req.UserID, lineItems, total, status)
 
 	writeJson(writer, http.StatusCreated, map[string]any{
 		"order":   order,
@@ -135,22 +134,12 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 	writer.Header().Set("Cache-Control", "public, max-age=60")
 	items := handler.itemStore.GetItems()
 
-	// filter items by provided category, case sensitive, will add normalization later
+	items = filterItemsByCategory(items, category)
 
-	if category != "" {
-		filteredItems := make([]*models.Item, 0)
-		for _, item := range items {
-			if item.Category == category {
-				filteredItems = append(filteredItems, item)
-			}
-		}
-		items = filteredItems
-	}
+	normalizedSortParam := strings.ToLower(sortParam)
 
-	// sort items by price
-
-	switch sortParam {
-	case "price_ascending":
+	switch normalizedSortParam {
+	case "price", "price_ascending":
 		sort.Slice(items, func(i, j int) bool {
 			return items[i].Price < items[j].Price
 		})
@@ -168,9 +157,10 @@ func filterItemsByCategory(items []*models.Item, category string) []*models.Item
 		return items
 	}
 
+	normalizedCategory := strings.ToLower(category)
 	filteredItems := make([]*models.Item, 0, len(items))
 	for _, item := range items {
-		if item.Category == category {
+		if strings.ToLower(item.Category) == normalizedCategory {
 			filteredItems = append(filteredItems, item)
 		}
 	}
@@ -244,6 +234,8 @@ type createLineItemRequest struct {
 	ItemID   int `json:"item_id"`
 	Quantity int `json:"quantity"`
 }
+
+var processMockPaymentFn = processMockPayment
 
 func processMockPayment() (PaymentResult, error) {
 	for attempts := 1; attempts <= 4; attempts++ {
