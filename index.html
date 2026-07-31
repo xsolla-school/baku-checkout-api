@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Complete API Test Console</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: monospace, sans-serif; }
+        body { background: #121212; color: #e0e0e0; padding: 15px; font-size: 13px; }
+
+        h1 { font-size: 18px; margin-bottom: 10px; border-bottom: 1px solid #333; padding-bottom: 5px; color: #fff; }
+        h2 { font-size: 14px; margin-bottom: 8px; color: #64b5f6; border-bottom: 1px solid #222; padding-bottom: 3px; }
+
+        .layout { display: grid; grid-template-columns: 350px 1fr; gap: 15px; }
+        .panel { background: #1e1e1e; border: 1px solid #333; border-radius: 4px; padding: 12px; margin-bottom: 12px; }
+
+        .form-group { margin-bottom: 8px; }
+        label { display: block; font-size: 11px; color: #888; margin-bottom: 2px; }
+        input, select { width: 100%; padding: 6px; background: #0a0a0a; border: 1px solid #444; color: #fff; border-radius: 3px; font-size: 12px; }
+
+        .btn-group { display: flex; gap: 5px; margin-top: 6px; }
+        button { flex: 1; padding: 6px 10px; background: #2b2b2b; color: #fff; border: 1px solid #555; border-radius: 3px; cursor: pointer; font-size: 12px; font-weight: bold; }
+        button:hover { background: #3b3b3b; }
+        button.primary { background: #1976d2; border-color: #2196f3; }
+        button.primary:hover { background: #1565c0; }
+        button.danger { background: #c62828; border-color: #e53935; }
+        button.danger:hover { background: #b71c1c; }
+
+        .inspector-grid { display: grid; grid-template-rows: auto 1fr; gap: 10px; height: 100%; }
+        pre { background: #000; border: 1px solid #333; padding: 10px; border-radius: 4px; overflow: auto; color: #00ff66; font-size: 12px; white-space: pre-wrap; word-break: break-all; }
+        .req-box { background: #0a0a0a; border: 1px solid #333; padding: 8px; border-radius: 4px; color: #ffca28; font-size: 11px; }
+
+        .status-pill { display: inline-block; padding: 2px 6px; border-radius: 3px; font-weight: bold; margin-left: 10px; }
+        .status-2xx { background: #1b5e20; color: #81c784; }
+        .status-4xx, .status-5xx { background: #b71c1c; color: #ef9a9a; }
+    </style>
+</head>
+<body>
+
+<h1>Checkout API Console (Complete Endpoint Test)</h1>
+
+<div class="layout">
+    <!-- Left Column: Controls for ALL APIs -->
+    <div>
+
+        <!-- Global User ID -->
+        <div class="panel">
+            <h2>Global Settings</h2>
+            <div class="form-group">
+                <label for="globalUserID">Active User ID</label>
+                <input type="number" id="globalUserID" value="1">
+            </div>
+        </div>
+
+        <!-- 1. Catalog APIs -->
+        <div class="panel">
+            <h2>1. Catalog APIs</h2>
+            <div class="form-group">
+                <label for="categoryFilter">Category Filter</label>
+                <input type="text" id="categoryFilter" placeholder="e.g. electronics">
+            </div>
+            <div class="form-group">
+                <label for="sortBy">Sort By</label>
+                <select id="sortBy">
+                    <option value="">None</option>
+                    <option value="price">Price</option>
+                </select>
+            </div>
+            <button class="primary" onclick="apiGetItems()" style="margin-bottom: 8px;">GET /items</button>
+
+            <div class="form-group" style="border-top: 1px dashed #333; padding-top: 8px;">
+                <label for="singleItemID">Single Item ID</label>
+                <input type="number" id="singleItemID" value="1">
+            </div>
+            <button class="primary" onclick="apiGetItemById()">GET /items/{id}</button>
+        </div>
+
+        <!-- 2. Cart APIs -->
+        <div class="panel">
+            <h2>2. Cart APIs</h2>
+            <div class="form-group">
+                <label for="cartItemID">Item ID</label>
+                <input type="number" id="cartItemID" value="1">
+            </div>
+            <div class="form-group">
+                <label for="cartQuantity">Quantity</label>
+                <input type="number" id="cartQuantity" value="1">
+            </div>
+            <div class="btn-group">
+                <button class="primary" onclick="apiUpdateCart()">PATCH /user/cart/items/{id}</button>
+                <button class="danger" onclick="apiDeleteCart()">DELETE</button>
+            </div>
+        </div>
+
+        <!-- 3. Order APIs -->
+        <div class="panel">
+            <h2>3. Checkout & Order APIs</h2>
+            <div class="form-group">
+                <label for="idempotencyKey">Idempotency-Key Header</label>
+                <input type="text" id="idempotencyKey">
+            </div>
+            <div class="btn-group" style="margin-bottom: 8px;">
+                <button onclick="generateKey()">New Key</button>
+                <button class="primary" onclick="apiPlaceCartOrder()">POST /user/cart/orders</button>
+            </div>
+
+            <div style="border-top: 1px dashed #333; padding-top: 8px;">
+                <label>Direct Order (Bypasses Cart)</label>
+                <div class="form-group">
+                    <label for="directItemId">Item ID</label>
+                    <input type="number" id="directItemId" value="1">
+                </div>
+                <div class="form-group">
+                    <label for="directQty">Quantity</label>
+                    <input type="number" id="directQty" value="1">
+                </div>
+                <button class="primary" onclick="apiCreateDirectOrder()">POST /orders</button>
+            </div>
+        </div>
+
+        <!-- 4. User History API -->
+        <div class="panel">
+            <h2>4. User History API</h2>
+            <button class="primary" onclick="apiGetHistory()">GET /users/{id}</button>
+        </div>
+
+    </div>
+
+    <!-- Right Column: Inspector -->
+    <div class="inspector-grid">
+        <div>
+            <h2>Outbound Request</h2>
+            <div id="requestInspector" class="req-box">No request sent yet.</div>
+        </div>
+
+        <div style="display: flex; flex-direction: column;">
+            <h2>Response Inspector <span id="statusBadge"></span></h2>
+            <pre id="responseInspector">// Server response JSON will appear here...</pre>
+        </div>
+    </div>
+</div>
+
+<script>
+    function getUserID() {
+        return parseInt(document.getElementById('globalUserID').value, 10) || 1;
+    }
+
+    function generateKey() {
+        document.getElementById('idempotencyKey').value = 'key-' + Math.random().toString(36).substring(2, 7) + '-' + Date.now();
+    }
+
+    function logRequest(method, url, headers, body) {
+        const box = document.getElementById('requestInspector');
+        let text = `${method} ${url}\n`;
+        if (headers && Object.keys(headers).length > 0) {
+            text += `Headers: ${JSON.stringify(headers)}\n`;
+        }
+        if (body) {
+            text += `Body: ${JSON.stringify(body)}`;
+        }
+        box.textContent = text;
+    }
+
+    function logResponse(status, headers, body) {
+        const badge = document.getElementById('statusBadge');
+        badge.textContent = `[${status}]`;
+        badge.className = `status-pill ${status >= 200 && status < 300 ? 'status-2xx' : 'status-4xx'}`;
+
+        const output = { status, headers, body };
+        document.getElementById('responseInspector').textContent = JSON.stringify(output, null, 2);
+    }
+
+    async function sendRequest(url, method, headers = {}, body = null) {
+        logRequest(method, url, headers, body);
+
+        const options = { method, headers };
+        if (body) {
+            options.headers['Content-Type'] = 'application/json';
+            options.body = JSON.stringify(body);
+        }
+
+        try {
+            const res = await fetch(url, options);
+            let resData = null;
+
+            const contentType = res.headers.get("content-type");
+            if (contentType && contentType.includes("application/json")) {
+                resData = await res.json();
+            } else {
+                resData = await res.text();
+            }
+
+            const resHeaders = {};
+            if (res.headers.get("X-Cache-Hit")) {
+                resHeaders["X-Cache-Hit"] = res.headers.get("X-Cache-Hit");
+            }
+
+            logResponse(res.status, resHeaders, resData);
+        } catch (err) {
+            logResponse(500, {}, { error: "Failed to connect to backend", details: err.message });
+        }
+    }
+
+    // 1. Catalog APIs
+    function apiGetItems() {
+        const cat = document.getElementById('categoryFilter').value;
+        const sort = document.getElementById('sortBy').value;
+        sendRequest(`/items?category=${encodeURIComponent(cat)}&sort=${encodeURIComponent(sort)}`, 'GET');
+    }
+
+    function apiGetItemById() {
+        const id = document.getElementById('singleItemID').value;
+        sendRequest(`/items/${id}`, 'GET');
+    }
+
+    // 2. Cart APIs
+    function apiUpdateCart() {
+        const itemId = document.getElementById('cartItemID').value;
+        const qty = parseInt(document.getElementById('cartQuantity').value, 10);
+        sendRequest(`/user/cart/items/${itemId}`, 'PATCH', {}, { user_id: getUserID(), quantity: qty });
+    }
+
+    function apiDeleteCart() {
+        const itemId = document.getElementById('cartItemID').value;
+        sendRequest(`/user/cart/items/${itemId}`, 'DELETE', {}, { user_id: getUserID() });
+    }
+
+    // 3. Order APIs
+    function apiPlaceCartOrder() {
+        const key = document.getElementById('idempotencyKey').value;
+        const headers = {};
+        if (key) headers['Idempotency-Key'] = key;
+        sendRequest('/user/orders', 'POST', headers, { user_id: getUserID() });
+    }
+
+    function apiCreateDirectOrder() {
+        const key = document.getElementById('idempotencyKey').value;
+        const itemId = parseInt(document.getElementById('directItemId').value, 10);
+        const qty = parseInt(document.getElementById('directQty').value, 10);
+        const headers = {};
+        if (key) headers['Idempotency-Key'] = key;
+
+        sendRequest('/orders', 'POST', headers, {
+            user_id: getUserID(),
+            items: [{ item_id: itemId, quantity: qty }]
+        });
+    }
+
+    // 4. User History API
+    function apiGetHistory() {
+        sendRequest(`/users/${getUserID()}`, 'GET');
+    }
+
+    generateKey();
+</script>
+</body>
+</html>

@@ -1,11 +1,13 @@
 package models
 
+import "time"
+
 type Item struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`
-	Description string `json:"description"`
 	Category    string `json:"category"`
-	Price       int    `json:"price"`
+	Description string `json:"description"`
+	Price       int    `json:"price"` // stored in cents
 	StockSize   int    `json:"stock_size"`
 }
 
@@ -18,7 +20,7 @@ type LineItem struct {
 type Order struct {
 	ID         int        `json:"id"`
 	UserID     int        `json:"user_id"`
-	Items      []LineItem `json:"line_items"`
+	Items      []LineItem `json:"items"`
 	TotalPrice int        `json:"total_price"`
 	Status     string     `json:"status"`
 }
@@ -26,4 +28,10 @@ type Order struct {
 type Cart struct {
 	UserID int        `json:"user_id"`
 	Items  []LineItem `json:"items"`
+}
+
+type IdempotencyRecord struct {
+	StatusCode   int
+	ResponseBody []byte
+	CreatedAt    time.Time
 }

@@ -4,22 +4,25 @@ import (
 	"checkout-api/models"
 	"fmt"
 	"sync"
+	"time"
 )
 
 type Store struct {
-	mu          sync.RWMutex
-	Items       map[int]*models.Item
-	Orders      map[int]*models.Order
-	Carts       map[int]*models.Cart // Key: UserID
-	NextOrderId int
+	mu             sync.RWMutex
+	Items          map[int]*models.Item
+	Orders         map[int]*models.Order
+	Carts          map[int]*models.Cart
+	IdempotencyMap map[string]*models.IdempotencyRecord
+	NextOrderId    int
 }
 
 func NewStore() *Store {
 	store := &Store{
-		Items:       make(map[int]*models.Item),
-		Orders:      make(map[int]*models.Order),
-		Carts:       make(map[int]*models.Cart),
-		NextOrderId: 1,
+		Items:          make(map[int]*models.Item),
+		Orders:         make(map[int]*models.Order),
+		Carts:          make(map[int]*models.Cart),
+		IdempotencyMap: make(map[string]*models.IdempotencyRecord),
+		NextOrderId:    1,
 	}
 
 	store.Items[1] = &models.Item{ID: 1, Name: "Laptop", Category: "electronics", Description: "Laptop", Price: 120000, StockSize: 100}
@@ -27,6 +30,37 @@ func NewStore() *Store {
 	store.Items[3] = &models.Item{ID: 3, Name: "Keyboard", Category: "accessories", Description: "Keyboard", Price: 8000, StockSize: 100}
 
 	return store
+}
+
+func (store *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+
+	rec, exists := store.IdempotencyMap[key]
+	if !exists {
+		return nil
+	}
+
+	if time.Since(rec.CreatedAt) > 24*time.Hour {
+		return nil
+	}
+
+	return rec
+}
+
+func (store *Store) SaveIdempotencyRecord(key string, statusCode int, body []byte) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	if store.IdempotencyMap == nil {
+		store.IdempotencyMap = make(map[string]*models.IdempotencyRecord)
+	}
+
+	store.IdempotencyMap[key] = &models.IdempotencyRecord{
+		StatusCode:   statusCode,
+		ResponseBody: body,
+		CreatedAt:    time.Now(),
+	}
 }
 
 func (store *Store) GetItems() []*models.Item {
@@ -122,15 +156,54 @@ func (store *Store) RemoveCartItem(userID int, itemID int) (int, error) {
 		return 404, fmt.Errorf("item not found in cart")
 	}
 
-	// Remove item from slice
 	cart.Items = append(cart.Items[:itemIndex], cart.Items[itemIndex+1:]...)
 
-	// Rule: If last item removed → delete the entire cart
 	if len(cart.Items) == 0 {
 		delete(store.Carts, userID)
 	}
 
 	return 204, nil
+}
+
+func (store *Store) PlaceUserOrder(userID int) (*models.Order, int, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	cart, exists := store.Carts[userID]
+	if !exists || len(cart.Items) == 0 {
+		return nil, 400, fmt.Errorf("cart is empty")
+	}
+
+	totalPrice := 0
+	for _, line := range cart.Items {
+		item, itemExists := store.Items[line.ItemID]
+		if !itemExists {
+			return nil, 400, fmt.Errorf("item %d not found", line.ItemID)
+		}
+		if item.StockSize < line.Quantity {
+			return nil, 400, fmt.Errorf("insufficient stock for item %s", item.Name)
+		}
+		totalPrice += line.Price * line.Quantity
+	}
+
+	for _, line := range cart.Items {
+		store.Items[line.ItemID].StockSize -= line.Quantity
+	}
+
+	order := &models.Order{
+		ID:         store.NextOrderId,
+		UserID:     userID,
+		Items:      cart.Items,
+		TotalPrice: totalPrice,
+		Status:     "paid",
+	}
+
+	store.Orders[store.NextOrderId] = order
+	store.NextOrderId++
+
+	delete(store.Carts, userID)
+
+	return order, 201, nil
 }
 
 func (store *Store) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
