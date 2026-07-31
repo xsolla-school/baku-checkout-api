@@ -16,19 +16,26 @@ import (
 
 // 1.  fix hardcoded numbers to consts
 
+type IdempotencyRecord struct {
+	RequestBody  string
+	StatusCode   int
+	ResponseBody []byte
+}
 type Store struct {
-	Items       map[int]*models.Item
-	Orders      map[int]*models.Order
-	NextOrderId int
-	Carts       map[int]*models.Cart
+	Items              map[int]*models.Item
+	Orders             map[int]*models.Order
+	NextOrderId        int
+	Carts              map[int]*models.Cart
+	IdempotencyRecords map[string]*IdempotencyRecord
 }
 
 func NewStore() *Store {
 	store := &Store{
-		Items:       make(map[int]*models.Item),
-		Orders:      make(map[int]*models.Order),
-		NextOrderId: 1,
-		Carts:       make(map[int]*models.Cart),
+		Items:              make(map[int]*models.Item),
+		Orders:             make(map[int]*models.Order),
+		NextOrderId:        1,
+		Carts:              make(map[int]*models.Cart),
+		IdempotencyRecords: make(map[string]*IdempotencyRecord),
 	}
 
 	store.Items[1] = &models.Item{
@@ -109,6 +116,8 @@ func (store *Store) processPaymentWithRetry() error {
 
 }
 
+var ErrPaymentFailed = errors.New("payment failed")
+
 func (store *Store) CreateOrder(userID int,
 	items []models.LineItem,
 	status string) (*models.Order, error) {
@@ -120,7 +129,7 @@ func (store *Store) CreateOrder(userID int,
 		storeItem, exists := store.Items[item.ItemID]
 
 		if !exists {
-			return nil, errors.New("Items are not available")
+			return nil, errors.New("item not found")
 		}
 		lineItem := models.LineItem{
 			ItemID:   storeItem.ID,
@@ -133,10 +142,12 @@ func (store *Store) CreateOrder(userID int,
 	if len(lineItems) == 0 {
 		return nil, errors.New("Cart is empty")
 	}
+
 	err := store.processPaymentWithRetry()
 	if err != nil {
-		return nil, err
+		return nil, ErrPaymentFailed
 	}
+
 	order := &models.Order{
 		ID:         store.NextOrderId,
 		UserID:     userID,
@@ -146,6 +157,7 @@ func (store *Store) CreateOrder(userID int,
 	}
 	store.Orders[order.ID] = order
 	store.NextOrderId++
+	delete(store.Carts, userID)
 	return order, nil
 }
 
@@ -161,13 +173,53 @@ func (store *Store) GetOrderHistory(id int) []*models.Order {
 	}
 	return userOrders
 }
-func (s *Store) CreateUserCart(cart *models.Cart) {
-	s.Carts[cart.UserID] = cart
+func (store *Store) CreateUserCart(cart *models.Cart) {
+	store.Carts[cart.UserID] = cart
 }
 
-func (s *Store) GetUserCart(userID int) *models.Cart {
-	if c, ok := s.Carts[userID]; ok {
+func (store *Store) GetUserCart(userID int) *models.Cart {
+	if c, ok := store.Carts[userID]; ok {
 		return c
 	}
 	return nil
+}
+func (store *Store) UpdateCartItemQuantity(userId int, itemId int, newQuantity int) (*models.Cart, error) {
+	cart, exists := store.Carts[userId]
+	if !exists {
+		return nil, errors.New("cart not found")
+	}
+	for i, item := range cart.Items {
+		if item.ItemID == itemId {
+			cart.Items[i].Quantity = newQuantity
+			return cart, nil
+		}
+
+	}
+	return nil, errors.New("item not found in cart")
+
+}
+func (store *Store) DeleteCartItem(userID int, itemID int) error {
+	cart, exists := store.Carts[userID]
+	if !exists {
+		return errors.New("cart not found")
+	}
+	if len(cart.Items) == 1 && cart.Items[0].ItemID == itemID {
+		delete(store.Carts, userID)
+		return nil
+	}
+	for i, item := range cart.Items {
+		if item.ItemID == itemID {
+			cart.Items = append(cart.Items[:i], cart.Items[i+1:]...)
+			return nil
+		}
+	}
+	return errors.New("item not found in cart")
+}
+func (s *Store) GetIdempotencyRecord(key string) (*IdempotencyRecord, bool) {
+	rec, exists := s.IdempotencyRecords[key]
+	return rec, exists
+}
+
+func (s *Store) SaveIdempotencyRecord(key string, rec *IdempotencyRecord) {
+	s.IdempotencyRecords[key] = rec
 }

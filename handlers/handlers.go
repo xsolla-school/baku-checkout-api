@@ -2,8 +2,11 @@ package handlers
 
 import (
 	"checkout-api/models"
+	"checkout-api/store"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -22,6 +25,10 @@ type ItemStore interface {
 	GetOrderHistory(userId int) []*models.Order
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
+	UpdateCartItemQuantity(userId int, itemId int, newQuantity int) (*models.Cart, error)
+	DeleteCartItem(userID int, itemID int) error
+	GetIdempotencyRecord(key string) (*store.IdempotencyRecord, bool)
+	SaveIdempotencyRecord(key string, rec *store.IdempotencyRecord)
 }
 
 type Handler struct {
@@ -52,6 +59,13 @@ type CreateUserCartRequest struct {
 		ItemID   int `json:"item_id"`
 		Quantity int `json:"quantity"`
 	} `json:"items"`
+}
+type UpdateCartItemRequest struct {
+	UserID   int `json:"user_id"`
+	Quantity int `json:"quantity"`
+}
+type DeleteCartItemRequest struct {
+	UserID int `json:"user_id"`
 }
 
 func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {
@@ -146,30 +160,74 @@ func (handler *Handler) GetItemById(writer http.ResponseWriter, request *http.Re
 }
 
 func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != "POST" {
+	if request.Method != http.MethodPost {
 		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
 			http.StatusMethodNotAllowed)
 		return
 	}
-	var order models.Order
-	err := json.NewDecoder(request.Body).Decode(&order)
 
-	if err != nil {
-		http.Error(writer, err.Error(), http.StatusBadRequest)
+	idempotencyKey := request.Header.Get("Idempotency-key")
+	if idempotencyKey == "" {
+		http.Error(writer, "idempotency-key header is required", http.StatusBadRequest)
 		return
+	}
+	bodyBytes, err := io.ReadAll(request.Body)
+	if err != nil {
+		http.Error(writer, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if record, exists := handler.itemStore.GetIdempotencyRecord(idempotencyKey); exists {
+		if record.RequestBody != string(bodyBytes) {
+			http.Error(writer, "idempotency-key payload conflict", http.StatusConflict)
+			return
+		}
+		writer.Header().Set("content-type", "application/json")
+		writer.WriteHeader(record.StatusCode)
+		writer.Write(record.ResponseBody)
+		return
+	}
+
+	var req CreateOrderRequest
+	//err := json.NewDecoder(request.Body).Decode(&req)
+	if err := json.Unmarshal(bodyBytes, &req); err != nil {
+		http.Error(writer, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	orderItems := make([]models.LineItem, 0, len(req.Items))
+	for _, item := range req.Items {
+		orderItems = append(orderItems, models.LineItem{
+			ItemID:   item.ItemID,
+			Quantity: item.Quantity,
+		})
 	}
 
 	status := "paid"
-	createdOrder, err := handler.itemStore.CreateOrder(order.UserID, order.Items, status)
+	createdOrder, err := handler.itemStore.CreateOrder(req.UserID, orderItems, status)
+
+	var statusCode int
+	var responseBytes []byte
 	if err != nil {
-		http.Error(writer, err.Error(), http.StatusBadRequest)
-		return
+		if errors.Is(err, store.ErrPaymentFailed) {
+			statusCode = http.StatusPaymentRequired
+			responseBytes, _ = json.Marshal(map[string]string{"error": err.Error()})
+		} else {
+			http.Error(writer, err.Error(), http.StatusBadRequest)
+			return
+		}
+	} else {
+		statusCode = http.StatusCreated
+		responseBytes, _ = json.Marshal(createdOrder)
 	}
-	if createdOrder == nil {
-		http.Error(writer, "not found", http.StatusBadRequest)
-		return
-	}
-	writeJson(writer, http.StatusCreated, createdOrder)
+	handler.itemStore.SaveIdempotencyRecord(idempotencyKey, &store.IdempotencyRecord{
+		RequestBody:  string(bodyBytes),
+		StatusCode:   statusCode,
+		ResponseBody: responseBytes,
+	})
+	writer.Header().Set("content-type", "application/json")
+	writer.WriteHeader(statusCode)
+	writer.Write(responseBytes)
+
 }
 
 func (handler *Handler) GetOrderHistory(writer http.ResponseWriter, request *http.Request) {
@@ -224,4 +282,51 @@ func (handler *Handler) GetUserCart(writer http.ResponseWriter, r *http.Request)
 	}
 
 	writeJson(writer, http.StatusOK, cart)
+}
+func (handler *Handler) UpdateCartItem(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPatch {
+		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+	path := strings.TrimPrefix(request.URL.Path, "/user/cart/items/")
+	itemId, err := strconv.Atoi(path)
+	if err != nil || itemId <= 0 {
+		http.Error(writer, "invalid item id", http.StatusBadRequest)
+		return
+	}
+	var req UpdateCartItemRequest
+	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+		http.Error(writer, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if req.Quantity <= 0 {
+		http.Error(writer, "quantity must be greater than 0", http.StatusBadRequest)
+		return
+	}
+	updatedCart, err := handler.itemStore.UpdateCartItemQuantity(req.UserID, itemId, req.Quantity)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJson(writer, http.StatusOK, updatedCart)
+}
+func (handler *Handler) DeleteCartItem(writer http.ResponseWriter, request *http.Request) {
+
+	path := strings.TrimPrefix(request.URL.Path, "/user/cart/items/")
+	itemID, err := strconv.Atoi(path)
+	if err != nil || itemID <= 0 {
+		http.Error(writer, "invalid item id", http.StatusBadRequest)
+		return
+	}
+	var req DeleteCartItemRequest
+	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+		http.Error(writer, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	err = handler.itemStore.DeleteCartItem(req.UserID, itemID)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writer.WriteHeader(http.StatusNoContent)
 }
