@@ -144,9 +144,14 @@ func (s *Store) UpdateCartQuantity(userCart *models.Cart, itemID, quantity int) 
 	return userCart
 }
 
-func (s *Store) DeleteItem(itemID int, userCart *models.Cart, userID int) string {
-	afterDeleteList := make([]models.LineItem, 0, len(userCart.Items))
-	for _, lineItem := range userCart.Items {
+func (s *Store) DeleteItem(itemID int, userID int) string {
+	userCartCurrent, ok := s.carts[userID]
+	if !ok {
+		return ""
+	}
+
+	afterDeleteList := make([]models.LineItem, 0, len(userCartCurrent.Items))
+	for _, lineItem := range userCartCurrent.Items {
 		if lineItem.ItemID != itemID {
 			afterDeleteList = append(afterDeleteList, lineItem)
 		}
@@ -154,7 +159,7 @@ func (s *Store) DeleteItem(itemID int, userCart *models.Cart, userID int) string
 	if len(afterDeleteList) == 0 {
 		delete(s.carts, userID)
 	}
-	userCart.Items = afterDeleteList
+	userCartCurrent.Items = afterDeleteList
 	return "Item deleted"
 }
 
