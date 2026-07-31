@@ -1,12 +1,12 @@
 package handlers
 
 import (
+	"checkout-api/store"
+	"github.com/go-chi/chi/v5"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"checkout-api/store"
 )
 
 // These tests are pre-written for you. After implementing the handlers,
@@ -29,6 +29,12 @@ func TestGetItems(t *testing.T) {
 			wantBody:   "Laptop",
 		},
 		{
+			name:       "GET returns items",
+			method:     http.MethodGet,
+			wantStatus: http.StatusOK,
+			wantBody:   "Mouse",
+		},
+		{
 			name:       "POST not allowed",
 			method:     http.MethodPost,
 			wantStatus: http.StatusMethodNotAllowed,
@@ -48,6 +54,60 @@ func TestGetItems(t *testing.T) {
 			if tt.wantBody != "" && !strings.Contains(w.Body.String(), tt.wantBody) {
 				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
 			}
+
+		})
+	}
+}
+func TestGetOrdersByUserId(t *testing.T) {
+	s := store.NewStore()
+	h := NewHandler(s)
+	r := chi.NewRouter()
+	r.Get("/user/{id}/orders", h.GetOrdersByUserId)
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "valid item",
+			method:     http.MethodGet,
+			path:       "/user/1/orders",
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "wrong method",
+			method:     http.MethodPost,
+			path:       "/user/10/orders",
+			wantStatus: http.StatusMethodNotAllowed,
+		},
+		{
+			name:       "item not found",
+			method:     http.MethodGet,
+			path:       "/user/1362738/orders",
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:       "invalid ID",
+			method:     http.MethodGet,
+			path:       "/user/abc/orders",
+			wantStatus: http.StatusBadRequest,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			if w.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
+			}
+
+			if tt.wantBody != "" && !strings.Contains(w.Body.String(), tt.wantBody) {
+				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
+			}
 		})
 	}
 }
@@ -55,6 +115,9 @@ func TestGetItems(t *testing.T) {
 func TestGetItemByID(t *testing.T) {
 	s := store.NewStore()
 	h := NewHandler(s)
+
+	r := chi.NewRouter()
+	r.Get("/items/{id}", h.GetItem)
 
 	tests := []struct {
 		name       string
@@ -94,19 +157,18 @@ func TestGetItemByID(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.path, nil)
 			w := httptest.NewRecorder()
-
-			h.GetItemByID(w, req)
+			r.ServeHTTP(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
 			}
+
 			if tt.wantBody != "" && !strings.Contains(w.Body.String(), tt.wantBody) {
 				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
 			}
 		})
 	}
 }
-
 func TestCreateOrder(t *testing.T) {
 	tests := []struct {
 		name       string
