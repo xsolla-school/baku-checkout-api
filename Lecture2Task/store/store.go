@@ -87,21 +87,23 @@ func (s *Store) GetItemByID(id int) *models.Item {
 }
 
 // CreateOrder creates a new order and returns it.
-func (s *Store) CreateOrder(idempotencyKey string, userID int, items []models.LineItem, total int, status string) *models.Order {
-
-	if exist, ok := s.idempotencyKeys[idempotencyKey]; ok {
-		if time.Now().Before(exist.expiration) {
-			return exist.Order
-		}
-		delete(s.idempotencyKeys, idempotencyKey)
-	}
-
+func (s *Store) CreateOrder(idempotencyKey string, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
 	orderResponse := &models.Order{
 		ID:     s.nextOrderID,
 		UserID: userID,
 		Items:  items,
 		Total:  total,
 		Status: status,
+	}
+	exist, ok := s.idempotencyKeys[idempotencyKey]
+	if ok {
+		if time.Now().Before(exist.expiration) {
+			if exist.Order == orderResponse {
+				return nil, fmt.Errorf("Conflict occured")
+			}
+			return exist.Order, nil
+		}
+		delete(s.idempotencyKeys, idempotencyKey)
 	}
 
 	s.orders[orderResponse.ID] = orderResponse
@@ -111,7 +113,7 @@ func (s *Store) CreateOrder(idempotencyKey string, userID int, items []models.Li
 		Order:      orderResponse,
 		expiration: time.Now().Add(24 * time.Hour),
 	}
-	return orderResponse
+	return orderResponse, nil
 }
 
 func (s *Store) CreateUserCart(cart *models.Cart) {
@@ -119,10 +121,15 @@ func (s *Store) CreateUserCart(cart *models.Cart) {
 }
 
 func (s *Store) GetUserCart(userID int) *models.Cart {
-	if c, ok := s.carts[userID]; ok {
-		return c
+	c, ok := s.carts[userID]
+	if !ok {
+		return nil
 	}
-	return nil
+	if time.Since(c.UpdatedAt) > 30*time.Minute {
+		delete(s.carts, userID)
+		return nil
+	}
+	return c
 }
 
 func (s *Store) UpdateCartQuantity(userCart *models.Cart, itemID, quantity int) *models.Cart {
@@ -130,6 +137,7 @@ func (s *Store) UpdateCartQuantity(userCart *models.Cart, itemID, quantity int) 
 	for index := range userCart.Items {
 		if userCart.Items[index].ItemID == itemID {
 			userCart.Items[index].Quantity = quantity
+			userCart.UpdatedAt = time.Now()
 		}
 	}
 

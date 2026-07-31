@@ -15,7 +15,7 @@ import (
 type ItemStore interface {
 	GetItems() []*models.Item
 	GetItemByID(id int) *models.Item
-	CreateOrder(idempotencyKey string, userID int, items []models.LineItem, total int, status string) *models.Order
+	CreateOrder(idempotencyKey string, userID int, items []models.LineItem, total int, status string) (*models.Order, error)
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
 
@@ -111,10 +111,16 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userCart := h.store.GetUserCart(req.UserID)
+	if userCart == nil {
+		http.Error(w, "User cart not found", http.StatusNotFound)
+		return
+	}
+
 	// Validate and calculate total
 	total := 0
-	orderItems := make([]models.LineItem, 0, len(req.Items))
-	for _, item := range req.Items {
+	orderItems := make([]models.LineItem, 0, len(userCart.Items))
+	for _, item := range userCart.Items {
 		storeItem := h.store.GetItemByID(item.ItemID)
 		if storeItem == nil {
 			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
@@ -137,13 +143,16 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	// Process payment (mock)
 	paymentResult := mockProcessPayment(total)
-
 	status := "paid"
 	if !paymentResult.Success {
 		status = "failed"
 	}
 
-	order := h.store.CreateOrder(idompotencyKey, req.UserID, orderItems, total, status)
+	order, err := h.store.CreateOrder(idompotencyKey, req.UserID, orderItems, total, status)
+	if err != nil {
+		http.Error(w, "conflict occured", http.StatusConflict)
+		return
+	}
 
 	if paymentResult.Success {
 		message, err := h.store.DeleteCart(req.UserID)
@@ -218,9 +227,10 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 	}
 
 	userCart := &models.Cart{
-		ID:     fmt.Sprintf("cart_%d", time.Now().UnixNano()),
-		UserID: req.UserID,
-		Items:  orderItems,
+		ID:        fmt.Sprintf("cart_%d", time.Now().UnixNano()),
+		UserID:    req.UserID,
+		Items:     orderItems,
+		UpdatedAt: time.Now(),
 	}
 
 	h.store.CreateUserCart(userCart)
