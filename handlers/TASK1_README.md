@@ -1,5 +1,7 @@
 # API cURL Examples
 
+Note: this file was created by Claude (but checked manually)
+
 Assumes the server is running locally on `http://localhost:8080` and the store is seeded with 9 items (IDs 1–9).
 
 ---
