@@ -112,6 +112,95 @@ func TestGetOrdersByUserId(t *testing.T) {
 	}
 }
 
+func TestHandler_CreateUserCartAndAddItems(t *testing.T) {
+	s := store.NewStore()
+	h := NewHandler(s)
+	r := chi.NewRouter()
+	r.Post("/user/cart", h.CreateUserCartAndAddItems)
+
+	body := `
+{
+    "user_id":100,
+    "items":[
+        {
+          "item_id":4,
+          "quantity":10
+        },
+                {
+          "item_id":5,
+          "quantity":20
+        }
+    ]
+}`
+	notValidItem := `
+{
+    "user_id":101,
+    "items":[
+        {
+          "item_id":10,
+          "quantity":10
+        },
+                {
+          "item_id":5,
+          "quantity":20
+        }
+    ]
+}`
+
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		reqBody    string
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "valid item",
+			method:     http.MethodPost,
+			path:       "/user/cart",
+			reqBody:    body,
+			wantStatus: http.StatusCreated,
+			wantBody:   `"user_id":100`,
+		},
+		{
+			name:       "item not found",
+			method:     http.MethodPost,
+			path:       "/user/cart",
+			reqBody:    notValidItem,
+			wantStatus: http.StatusNotFound,
+		},
+		//{
+		//	name:       "invalid ID",
+		//	method:     http.MethodPost,
+		//	path:       "/user/cart",
+		//	wantStatus: http.StatusBadRequest,
+		//},
+		{
+			name:       "wrong method",
+			method:     http.MethodGet,
+			path:       "/user/cart",
+			wantStatus: http.StatusMethodNotAllowed,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.reqBody))
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			if w.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
+			}
+
+			if tt.wantBody != "" && !strings.Contains(w.Body.String(), tt.wantBody) {
+				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
+			}
+		})
+	}
+
+}
+
 func TestGetItemByID(t *testing.T) {
 	s := store.NewStore()
 	h := NewHandler(s)
@@ -168,6 +257,7 @@ func TestGetItemByID(t *testing.T) {
 			}
 		})
 	}
+
 }
 func TestCreateOrder(t *testing.T) {
 	tests := []struct {

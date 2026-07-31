@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/go-chi/chi/v5"
+	"math/rand"
 	"net/http"
 	"sort"
 	"strconv"
@@ -107,8 +108,8 @@ func (h *Handler) CreateOrder(writer http.ResponseWriter, request *http.Request)
 			http.Error(writer, "Item not found", http.StatusBadRequest)
 			return
 		}
-		if lineItem.Quantity < 0 {
-			http.Error(writer, "Quantity must be greater than 0", http.StatusBadRequest)
+		if lineItem.Quantity <= 0 {
+			http.Error(writer, "Quantity must be greater than 0 and different than 0", http.StatusBadRequest)
 			return
 		}
 		price += item.Price * lineItem.Quantity
@@ -192,7 +193,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 	for _, item := range req.Items {
 		storeItem := h.itemStore.GetItem(item.ItemID)
 		if storeItem == nil {
-			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
+			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusNotFound)
 			return
 		}
 		orderItems = append(orderItems, models.LineItem{
@@ -203,9 +204,10 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 	}
 
 	userCart := &models.Cart{
-		ID:     fmt.Sprintf("cart_%d", time.Now().UnixNano()),
-		UserID: req.UserID,
-		Items:  orderItems,
+		ID:       fmt.Sprintf("cart_%d", time.Now().UnixNano()),
+		UserID:   req.UserID,
+		Items:    orderItems,
+		Activity: time.Now(),
 	}
 
 	h.itemStore.CreateUserCart(userCart)
@@ -231,6 +233,11 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cart := h.itemStore.GetUserCart(userID)
+	if time.Since(cart.Activity) > 30*time.Minute {
+		h.itemStore.DeleteUserCart(userID)
+		return
+	}
+	cart.Activity = time.Now()
 	if cart == nil {
 		emptyCart := &models.Cart{
 			ID:     "",
@@ -315,31 +322,54 @@ func (h *Handler) RemoveItem(w http.ResponseWriter, r *http.Request) {
 			h.itemStore.DeleteUserCart(userCart.UserID)
 		}
 	}
+	userCart.Activity = time.Now()
 	w.WriteHeader(204)
 	return
 
 }
 
-//3) POST /user/orders — place the order. Don't forget idempotency!
-//● Idempotency-Key header is required — missing → 400
-//● a retry with the same key returns the saved response (cached
-//for 24h)
-//● payment ok → 201 + the cart is deleted; failed → 402
+func mockProcessPayment(amount int) dto.PaymentResult {
+	backoff := 100 * time.Millisecond
+	for attempt := 1; attempt <= 4; attempt++ {
+		if amount <= 0 || amount >= 1000000 {
+			return dto.PaymentResult{
+				Success: false,
+				Error:   "Invalid amount",
+			}
+		}
+		if rand.Intn(2) == 1 {
+			return dto.PaymentResult{
+				Success:       true,
+				TransactionID: fmt.Sprintf("txn_%d", time.Now().UnixNano()),
+			}
+		}
+		fmt.Printf("Attempt %d failed\n", attempt)
+		if attempt == 4 {
+			break
+		}
+		time.Sleep(backoff)
+		backoff *= 2
+	}
+
+	return dto.PaymentResult{
+		Success: false,
+		Error:   "Payment failed after retries",
+	}
+}
 
 func (h *Handler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
-	userIDStr := r.Header.Get("User-ID")
-	if userIDStr == "" {
-		http.Error(w, "missing User-ID header", http.StatusBadRequest)
+	var req dto.CreatePlaceHolderRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
+	userID := req.UserID
 
-	userID, err := strconv.Atoi(userIDStr)
-	if err != nil {
+	if userID == 0 || userID < 0 {
 		http.Error(w, "invalid user id", http.StatusBadRequest)
 		return
 	}
@@ -353,6 +383,10 @@ func (h *Handler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 	record := h.itemStore.GetIdempotencyRecord(idempotencyKey)
 
 	if record != nil {
+		if req.UserID != record.Response.UserID {
+			http.Error(w, "idempotency key is same with different request bodies", http.StatusConflict)
+			return
+		}
 		if time.Since(record.CreatedAt) < 24*time.Hour {
 			writeJson(w, http.StatusCreated, record.Response)
 			return
@@ -377,7 +411,10 @@ func (h *Handler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 	for _, item := range cart.Items {
 		order.TotalPrice += item.Price
 	}
-
+	payment := mockProcessPayment(order.TotalPrice)
+	if payment.Success != true {
+		http.Error(w, "payment failed", http.StatusInternalServerError)
+	}
 	order = h.itemStore.CreateOrder(
 		order.UserID,
 		order.Items,

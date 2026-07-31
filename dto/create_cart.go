@@ -23,3 +23,13 @@ type UpdateQuantityRequest struct {
 type DeleteCartRequest struct {
 	UserID int `json:"user_id"`
 }
+
+type CreatePlaceHolderRequest struct {
+	UserID int `json:"user_id"`
+}
+
+type PaymentResult struct {
+	Success       bool   `json:"success"`
+	TransactionID string `json:"transaction_id,omitempty"`
+	Error         string `json:"error,omitempty"`
+}
