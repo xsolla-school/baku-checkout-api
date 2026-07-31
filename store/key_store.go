@@ -37,7 +37,6 @@ func (store *IdempotencyKeyStore) SaveResponse(key string, response *dto.Payment
 }
 
 func (store *IdempotencyKeyStore) StartCleanup(interval, ttl time.Duration) {
-	fmt.Println("starting cleanup")
 	ticker := time.NewTicker(interval)
 	go func() {
 		for range ticker.C {
@@ -47,6 +46,7 @@ func (store *IdempotencyKeyStore) StartCleanup(interval, ttl time.Duration) {
 }
 
 func (store *IdempotencyKeyStore) cleanup(ttl time.Duration) {
+	fmt.Println("starting cleanup idempotency key from db")
 	store.mu.Lock()
 	defer store.mu.Unlock()
 

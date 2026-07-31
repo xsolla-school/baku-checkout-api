@@ -298,6 +298,7 @@ func (h *Handler) UpdateQuantity(w http.ResponseWriter, r *http.Request) {
 	}
 
 	itemToUpdate.Quantity = req.Quantity
+	userCart.UpdatedAt = time.Now()
 	writeJSON(w, http.StatusOK, userCart)
 }
 

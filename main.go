@@ -11,6 +11,7 @@ import (
 
 func main() {
 	s := store.NewStore()
+	s.StartCleanupCart(5*time.Second, 30*time.Minute)
 	idempotencyKeyStore := store.NewIdempotencyKeyStore()
 	idempotencyKeyStore.StartCleanup(10*time.Second, 3*time.Second)
 	h := handlers.NewHandler(s, idempotencyKeyStore)

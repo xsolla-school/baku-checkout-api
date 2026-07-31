@@ -2,6 +2,9 @@ package store
 
 import (
 	"checkout-api/models"
+	"fmt"
+	"sync"
+	"time"
 )
 
 // Store is an in-memory store for items and orders.
@@ -10,6 +13,7 @@ type Store struct {
 	orders      map[int]*models.Order
 	nextOrderID int
 	carts       map[int]*models.Cart
+	mu          sync.Mutex
 }
 
 // NewStore creates a Store pre-loaded with seed data.
@@ -34,6 +38,7 @@ func NewStore() *Store {
 				Price:    1500},
 			{ItemID: 3, Quantity: 1, Price: 3200},
 		},
+		UpdatedAt: time.Now().Add(10 * time.Minute),
 	}
 
 	s.carts[2] = &models.Cart{
@@ -42,6 +47,7 @@ func NewStore() *Store {
 		Items: []*models.LineItem{
 			{ItemID: 2, Quantity: 5, Price: 800},
 		},
+		UpdatedAt: time.Now().Add(1 * time.Minute),
 	}
 
 	s.carts[3] = &models.Cart{
@@ -52,6 +58,7 @@ func NewStore() *Store {
 			{ItemID: 5, Quantity: 3, Price: 450},
 			{ItemID: 6, Quantity: 2, Price: 2100},
 		},
+		UpdatedAt: time.Now().Add(15 * time.Minute),
 	}
 
 	s.carts[4] = &models.Cart{
@@ -61,6 +68,7 @@ func NewStore() *Store {
 			{ItemID: 7, Quantity: 4, Price: 670},
 			{ItemID: 8, Quantity: 1, Price: 9900},
 		},
+		UpdatedAt: time.Now().Add(-29 * time.Minute).Add(-50 * time.Second),
 	}
 
 	s.carts[5] = &models.Cart{
@@ -69,6 +77,7 @@ func NewStore() *Store {
 		Items: []*models.LineItem{
 			{ItemID: 9, Quantity: 2, Price: 5400},
 		},
+		UpdatedAt: time.Now().Add(2 * time.Minute),
 	}
 
 	return s
@@ -115,4 +124,26 @@ func (s *Store) GetUserCart(userID int) *models.Cart {
 
 func (s *Store) DeleteCart(userId int) {
 	delete(s.carts, userId)
+}
+
+func (s *Store) StartCleanupCart(interval, ttl time.Duration) {
+	ticker := time.NewTicker(interval)
+	go func() {
+		for range ticker.C {
+			s.cleanupCart(ttl)
+		}
+	}()
+}
+
+func (s *Store) cleanupCart(ttl time.Duration) {
+	fmt.Println("checking cart to cleanup")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for key, cart := range s.carts {
+		if time.Since(cart.UpdatedAt) > ttl {
+			fmt.Println("deleting cart from db", cart)
+			delete(s.carts, key)
+		}
+	}
 }
