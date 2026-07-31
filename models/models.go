@@ -1,5 +1,7 @@
 package models
 
+import "time"
+
 type Item struct {
 	ID          int    `json:"id"`
 	Name        string `json:"name"`
@@ -53,8 +55,9 @@ type DeleteItemFromCart struct {
 }
 
 type PaymentResponse struct {
-	PaymentId   int    `json:"payment_id"`
-	Status      string `json:"status"`
-	UserId      int    `json:"user_id"`
-	IdKeyExists bool   `json:"id_key_exists"`
+	PaymentId    int       `json:"payment_id"`
+	Status       string    `json:"status"`
+	UserId       int       `json:"user_id"`
+	ExpiresAt    time.Time `json:"-"`
+	RequiresHash string    `json:"-"`
 }

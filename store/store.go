@@ -2,6 +2,7 @@ package store
 
 import (
 	"checkout-api/models"
+	"time"
 )
 
 type Store struct {
@@ -108,11 +109,16 @@ func (store *Store) GetUserCart(userId int) *models.Cart {
 func (store *Store) UpdateItemQuantity(itemId int, req *models.UpdateItemQuantity) *models.Cart {
 	cart := store.Carts[req.UserId]
 
+	flag := false
 	for i, lineItem := range cart.LineItems {
 		if lineItem.ItemID == itemId {
 			lineItem.Quantity = req.Quantity
 			cart.LineItems[i] = lineItem
+			flag = true
 		}
+	}
+	if !flag {
+		return nil
 	}
 	return cart
 }
@@ -129,7 +135,7 @@ func (store *Store) DeleteItemFromCart(itemId int, req *models.DeleteItemFromCar
 			updatedItems = append(updatedItems, item)
 		}
 	}
-	
+
 	if len(updatedItems) == 0 {
 		delete(store.Carts, req.UserId)
 	}
@@ -138,22 +144,34 @@ func (store *Store) DeleteItemFromCart(itemId int, req *models.DeleteItemFromCar
 	return
 }
 
-func (store *Store) IKeyExists(idempotentKey string) *models.PaymentResponse {
-	exists := store.idemKey[idempotentKey]
+func (store *Store) IKeyExists(idempotentKey string, requestHash string) (*models.PaymentResponse, bool, bool) {
+	now := time.Now()
+	response, exists := store.idemKey[idempotentKey]
 
-	if exists != nil {
-		store.idemKey[idempotentKey].IdKeyExists = true
-		return store.idemKey[idempotentKey]
-
+	if exists {
+		if !now.Before(response.ExpiresAt) {
+			delete(store.idemKey, idempotentKey)
+		} else {
+			if response.RequiresHash != requestHash {
+				return response, true, true
+			}
+			return response, true, false
+		}
 	}
+
 	newResponse := &models.PaymentResponse{
-		PaymentId:   store.PaymentId,
-		Status:      "",
-		UserId:      0,
-		IdKeyExists: false,
+		PaymentId:    store.PaymentId,
+		Status:       "",
+		UserId:       0,
+		ExpiresAt:    time.Now().Add(24 * time.Hour),
+		RequiresHash: requestHash,
 	}
 	store.PaymentId++
 	store.idemKey[idempotentKey] = newResponse
-	return newResponse
+	return newResponse, false, false
 
+}
+
+func (store *Store) DeleteIKey(idempotentKey string) {
+	delete(store.idemKey, idempotentKey)
 }

@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"checkout-api/models"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -21,7 +23,8 @@ type ItemStore interface {
 	GetUserCart(userId int) *models.Cart
 	UpdateItemQuantity(itemId int, req *models.UpdateItemQuantity) *models.Cart
 	DeleteItemFromCart(itemId int, req *models.DeleteItemFromCart)
-	IKeyExists(key string) *models.PaymentResponse
+	IKeyExists(key string, requestHas string) (*models.PaymentResponse, bool, bool)
+	DeleteIKey(key string)
 }
 
 type Handler struct {
@@ -182,6 +185,10 @@ func (handler *Handler) UpdateItemQuantity(w http.ResponseWriter, r *http.Reques
 	}
 
 	cart := handler.itemStore.UpdateItemQuantity(itemId, &req)
+	if cart == nil {
+		http.Error(w, "item not found", http.StatusNotFound)
+		return
+	}
 	writeJson(w, http.StatusOK, cart)
 }
 
@@ -237,6 +244,8 @@ func (handler *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	writeJson(w, http.StatusOK, map[string]string{
 		"id": fmt.Sprintf("cart_%d", cart.ID),
 	})
+
+	writeJson(w, http.StatusOK, cart)
 }
 
 func (handler *Handler) SubmitOrder(w http.ResponseWriter, r *http.Request) {
@@ -251,25 +260,42 @@ func (handler *Handler) SubmitOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := handler.itemStore.IKeyExists(iKey)
+	var cart *models.PaymentRequest
+	err := json.NewDecoder(r.Body).Decode(&cart)
+	if err != nil {
+		http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+		return
+	}
 
-	if response.IdKeyExists == true {
+	canonicalBody, err := json.Marshal(cart)
+	if err != nil {
+		http.Error(
+			w,
+			http.StatusText(http.StatusInternalServerError),
+			http.StatusInternalServerError,
+		)
+		return
+	}
+
+	hash := sha256.Sum256(canonicalBody)
+	requestHash := hex.EncodeToString(hash[:])
+
+	response, exists, conflict := handler.itemStore.IKeyExists(iKey, requestHash)
+
+	if conflict {
+		http.Error(w, "Idempotency-Key was already used with diff body", http.StatusConflict)
+		return
+	}
+
+	if exists {
 		writeJson(w, http.StatusCreated, response)
 		return
 	} else {
-		var cart *models.PaymentRequest
-		err := json.NewDecoder(r.Body).Decode(&cart)
-		if err != nil {
-			http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
-			return
-		}
-
 		if err := processPaymentWithRetry(); err != nil {
-			response.Status = "PAYMENT FAILED"
+			handler.itemStore.DeleteIKey(iKey)
 			http.Error(w, "payment failed", http.StatusPaymentRequired)
 			return
 		}
-
 		response.UserId = cart.UserId
 		response.Status = "SUCCESSFUL"
 

@@ -9,7 +9,7 @@ import (
 var PaymentFailedError = errors.New("Payment failed")
 
 func mockPayment() error {
-	if rand.Intn(10) < 5 {
+	if rand.Intn(10) < 8 {
 		return PaymentFailedError
 	}
 
