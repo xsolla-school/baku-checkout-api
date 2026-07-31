@@ -7,7 +7,7 @@ type Item struct {
 	Name        string `json:"name"`
 	Category    string `json:"category"`
 	Description string `json:"description"`
-	Price       int    `json:"price"` // stored in cents
+	Price       int    `json:"price"`
 	StockSize   int    `json:"stock_size"`
 }
 
@@ -26,8 +26,9 @@ type Order struct {
 }
 
 type Cart struct {
-	UserID int        `json:"user_id"`
-	Items  []LineItem `json:"items"`
+	UserID    int        `json:"user_id"`
+	Items     []LineItem `json:"items"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 type IdempotencyRecord struct {

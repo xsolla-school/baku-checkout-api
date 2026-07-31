@@ -181,14 +181,12 @@ func (handler *Handler) PlaceUserOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 1. Enforce Idempotency-Key header requirement
 	idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if idempotencyKey == "" {
 		http.Error(w, "Idempotency-Key header is required", http.StatusBadRequest)
 		return
 	}
 
-	// 2. Return cached response if key was processed in last 24h
 	if cachedRecord := handler.itemStore.GetIdempotencyRecord(idempotencyKey); cachedRecord != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Cache-Hit", "true")

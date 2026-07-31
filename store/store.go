@@ -33,8 +33,8 @@ func NewStore() *Store {
 }
 
 func (store *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord {
-	store.mu.RLock()
-	defer store.mu.RUnlock()
+	store.mu.Lock()
+	defer store.mu.Unlock()
 
 	rec, exists := store.IdempotencyMap[key]
 	if !exists {
@@ -42,6 +42,7 @@ func (store *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord {
 	}
 
 	if time.Since(rec.CreatedAt) > 24*time.Hour {
+		delete(store.IdempotencyMap, key)
 		return nil
 	}
 
@@ -86,7 +87,6 @@ func (store *Store) GetItem(id int) *models.Item {
 	itemCopy := *item
 	return &itemCopy
 }
-
 func (store *Store) UpdateCartItem(userID int, itemID int, quantity int) (*models.Cart, int, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
@@ -104,10 +104,17 @@ func (store *Store) UpdateCartItem(userID int, itemID int, quantity int) (*model
 	}
 
 	cart, exists := store.Carts[userID]
-	if !exists {
+
+	if exists && time.Since(cart.UpdatedAt) > 30*time.Minute {
+		cart = nil
+		delete(store.Carts, userID)
+	}
+
+	if cart == nil {
 		cart = &models.Cart{
-			UserID: userID,
-			Items:  make([]models.LineItem, 0),
+			UserID:    userID,
+			Items:     make([]models.LineItem, 0),
+			UpdatedAt: time.Now(),
 		}
 		store.Carts[userID] = cart
 	}
@@ -130,6 +137,8 @@ func (store *Store) UpdateCartItem(userID int, itemID int, quantity int) (*model
 		})
 	}
 
+	cart.UpdatedAt = time.Now()
+
 	cartCopy := *cart
 	cartCopy.Items = append([]models.LineItem(nil), cart.Items...)
 	return &cartCopy, 200, nil
@@ -142,6 +151,12 @@ func (store *Store) RemoveCartItem(userID int, itemID int) (int, error) {
 	cart, exists := store.Carts[userID]
 	if !exists {
 		return 404, fmt.Errorf("cart not found")
+	}
+
+	// Reset state and reject if inactive for more than 30 minutes
+	if time.Since(cart.UpdatedAt) > 30*time.Minute {
+		delete(store.Carts, userID)
+		return 404, fmt.Errorf("cart expired due to inactivity")
 	}
 
 	itemIndex := -1
@@ -160,17 +175,27 @@ func (store *Store) RemoveCartItem(userID int, itemID int) (int, error) {
 
 	if len(cart.Items) == 0 {
 		delete(store.Carts, userID)
+	} else {
+		cart.UpdatedAt = time.Now()
 	}
 
 	return 204, nil
 }
-
 func (store *Store) PlaceUserOrder(userID int) (*models.Order, int, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 
 	cart, exists := store.Carts[userID]
-	if !exists || len(cart.Items) == 0 {
+	if !exists {
+		return nil, 400, fmt.Errorf("cart is empty")
+	}
+
+	if time.Since(cart.UpdatedAt) > 30*time.Minute {
+		delete(store.Carts, userID)
+		return nil, 400, fmt.Errorf("cart expired due to inactivity")
+	}
+
+	if len(cart.Items) == 0 {
 		return nil, 400, fmt.Errorf("cart is empty")
 	}
 
