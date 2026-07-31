@@ -42,7 +42,7 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 		return
 	}
 
-	writer.Header().Set("Cache-Control", "public, max-age=300, must-revalidate")
+	writer.Header().Set("Cache-Control", "public, max-age=300")
 
 	category := request.URL.Query().Get("category")
 	sort := request.URL.Query().Get("sort")
