@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"checkout-api/models"
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -9,11 +10,11 @@ import (
 )
 
 type Store interface {
-	GetItems(filterRequest models.FilterRequest) []*models.Item
+	GetItems(ctx context.Context, filterRequest models.FilterRequest) ([]*models.Item, error)
 	GetItemByID(id int) *models.Item
 	CreateCart(userID int, cartItems []models.CartItem) (*models.Cart, error)
 	DeleteCart(userID int)
-	CreateOrder(userID int) (*models.Order, error)
+	CreateOrder(ctx context.Context, userID int) (*models.Order, error)
 	UpdateCartItems(userID int, itemID int, quantity int) (*models.Cart, error)
 	GetOrderByID(id int) *models.Order
 	GetUserCart(userID int) *models.Cart
@@ -45,7 +46,12 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 	filterRequest.Category = queryParams.Get("category")
 	filterRequest.Sort = queryParams.Get("sort")
 
-	items := h.store.GetItems(filterRequest)
+	items, err := h.store.GetItems(r.Context(), filterRequest)
+
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 
 	w.Header().Set("Cache-Control", "private, max-age=5")
 	writeJson(w, http.StatusOK, items)
@@ -107,7 +113,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	createdOrder, err := h.store.CreateOrder(id)
+	createdOrder, err := h.store.CreateOrder(r.Context(), id)
 
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

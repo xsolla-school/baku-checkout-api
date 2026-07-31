@@ -13,8 +13,16 @@ type PostgresStore struct {
 	conn *pgx.Conn
 }
 
+// NewPostgresStore creates a Store pre-loaded with seed data.
+func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
+	s := &PostgresStore{
+		conn: conn,
+	}
+	return s
+}
+
 // GetItems returns all available items.
-func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
+func (s *PostgresStore) GetItems(ctx context.Context, filterRequest models.FilterRequest) ([]*models.Item, error) {
 	rows, err := s.conn.Query(ctx, "select * from items")
 	if err != nil {
 		return nil, fmt.Errorf("%w: failed to run query on GetItems", err)
@@ -89,25 +97,17 @@ func (s *PostgresStore) AddIdempotencyKey(key string, order *models.Order) {
 	panic("implement me")
 }
 
-// NewPostgresStore creates a Store pre-loaded with seed data.
-func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
-	s := &PostgresStore{
-		conn: conn,
-	}
-	return s
-}
-
 // GetItem returns a single item by ID, or nil if not found.
 func (s *PostgresStore) GetItem(id int) *models.Item {
 	// TODO: query a single item with conn.QueryRow()
 	return nil
 }
 
-func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
+func (s *PostgresStore) CreateOrder(ctx context.Context, userID int) (*models.Order, error) {
 	// TODO: create an order in a transaction
 	// Use a context.Context passed as the first argument from your method
 	// Use transaction with conn.Begin(), conn.Exec()
-	return nil
+	return nil, nil
 }
 
 func (s *PostgresStore) CreateUserCart(cart *models.Cart) {

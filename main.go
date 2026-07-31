@@ -16,7 +16,7 @@ func main() {
 	fmt.Sprintln("Starting server on port 8080...")
 
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	conn, err := pgx.Connect(ctx, "postgresql://dev:dev@localhost:5432/checkout")
 	if err != nil {
 		panic(err)
 	}
@@ -34,22 +34,22 @@ func main() {
 	newStore := store.NewStore()
 	newStore.StartCartCleanupJob()
 
-	handler := handlers.NewHandler(newStore)
+	//handler := handlers.NewHandler(newStore)
 
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /items", handler.GetItems)
-	mux.HandleFunc("GET /items/{id}", handler.GetItemByID)
-	mux.HandleFunc("PATCH /items/{id}", handler.UpdateStock)
+	mux.HandleFunc("GET /items", h.GetItems)
+	mux.HandleFunc("GET /items/{id}", h.GetItemByID)
+	mux.HandleFunc("PATCH /items/{id}", h.UpdateStock)
 
-	mux.HandleFunc("POST /user/orders", handler.CreateOrder)
-	mux.HandleFunc("GET /orders/{id}", handler.GetOrderByID)
-	mux.HandleFunc("GET /users/{id}/orders", handler.GetUserOrders)
-	mux.HandleFunc("POST /orders/{id}", handler.CancelOrder)
+	mux.HandleFunc("POST /user/orders", h.CreateOrder)
+	mux.HandleFunc("GET /orders/{id}", h.GetOrderByID)
+	mux.HandleFunc("GET /users/{id}/orders", h.GetUserOrders)
+	mux.HandleFunc("POST /orders/{id}", h.CancelOrder)
 
-	mux.HandleFunc("POST /user/cart", handler.CreateCart)
-	mux.HandleFunc("GET /user/cart", handler.GetUserCart)
-	mux.HandleFunc("PATCH /user/cart/items/{id}", handler.UpdateCartItems)
+	mux.HandleFunc("POST /user/cart", h.CreateCart)
+	mux.HandleFunc("GET /user/cart", h.GetUserCart)
+	mux.HandleFunc("PATCH /user/cart/items/{id}", h.UpdateCartItems)
 
 	registerDocsRoutes(mux)
 
