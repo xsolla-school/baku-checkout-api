@@ -44,127 +44,70 @@ Each lecture has two branches:
 
 # API Documentation
 
+```
+# API Testing with cURL
+
+Base URL:
+
+```bash
+http://localhost:8080
+```
+
+---
+
 ## Items
 
----
+### Get All Items
 
-## Get All Items
-
-Returns all items currently available in stock.
-
-### Request
-
-```
-GET /items
-```
-
-Example:
-
-```
-GET http://localhost:8080/items
+```bash
+curl -X GET http://localhost:8080/items
 ```
 
 ---
 
-## Get Item By ID
+### Get Item By ID
 
-Returns an item by its ID.
-
-### Request
-
-```
-GET /items/{id}
-```
-
-Example:
-
-```
-GET http://localhost:8080/items/1
+```bash
+curl -X GET http://localhost:8080/items/1
 ```
 
 ---
 
 # Users
 
----
-
 ## Create User
 
-Creates a new user.
-
-### Request
-
-```
-POST /user
-```
-
-### Headers
-
-```
-Content-Type: application/json
-```
-
-### Body
-
-```json
-{
+```bash
+curl -X POST http://localhost:8080/user \
+-H "Content-Type: application/json" \
+-d '{
   "id": 1,
   "name": "Ayan",
   "age": 20
-}
+}'
 ```
 
 ---
 
 ## Get User By ID
 
-Returns user information by ID.
-
-### Request
-
-```
-GET /users/{id}
-```
-
-Example:
-
-```
-GET http://localhost:8080/users/1
+```bash
+curl -X GET http://localhost:8080/users/1
 ```
 
 ---
 
 # Orders
 
----
-
 ## Create Order
 
-Creates an order for a specific user.
+Requires a unique `Idempotency-Key` for every order.
 
-### Request
-
-```
-POST /user/order
-```
-
-### Required Headers
-
-```
-Content-Type: application/json
-Idempotency-Key: unique-key
-```
-
-The `Idempotency-Key` is required for every order request.
-
-It prevents duplicate orders when the same request is sent multiple times.
-
----
-
-### Request Body
-
-```json
-{
+```bash
+curl -X POST http://localhost:8080/user/order \
+-H "Content-Type: application/json" \
+-H "Idempotency-Key: order-001" \
+-d '{
   "user_id": 1,
   "items": [
     {
@@ -176,85 +119,38 @@ It prevents duplicate orders when the same request is sent multiple times.
       "quantity": 1
     }
   ]
-}
-```
-
-Example:
-
-```
-POST http://localhost:8080/user/order
+}'
 ```
 
 ---
 
 ## Get User Order History
 
-Returns all orders created by a specific user.
-
-### Request
-
-```
-GET /users/{id}/orders
-```
-
-Example:
-
-```
-GET http://localhost:8080/users/1/orders
+```bash
+curl -X GET http://localhost:8080/users/1/orders
 ```
 
 ---
 
 # Cart
 
----
-
 ## Get User Cart
 
-Returns the cart of an existing user.
+Requires an existing user ID.
 
-### Request
-
+```bash
+curl -X GET http://localhost:8080/user/cart \
+-H "X-User-ID: 1"
 ```
-GET /user/cart
-```
-
-### Required Header
-
-```
-X-User-ID: user_id
-```
-
-Example:
-
-```
-X-User-ID: 1
-```
-
-The user ID must already exist in the system.
 
 ---
 
 ## Create Cart and Add Items
 
-Creates a user cart and adds items to it.
-
-### Request
-
-```
-POST /user/cart
-```
-
-### Headers
-
-```
-Content-Type: application/json
-```
-
-### Body
-
-```json
-{
+```bash
+curl -X POST http://localhost:8080/user/cart \
+-H "Content-Type: application/json" \
+-d '{
   "user_id": 1,
   "items": [
     {
@@ -266,173 +162,51 @@ Content-Type: application/json
       "quantity": 1
     }
   ]
-}
+}'
 ```
-
----
-
-# Cart Item Operations
 
 ---
 
 ## Update Cart Item Quantity
 
-Updates the quantity of an item in the cart.
-
-### Request
-
-```
-PATCH /user/cart/items/
-```
-
-### Headers
-
-```
-Content-Type: application/json
-```
-
-### Body
-
-```json
-{
+```bash
+curl -X PATCH http://localhost:8080/user/cart/items/ \
+-H "Content-Type: application/json" \
+-d '{
   "user_id": 1,
   "quantity": 2
-}
+}'
 ```
 
 ---
 
 ## Delete Cart Item
 
-Removes an item from the user's cart.
-
-### Request
-
-```
-DELETE /user/cart/items/
-```
-
-### Headers
-
-```
-Content-Type: application/json
-```
-
-### Body
-
-```json
-{
+```bash
+curl -X DELETE http://localhost:8080/user/cart/items/ \
+-H "Content-Type: application/json" \
+-d '{
   "user_id": 1
-}
+}'
 ```
 
 ---
 
-# API Summary
+# Complete API List
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/items` | Get all items in stock |
+| GET | `/items` | Get all items |
 | GET | `/items/{id}` | Get item by ID |
 | POST | `/user` | Create user |
 | GET | `/users/{id}` | Get user by ID |
 | POST | `/user/order` | Create order |
-| GET | `/users/{id}/orders` | Get user order history |
+| GET | `/users/{id}/orders` | Get order history |
 | GET | `/user/cart` | Get user cart |
 | POST | `/user/cart` | Create cart and add items |
 | PATCH | `/user/cart/items/` | Update cart item |
 | DELETE | `/user/cart/items/` | Delete cart item |
 
----
-
-# Example Usage Flow
-
-## 1. Create User
-
-Request:
-
-```
-POST /user
-```
-
-Body:
-
-```json
-{
-  "id": 1,
-  "name": "Ayan",
-  "age": 20
-}
-```
-
----
-
-## 2. View Available Items
-
-Request:
-
-```
-GET /items
-```
-
----
-
-## 3. Create User Cart
-
-Request:
-
-```
-POST /user/cart
-```
-
-Body:
-
-```json
-{
-  "user_id": 1,
-  "items": [
-    {
-      "item_id": 1,
-      "quantity": 2
-    }
-  ]
-}
-```
-
----
-
-## 4. View Cart
-
-Request:
-
-```
-GET /user/cart
-```
-
-Header:
-
-```
-X-User-ID: 1
-```
-
----
-
-## 5. Create Order
-
-Request:
-
-```
-POST /user/order
-```
-
-Headers:
-
-```
-Idempotency-Key: order-001
-Content-Type: application/json
-```
-
----
 
 
 
