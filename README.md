@@ -55,6 +55,23 @@ http://localhost:8080
 
 ---
 
+# Complete API List
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/items` | Get all items |
+| GET | `/items/{id}` | Get item by ID |
+| POST | `/user` | Create user |
+| GET | `/users/{id}` | Get user by ID |
+| POST | `/user/order` | Create order |
+| GET | `/users/{id}/orders` | Get order history |
+| GET | `/user/cart` | Get user cart |
+| POST | `/user/cart` | Create cart and add items |
+| PATCH | `/user/cart/items/` | Update cart item |
+| DELETE | `/user/cart/items/` | Delete cart item |
+
+
+
 ## Items
 
 ### Get All Items
@@ -191,23 +208,6 @@ curl -X DELETE http://localhost:8080/user/cart/items/ \
 ```
 
 ---
-
-# Complete API List
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/items` | Get all items |
-| GET | `/items/{id}` | Get item by ID |
-| POST | `/user` | Create user |
-| GET | `/users/{id}` | Get user by ID |
-| POST | `/user/order` | Create order |
-| GET | `/users/{id}/orders` | Get order history |
-| GET | `/user/cart` | Get user cart |
-| POST | `/user/cart` | Create cart and add items |
-| PATCH | `/user/cart/items/` | Update cart item |
-| DELETE | `/user/cart/items/` | Delete cart item |
-
-
 
 
 ```
