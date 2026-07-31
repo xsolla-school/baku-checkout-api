@@ -14,12 +14,12 @@ import (
 // ItemStore defines the data operations the handler needs.
 type ItemStore interface {
 	GetItems() []*models.Item
-	GetItem(id int) *models.Item
+	GetItemByID(id int) *models.Item
 	CreateOrder(idempotencyKey string, userID int, items []models.LineItem, total int, status string) *models.Order
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
-	DeleteCart(userID int) (string, error)
 
+	DeleteCart(userID int) (string, error)
 	UpdateCartQuantity(userCart *models.Cart, itemID, quantity int) *models.Cart
 	DeleteItem(itemID int, userCart *models.Cart, userID int) string
 }
@@ -89,7 +89,7 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item := h.store.GetItem(id)
+	item := h.store.GetItemByID(id)
 	if item == nil {
 		http.Error(w, "Item not found", http.StatusNotFound)
 		return
@@ -115,7 +115,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	total := 0
 	orderItems := make([]models.LineItem, 0, len(req.Items))
 	for _, item := range req.Items {
-		storeItem := h.store.GetItem(item.ItemID)
+		storeItem := h.store.GetItemByID(item.ItemID)
 		if storeItem == nil {
 			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
 			return
@@ -205,7 +205,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 
 	orderItems := make([]models.LineItem, 0, len(req.Items))
 	for _, item := range req.Items {
-		storeItem := h.store.GetItem(item.ItemID)
+		storeItem := h.store.GetItemByID(item.ItemID)
 		if storeItem == nil {
 			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
 			return
@@ -279,7 +279,7 @@ func (h *Handler) UpdateCartQuantity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.store.GetItem(itemID) == nil {
+	if h.store.GetItemByID(itemID) == nil {
 		http.Error(w, "item does not exits", http.StatusConflict)
 		return
 	}

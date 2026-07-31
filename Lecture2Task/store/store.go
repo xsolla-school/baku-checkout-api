@@ -82,7 +82,7 @@ func (s *Store) GetItems() []*models.Item {
 }
 
 // GetItem returns a single item by ID, or nil if not found.
-func (s *Store) GetItem(id int) *models.Item {
+func (s *Store) GetItemByID(id int) *models.Item {
 	return s.items[id]
 }
 
@@ -124,6 +124,7 @@ func (s *Store) GetUserCart(userID int) *models.Cart {
 	}
 	return nil
 }
+
 func (s *Store) UpdateCartQuantity(userCart *models.Cart, itemID, quantity int) *models.Cart {
 
 	for index := range userCart.Items {

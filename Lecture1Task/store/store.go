@@ -9,7 +9,7 @@ import (
 
 // Implement in-memory Store with NewStore() constructor.
 // Seed data: Laptop (120000), Mouse (2500), Keyboard (8000) — prices in cents.
-// Methods: GetItems(), GetItem(id int), CreateOrder(userID int, items []models.LineItem, total int, status string)
+// Methods: GetItems(), GetItemByID(id int), CreateOrder(userID int, items []models.LineItem, total int, status string)
 
 type Store struct {
 	Items       map[int]*models.Item
@@ -75,7 +75,7 @@ func (store *Store) GetItems(category string, sort string) []*models.Item {
 	return items
 }
 
-func (store *Store) GetItem(id int) *models.Item {
+func (store *Store) GetItemByID(id int) *models.Item {
 	return store.Items[id]
 }
 
@@ -92,7 +92,7 @@ func (store *Store) CreateOrder(userID int, items []models.LineItem, total int, 
 	return order
 }
 
-func (store *Store) CreateOrderRequest(userID int) ([]*models.Order, error) {
+func (store *Store) GetOrderByUserId(userID int) ([]*models.Order, error) {
 
 	var orders []*models.Order
 

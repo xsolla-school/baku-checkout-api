@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -17,10 +18,9 @@ import (
 
 type ItemStore interface {
 	GetItems(category string, sort string) []*models.Item
-	GetItem(id int) *models.Item
+	GetItemByID(id int) *models.Item
 	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
-	CreateOrderRequest(userID int) ([]*models.Order, error)
-	//MockPayment() bool
+	GetOrderByUserId(userID int) ([]*models.Order, error)
 }
 
 type Handler struct {
@@ -32,6 +32,7 @@ func NewHandler(itemStore ItemStore) *Handler {
 		itemStore: itemStore,
 	}
 }
+
 func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
 	queryParams := request.URL.Query()
 	category := queryParams.Get("category")
@@ -47,11 +48,11 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 	writeJson(writer, http.StatusOK, items)
 }
 
-func (handler *Handler) GetItem(writer http.ResponseWriter, request *http.Request) {
-	idStr := request.PathValue("id")
+func (handler *Handler) GetItemByID(writer http.ResponseWriter, request *http.Request) {
+	idStr := strings.Trim(request.URL.Path, "/items/")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
-		http.Error(writer, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
+		http.Error(writer, "Invalid ID", http.StatusBadRequest)
 	}
 
 	if request.Method != "GET" {
@@ -60,8 +61,36 @@ func (handler *Handler) GetItem(writer http.ResponseWriter, request *http.Reques
 		return
 	}
 
-	item := handler.itemStore.GetItem(id)
-	writeJson(writer, http.StatusOK, item)
+	item := handler.itemStore.GetItemByID(id)
+	if item == nil {
+		http.Error(writer, "Item not found", http.StatusNotFound)
+		return
+	}
+
+	writeJson(writer, http.StatusOK, item.Name)
+}
+
+// Mock payment random True False Logic
+func mockPayment() bool {
+	randVar := rand.Intn(2)
+	return randVar == 1
+}
+
+// Backoff Time
+func PaymentProcess() error {
+	limit := 3
+	backoff := 100
+	for range limit {
+		if mockPayment() {
+			return nil
+		}
+
+		fmt.Printf("Failed trying again in %d seconds\n", backoff)
+		time.Sleep(time.Duration(backoff) * time.Millisecond)
+		backoff = backoff * 2
+	}
+	return fmt.Errorf("payment process failed")
+
 }
 
 func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Request) {
@@ -106,7 +135,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		}
 
 		// Getting the actual item from the storage
-		baseItem := handler.itemStore.GetItem(item.ItemID)
+		baseItem := handler.itemStore.GetItemByID(item.ItemID)
 		if baseItem != nil {
 			linePrice := baseItem.Price * item.Quantity
 			totalPrice += linePrice
@@ -133,27 +162,6 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	return
 }
 
-func mockPayment() bool {
-	randVar := rand.Intn(2)
-	return randVar == 1
-}
-
-func PaymentProcess() error {
-	limit := 3
-	backoff := 100
-	for range limit {
-		if mockPayment() {
-			return nil
-		}
-
-		fmt.Printf("Failed trying again in %d seconds\n", backoff)
-		time.Sleep(time.Duration(backoff) * time.Millisecond)
-		backoff = backoff * 2
-	}
-	return fmt.Errorf("payment process failed")
-
-}
-
 func (handler *Handler) GetOrderByUserId(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet {
 		http.Error(writer, "Wrong request method", http.StatusMethodNotAllowed)
@@ -167,7 +175,7 @@ func (handler *Handler) GetOrderByUserId(writer http.ResponseWriter, request *ht
 		return
 	}
 
-	orderList, err := handler.itemStore.CreateOrderRequest(userID)
+	orderList, err := handler.itemStore.GetOrderByUserId(userID)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusNotFound)
 		return
@@ -176,6 +184,7 @@ func (handler *Handler) GetOrderByUserId(writer http.ResponseWriter, request *ht
 	writeJson(writer, http.StatusOK, orderList)
 }
 
+// JSON Encoder
 func writeJson(writer http.ResponseWriter, statusCode int, data any) {
 	writer.Header().Add("Content-Type", "application/json")
 	writer.WriteHeader(statusCode)
