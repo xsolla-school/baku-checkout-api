@@ -1,56 +1,176 @@
 # Checkout API
 
-Xsolla School training project — a simplified checkout API built with Go.
-
-Students build this service incrementally across lectures, starting from a basic HTTP server and evolving it into a production-ready system with persistence, authentication, observability, and more.
-
-## Prerequisites
-
-- Go 1.21+
-- curl or Postman (for testing endpoints)
-- A code editor (VS Code, GoLand, etc.)
-
-## Quick Start
+## Running the server
 
 ```bash
 go run main.go
 ```
 
-The server starts on http://localhost:8080.
+The server starts on:
 
-## Verifying Your Work
+```
+http://localhost:8081
+```
 
-After implementing the handlers, run the pre-written tests:
+---
+
+# API Examples
+
+## Get all items
 
 ```bash
-go test -v ./handlers/
+curl "http://localhost:8081/items"
 ```
 
-## Branch Guide
+### Filter and sort items
 
-Each lecture has two branches:
-
-| Branch | Purpose |
-|--------|---------|
-| `week-XX/lecture-XX` | **Starter** — scaffold with TODOs and pre-written tests. Fork from here at the start of class. |
-| `week-XX/lecture-XX-final` | **Final** — completed code matching the lecture. Compare your work against this. |
-
-### Available Branches
-
-- `week-01/lecture-01` — Intro to HTTP and JSON APIs (starter)
-- `week-01/lecture-01-final` — Intro to HTTP and JSON APIs (completed)
-
-## Project Structure (Week 1)
-
-```
-checkout-api/
-├── main.go                  # HTTP server entry point
-├── models/models.go         # Domain models (Item, LineItem, Order)
-├── store/store.go           # In-memory data storage
-├── handlers/handlers.go     # HTTP route handlers
-└── handlers/handlers_test.go # Pre-written tests (run after implementing)
+```bash
+curl "http://localhost:8081/items?category=Electronics&sort=price"
 ```
 
-## License
+---
 
-Internal — Xsolla School use only.
+## Get item by ID
+
+```bash
+curl "http://localhost:8081/items/1"
+```
+
+---
+
+## Create Cart
+
+```bash
+curl -X POST http://localhost:8081/user/cart \
+-H "Content-Type: application/json" \
+-d '{
+  "user_id":100,
+  "items":[
+    {
+      "item_id":5,
+      "quantity":10
+    },
+    {
+      "item_id":5,
+      "quantity":20
+    }
+  ]
+}'
+```
+
+---
+
+## Get User Cart
+
+```bash
+curl http://localhost:8081/user/cart \
+-H "X-User-ID: 100"
+```
+
+---
+
+## Update Cart Item Quantity (PATCH)
+
+```bash
+curl -X PATCH http://localhost:8081/user/cart/items/4 \
+-H "Content-Type: application/json" \
+-d '{
+  "user_id":100,
+  "quantity":15
+}'
+```
+
+Expected response:
+
+* **200 OK** – updated cart JSON
+
+---
+
+## Delete Cart Item (DELETE)
+
+```bash
+curl -X DELETE http://localhost:8081/user/cart/item/1 \
+-H "Content-Type: application/json" \
+-d '{
+  "user_id":100
+}'
+```
+
+Expected response:
+
+* **204 No Content**
+
+---
+
+## Place Order
+
+```bash
+curl -X POST http://localhost:8081/user/orders \
+-H "User-ID: 100" \
+-H "Idempotency-Key: order-123" \
+-d ''
+```
+
+Expected response:
+
+* **201 Created**
+* Order is created.
+* User cart is deleted after successful payment.
+
+---
+
+## Retry the Same Order (Idempotency)
+
+Repeat the same request using the **same Idempotency-Key**.
+
+```bash
+curl -X POST http://localhost:8081/user/orders \
+-H "User-ID: 100" \
+-H "Idempotency-Key: order-123" \
+-d ''
+```
+
+Expected response:
+
+* Cached response is returned.
+* A duplicate order is **not** created.
+
+---
+
+## Missing Idempotency Key
+
+```bash
+curl -X POST http://localhost:8081/user/orders \
+-H "User-ID: 100" \
+-d ''
+```
+
+Expected response:
+
+* **400 Bad Request**
+
+---
+
+## Get User Orders
+
+```bash
+curl http://localhost:8081/user/100/orders
+```
+
+---
+
+## Create Order (Direct)
+
+```bash
+curl -X POST http://localhost:8081/orders \
+-H "Content-Type: application/json" \
+-d '{
+  "user_id":100,
+  "items":[
+    {
+      "item_id":4,
+      "quantity":15
+    }
+  ]
+}'
+```
