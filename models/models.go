@@ -9,6 +9,7 @@ type Item struct {
 	Description string `json:"description"`
 	Price       int    `json:"price"`
 	Stock       int    `json:"stock"`
+	CreatedAt   string `json:"created_at"`
 }
 type LineItem struct {
 	ItemID   int `json:"item_id"`
