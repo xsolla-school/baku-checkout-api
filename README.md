@@ -28,9 +28,79 @@ Returns all available items.
 curl http://localhost:8080/items
 ```
 
+### Cart — POST /user/cart
+
+Creates a cart for a user with the given items.
+
+```bash
+curl -X POST http://localhost:8080/user/cart \
+  -H "Content-Type: application/json" \
+  -d '{"user_id": 1, "items": [{"item_id": 1, "quantity": 2}]}'
+```
+
+### Cart — GET /user/cart
+
+Returns the user's cart (requires `X-User-ID` header).
+
+```bash
+curl http://localhost:8080/user/cart -H "X-User-ID: 1"
+```
+
+### Cart — PATCH /user/cart/items/{id}
+
+Updates the quantity of an item in the user's cart.
+
+```bash
+curl -X PATCH http://localhost:8080/user/cart/items/1 \
+  -H "Content-Type: application/json" \
+  -d '{"user_id": 1, "quantity": 5}'
+```
+
+### Cart — DELETE /user/cart/items/{id}
+
+Removes an item from the user's cart. Returns `204 No Content` on success.
+Deleting the last item removes the cart entirely.
+
+```bash
+curl -X DELETE http://localhost:8080/user/cart/items/1 \
+  -H "Content-Type: application/json" \
+  -d '{"user_id": 1}'
+```
+
+### POST /user/orders
+
+Places an order from the user's current cart. Requires an `Idempotency-Key` header
+to prevent duplicate charges on retry. On success (`201`) the cart is deleted;
+on payment failure (`402`) the cart is preserved.
+
+```bash
+# First attempt (201)
+curl -X POST http://localhost:8080/user/orders \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000" \
+  -d '{"user_id": 1}'
+
+# Retry with the same key — returns cached response (idempotent)
+curl -X POST http://localhost:8080/user/orders \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000" \
+  -d '{"user_id": 1}'
+
+# Missing Idempotency-Key — 400 Bad Request
+curl -X POST http://localhost:8080/user/orders \
+  -H "Content-Type: application/json" \
+  -d '{"user_id": 1}'
+
+# Different body with existing key — 409 Conflict
+curl -X POST http://localhost:8080/user/orders \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000" \
+  -d '{"user_id": 2}'
+```
+
 ### POST /orders
 
-Creates an order with mock payment processing.
+Creates an order with mock payment processing (legacy — accepts inline items).
 
 ```bash
 curl -X POST http://localhost:8080/orders \
