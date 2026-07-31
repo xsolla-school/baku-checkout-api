@@ -265,18 +265,6 @@ checkout-api/
 
 ---
 
-## Future Improvements
-
-* Cart expiration (TTL)
-* Persistent database
-* Authentication
-* Payment provider integration
-* Request logging
-* Metrics
-* Docker support
-
----
-
 ## License
 
 Internal — Xsolla School use only.
