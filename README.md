@@ -72,3 +72,6 @@ checkout-api/
 ## License
 
 Internal — Xsolla School use only.
+
+## Postman Collection
+[<img src="https://run.pstmn.io/button.svg" alt="Run In Postman" style="width: 128px; height: 32px;">](https://app.getpostman.com/run-collection/36429962-62ac247d-bb5d-46c7-850b-8986b065578a?action=collection%2Ffork&source=rip_markdown&collection-url=entityId%3D36429962-62ac247d-bb5d-46c7-850b-8986b065578a%26entityType%3Dcollection%26workspaceId%3D5da898b3-3674-4f8b-bd0f-38dd5c86b157)

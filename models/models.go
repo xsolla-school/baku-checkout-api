@@ -7,6 +7,7 @@ type Item struct {
 	Description string `json:"description"`
 	Price       int    `json:"price"` // Price in cents
 	Stock       int    `json:"stock"`
+	Category    string `json:"category"`
 }
 
 // LineItem is a line item in an order.
@@ -23,6 +24,17 @@ type Order struct {
 	Items  []LineItem `json:"items"`
 	Total  int        `json:"total"`
 	Status string     `json:"status"` // pending, paid, failed
+}
+type User struct {
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+type UserResponse struct {
+	ID    int    `json:"id"`
+	Name  string `json:"name"`
+	Email string `json:"email"`
 }
 
 type Cart struct {
