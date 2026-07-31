@@ -92,13 +92,12 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	order := handler.itemStore.CreateOrder(req.UserID, lineItems, total, "pending")
-
+	status := "pending"
 	if paymentResult.Success {
-		order.Status = "paid"
+		status = "paid"
 	}
 
-	order = handler.itemStore.CreateOrder(req.UserID, lineItems, total, order.Status)
+	order := handler.itemStore.CreateOrder(req.UserID, lineItems, total, status)
 
 	writeJson(writer, http.StatusCreated, map[string]any{
 		"order":   order,
@@ -116,7 +115,7 @@ func NewHandler(itemStore ItemStore) *Handler {
 
 func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
 
-	category := request.URL.Query().Get("category")
+	category := strings.ToLower(request.URL.Query().Get("category"))
 	sortParam := request.URL.Query().Get("sort")
 
 	if request.Method != "GET" {
@@ -133,7 +132,7 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 	if category != "" {
 		filteredItems := make([]*models.Item, 0)
 		for _, item := range items {
-			if item.Category == category {
+			if strings.ToLower(item.Category) == category {
 				filteredItems = append(filteredItems, item)
 			}
 		}
@@ -143,7 +142,9 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 	// sort items by price
 
 	switch sortParam {
-	case "price_ascending":
+
+	// the task mentiones sort=price, so i added it to show the price-ascending order by default
+	case "price", "price_ascending":
 		sort.Slice(items, func(i, j int) bool {
 			return items[i].Price < items[j].Price
 		})
