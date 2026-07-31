@@ -157,7 +157,6 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	// Read request body
 	bodyBytes, err := io.ReadAll(request.Body)
 	if err != nil {
 		writeJson(writer, http.StatusBadRequest, map[string]string{
@@ -166,19 +165,14 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	// Create hash of request body
 	bodyHash := hashBody(bodyBytes)
-
-	// Check idempotency key
 	handler.idempotencyMu.Lock()
-
 	record, exists := handler.idempotency[idempotencyKey]
 
 	if exists {
 		if time.Now().Before(record.ExpiresAt) {
 			handler.idempotencyMu.Unlock()
 
-			// Same key but different request body
 			if record.BodyHash != bodyHash {
 				writeJson(writer, http.StatusConflict, map[string]string{
 					"error": "idempotency key was already used with a different request body",
@@ -186,7 +180,6 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 				return
 			}
 
-			// Same key and same request body
 			writer.WriteHeader(record.StatusCode)
 			writer.Write(record.Body)
 			return
@@ -196,9 +189,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	}
 
 	handler.idempotencyMu.Unlock()
-
 	var req CreateOrderRequest
-
 	if err := json.Unmarshal(bodyBytes, &req); err != nil {
 		writeJson(writer, http.StatusBadRequest, map[string]string{
 			"error": err.Error(),
@@ -207,7 +198,6 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	}
 
 	cart := handler.itemStore.GetUserCart(req.UserId)
-
 	if cart == nil {
 		writeJson(writer, http.StatusNotFound, map[string]string{
 			"error": "cart not found",
@@ -242,7 +232,6 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		}
 
 		total += itemRecord.Price * inputItem.Quantity
-
 		lineItems = append(lineItems, models.LineItem{
 			ItemID:   inputItem.ItemID,
 			Quantity: inputItem.Quantity,
@@ -359,7 +348,6 @@ func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-
 
 	if handler.itemStore.GetUserCart(req.UserID) != nil {
 		http.Error(w, "cart already exists", http.StatusConflict)
