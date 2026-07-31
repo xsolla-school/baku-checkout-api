@@ -375,6 +375,8 @@ func (h *Handler) MakePayment(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "conflict in request body", http.StatusConflict)
 			return
 		}
+
+		fmt.Println("response was send from data base")
 		writeJSON(w, http.StatusOK, response)
 		return
 	}
@@ -395,6 +397,7 @@ func (h *Handler) MakePayment(w http.ResponseWriter, r *http.Request) {
 		Items:      userCart.Items,
 		TotalPrice: calculateTotal(userCart.Items),
 		Status:     makeMockPayment(),
+		CreatedAt:  time.Now(),
 	}
 
 	httpStatus := http.StatusCreated

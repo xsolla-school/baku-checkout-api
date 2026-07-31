@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"net/http"
+	"time"
 
 	"checkout-api/handlers"
 	"checkout-api/store"
@@ -11,6 +12,7 @@ import (
 func main() {
 	s := store.NewStore()
 	idempotencyKeyStore := store.NewIdempotencyKeyStore()
+	idempotencyKeyStore.StartCleanup(10*time.Second, 3*time.Second)
 	h := handlers.NewHandler(s, idempotencyKeyStore)
 
 	http.HandleFunc("/user/cart",
