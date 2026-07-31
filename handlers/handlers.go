@@ -24,11 +24,11 @@ type ItemStore interface {
 	CreateOrder(userID int, items []models.LineItem, status string) (*models.Order, error)
 	GetOrderHistory(userId int) []*models.Order
 	CreateUserCart(cart *models.Cart)
-	GetUserCart(userID int) *models.Cart
 	UpdateCartItemQuantity(userId int, itemId int, newQuantity int) (*models.Cart, error)
 	DeleteCartItem(userID int, itemID int) error
 	GetIdempotencyRecord(key string) (*store.IdempotencyRecord, bool)
 	SaveIdempotencyRecord(key string, rec *store.IdempotencyRecord)
+	GetUserCart(userID int) (*models.Cart, error)
 }
 
 type Handler struct {
@@ -70,7 +70,7 @@ type DeleteCartItemRequest struct {
 
 func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
 
@@ -80,7 +80,7 @@ func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http
 		return
 	}
 
-	if handler.itemStore.GetUserCart(req.UserID) != nil {
+	if cart, _ := handler.itemStore.GetUserCart(req.UserID); cart != nil {
 		http.Error(w, "cart already exists", http.StatusConflict)
 		return
 	}
@@ -94,7 +94,7 @@ func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http
 	for _, item := range req.Items {
 		storeItem := handler.itemStore.GetItem(item.ItemID)
 		if storeItem == nil {
-			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
+			http.Error(w, fmt.Sprintf("item %d not found", item.ItemID), http.StatusBadRequest)
 			return
 		}
 		orderItems = append(orderItems, models.LineItem{
@@ -115,7 +115,6 @@ func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http
 }
 
 func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
-	fmt.Println(">>> SERVERƏ YENİ HTTP SORĞUSU GƏLDİ <<<")
 	if request.Method != "GET" {
 		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
 			http.StatusMethodNotAllowed)
@@ -125,7 +124,7 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 	// caching
 	writer.Header().Set("Cache-Control", "public, max-age=3600")
 
-	// filtering and caching
+	// query params for filtering  and  sorting
 
 	sortBy := request.URL.Query().Get("sort")
 	category := request.URL.Query().Get("category")
@@ -148,13 +147,13 @@ func (handler *Handler) GetItemById(writer http.ResponseWriter, request *http.Re
 	idStr := strings.TrimPrefix(request.URL.Path, "/items/")
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
-		http.Error(writer, "Invalid item ID", http.StatusBadRequest)
+		http.Error(writer, "invalid item ID", http.StatusBadRequest)
 		return
 
 	}
 	item := handler.itemStore.GetItem(id)
 	if item == nil {
-		http.Error(writer, "Item not found", http.StatusNotFound)
+		http.Error(writer, "item not found", http.StatusNotFound)
 	}
 	writeJson(writer, http.StatusOK, item)
 }
@@ -270,7 +269,11 @@ func (handler *Handler) GetUserCart(writer http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	cart := handler.itemStore.GetUserCart(userID)
+	cart, err := handler.itemStore.GetUserCart(userID)
+	if err != nil {
+		http.Error(writer, http.StatusText(http.StatusNotFound), http.StatusNotFound)
+		return
+	}
 	if cart == nil {
 		emptyCart := &models.Cart{
 			ID:     "",

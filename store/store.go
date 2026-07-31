@@ -103,16 +103,16 @@ func (store *Store) processPaymentWithRetry() error {
 	for i := 0; i <= maxTry; i++ {
 		err := store.mockPayment()
 		if err == nil {
-			fmt.Print("Payment is successfull  ", i, backOffTime)
+			fmt.Print("payment is successfull  ", i, backOffTime)
 			return nil
 		}
 
-		fmt.Print("Payment is unsuccessful  ", i, backOffTime)
+		fmt.Print("payment is unsuccessful  ", i, backOffTime)
 		time.Sleep(backOffTime)
 		backOffTime *= 2
 	}
-	fmt.Print("Maximum number of tries reached ")
-	return errors.New("Maximum number of tries reached  ")
+	fmt.Print("maximum number of tries reached ")
+	return errors.New("maximum number of tries reached  ")
 
 }
 
@@ -140,7 +140,7 @@ func (store *Store) CreateOrder(userID int,
 		totalPrice += lineItem.Quantity * lineItem.Price
 	}
 	if len(lineItems) == 0 {
-		return nil, errors.New("Cart is empty")
+		return nil, errors.New("cart is empty")
 	}
 
 	err := store.processPaymentWithRetry()
@@ -174,15 +174,10 @@ func (store *Store) GetOrderHistory(id int) []*models.Order {
 	return userOrders
 }
 func (store *Store) CreateUserCart(cart *models.Cart) {
+	cart.LastActivity = time.Now()
 	store.Carts[cart.UserID] = cart
 }
 
-func (store *Store) GetUserCart(userID int) *models.Cart {
-	if c, ok := store.Carts[userID]; ok {
-		return c
-	}
-	return nil
-}
 func (store *Store) UpdateCartItemQuantity(userId int, itemId int, newQuantity int) (*models.Cart, error) {
 	cart, exists := store.Carts[userId]
 	if !exists {
@@ -215,11 +210,24 @@ func (store *Store) DeleteCartItem(userID int, itemID int) error {
 	}
 	return errors.New("item not found in cart")
 }
-func (s *Store) GetIdempotencyRecord(key string) (*IdempotencyRecord, bool) {
-	rec, exists := s.IdempotencyRecords[key]
+func (store *Store) GetIdempotencyRecord(key string) (*IdempotencyRecord, bool) {
+	rec, exists := store.IdempotencyRecords[key]
 	return rec, exists
 }
 
-func (s *Store) SaveIdempotencyRecord(key string, rec *IdempotencyRecord) {
-	s.IdempotencyRecords[key] = rec
+func (store *Store) SaveIdempotencyRecord(key string, rec *IdempotencyRecord) {
+	store.IdempotencyRecords[key] = rec
+}
+func (store *Store) GetUserCart(userID int) (*models.Cart, error) {
+	cart, exists := store.Carts[userID]
+	if !exists {
+		return nil, errors.New("cart not found")
+	}
+
+	if time.Since(cart.LastActivity) > 30*time.Minute {
+		delete(store.Carts, userID)
+		return nil, errors.New("cart not found")
+	}
+	cart.LastActivity = time.Now()
+	return cart, nil
 }
