@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"bytes"
 	"checkout-api/models"
 	"checkout-api/store"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strconv"
@@ -26,7 +28,7 @@ type ItemStore interface {
 	SaveCart(cart *models.Cart)
 	DeleteCart(userID int)
 	GetIdempotency(key string) (*store.IdempotencyRecord, bool)
-	SaveIdempotency(key string, statusCode int, body []byte)
+	SaveIdempotency(key string, statusCode int, responseBody []byte, requestBody []byte)
 	ProcessPaymentWithRetries() store.PaymentResult
 }
 
@@ -228,22 +230,32 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 1. Idempotency Key Yoxlanışı
 	idempotencyKey := r.Header.Get("Idempotency-Key")
 	if idempotencyKey == "" {
 		http.Error(w, "Idempotency key not provided", http.StatusBadRequest)
 		return
 	}
+
+	reqBodyBytes, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, "Failed to read request body", http.StatusBadRequest)
+		return
+	}
+
 	if record, found := h.store.GetIdempotency(idempotencyKey); found {
+		if !bytes.Equal(bytes.TrimSpace(record.RequestBody), bytes.TrimSpace(reqBodyBytes)) {
+			http.Error(w, "Conflict: Idempotency-Key exists with a different request payload", http.StatusConflict)
+			return
+		}
+
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(record.StatusCode)
 		w.Write(record.ResponseBody)
 		return
 	}
 
-	// 2. Body Validation
 	var req CreateOrderRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.Unmarshal(reqBodyBytes, &req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
@@ -273,7 +285,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	// 3. Payment Processing
+	// 5. Payment Processing
 	paymentResult := h.store.ProcessPaymentWithRetries()
 
 	status := "paid"
@@ -291,14 +303,14 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	if paymentResult.Success {
 		statusCode = http.StatusCreated
-		h.store.DeleteCart(req.UserID) // Payment uğurludursa cart silinir
+		h.store.DeleteCart(req.UserID)
 	} else {
 		statusCode = http.StatusPaymentRequired
 	}
 
 	bodyBytes, err := json.Marshal(responseData)
 	if err == nil {
-		h.store.SaveIdempotency(idempotencyKey, statusCode, bodyBytes)
+		h.store.SaveIdempotency(idempotencyKey, statusCode, bodyBytes, reqBodyBytes)
 	}
 
 	w.Header().Set("Content-Type", "application/json")

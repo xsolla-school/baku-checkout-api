@@ -11,6 +11,7 @@ import (
 type IdempotencyRecord struct {
 	StatusCode   int
 	ResponseBody []byte
+	RequestBody  []byte
 	CreatedAt    time.Time
 }
 
@@ -149,13 +150,19 @@ func (s *Store) CreateUserCart(cart *models.Cart) {
 }
 
 func (s *Store) GetUserCart(userID int) *models.Cart {
-	if c, ok := s.carts[userID]; ok {
-		return c
+	c, ok := s.carts[userID]
+	if !ok {
+		return nil
 	}
-	return nil
+	if time.Since(c.UpdatedAt) > 30*time.Minute {
+		delete(s.carts, userID)
+		return nil
+	}
+	return c
 }
 
 func (s *Store) SaveCart(cart *models.Cart) {
+	cart.UpdatedAt = time.Now()
 	s.carts[cart.UserID] = cart
 }
 
@@ -176,10 +183,11 @@ func (s *Store) GetIdempotency(key string) (*IdempotencyRecord, bool) {
 	return &record, true
 }
 
-func (s *Store) SaveIdempotency(key string, statusCode int, body []byte) {
+func (s *Store) SaveIdempotency(key string, statusCode int, body []byte, requestBody []byte) {
 	s.idempotency[key] = IdempotencyRecord{
 		StatusCode:   statusCode,
 		ResponseBody: body,
+		RequestBody:  requestBody,
 		CreatedAt:    time.Now(),
 	}
 }
