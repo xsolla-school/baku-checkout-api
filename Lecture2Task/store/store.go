@@ -6,6 +6,11 @@ import (
 	"time"
 )
 
+type idempotencyStruct struct {
+	Order      *models.Order
+	expiration time.Time
+}
+
 // Store is an in-memory store for items and orders.
 type Store struct {
 	items           map[int]*models.Item
@@ -13,10 +18,6 @@ type Store struct {
 	nextOrderID     int
 	carts           map[int]*models.Cart
 	idempotencyKeys map[string]*idempotencyStruct
-}
-type idempotencyStruct struct {
-	Order      *models.Order
-	expiration time.Time
 }
 
 // NewStore creates a Store pre-loaded with seed data.
@@ -106,7 +107,10 @@ func (s *Store) CreateOrder(idempotencyKey string, userID int, items []models.Li
 	s.orders[orderResponse.ID] = orderResponse
 	s.nextOrderID++
 
-	s.idempotencyKeys[idempotencyKey] = &idempotencyStruct{Order: orderResponse, expiration: time.Now().Add(24 * time.Hour)}
+	s.idempotencyKeys[idempotencyKey] = &idempotencyStruct{
+		Order:      orderResponse,
+		expiration: time.Now().Add(24 * time.Hour),
+	}
 	return orderResponse
 }
 
