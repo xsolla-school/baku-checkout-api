@@ -22,7 +22,7 @@ type ItemStore interface {
 	CreateUserCart(cart *models.CreateCartRequest) *models.Cart
 	GetUserCart(userId int) *models.Cart
 	UpdateItemQuantity(itemId int, req *models.UpdateItemQuantity) *models.Cart
-	DeleteItemFromCart(itemId int, req *models.DeleteItemFromCart)
+	DeleteItemFromCart(itemId int, req *models.DeleteItemFromCart) (*models.Cart, bool)
 	IKeyExists(key string, requestHas string) (*models.PaymentResponse, bool, bool)
 	DeleteIKey(key string)
 }
@@ -211,7 +211,18 @@ func (handler *Handler) DeleteItemFromCart(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	handler.itemStore.DeleteItemFromCart(itemId, &req)
+	cart, deleted := handler.itemStore.DeleteItemFromCart(itemId, &req)
+
+	if cart == nil && deleted {
+		http.Error(w, "cart not found", http.StatusNotFound)
+		return
+	}
+
+	if cart != nil && !deleted {
+		http.Error(w, "item not found", http.StatusNotFound)
+		return
+	}
+
 	writeJson(w, http.StatusNoContent, http.StatusNoContent)
 }
 

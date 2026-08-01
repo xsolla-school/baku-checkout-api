@@ -123,17 +123,25 @@ func (store *Store) UpdateItemQuantity(itemId int, req *models.UpdateItemQuantit
 	return cart
 }
 
-func (store *Store) DeleteItemFromCart(itemId int, req *models.DeleteItemFromCart) {
+func (store *Store) DeleteItemFromCart(itemId int, req *models.DeleteItemFromCart) (*models.Cart, bool) {
 	cart := store.Carts[req.UserId]
 	if cart == nil {
-		return
+		return nil, true
 	}
+
 	updatedItems := make([]models.LineItem, 0, len(cart.LineItems))
 
+	flag := false
 	for _, item := range cart.LineItems {
-		if item.ItemID != itemId {
-			updatedItems = append(updatedItems, item)
+		if item.ItemID == itemId {
+			flag = true
+			continue
 		}
+		updatedItems = append(updatedItems, item)
+	}
+
+	if !flag {
+		return cart, flag
 	}
 
 	if len(updatedItems) == 0 {
@@ -141,7 +149,7 @@ func (store *Store) DeleteItemFromCart(itemId int, req *models.DeleteItemFromCar
 	}
 
 	cart.LineItems = updatedItems
-	return
+	return cart, flag
 }
 
 func (store *Store) IKeyExists(idempotentKey string, requestHash string) (*models.PaymentResponse, bool, bool) {
