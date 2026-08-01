@@ -33,6 +33,7 @@ type Cart struct {
 	ID        int        `json:"id"`
 	UserId    int        `json:"user_id"`
 	LineItems []LineItem `json:"items"`
+	ExpiresAt time.Time  `json:"-"`
 }
 
 type CreateCartRequest struct {

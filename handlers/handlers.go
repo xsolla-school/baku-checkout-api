@@ -21,7 +21,7 @@ type ItemStore interface {
 	UserOrderHistory(id int) []*models.Order
 	CreateUserCart(cart *models.CreateCartRequest) *models.Cart
 	GetUserCart(userId int) *models.Cart
-	UpdateItemQuantity(itemId int, req *models.UpdateItemQuantity) *models.Cart
+	UpdateItemQuantity(itemId int, req *models.UpdateItemQuantity) (*models.Cart, bool)
 	DeleteItemFromCart(itemId int, req *models.DeleteItemFromCart) (*models.Cart, bool)
 	IKeyExists(key string, requestHas string) (*models.PaymentResponse, bool, bool)
 	DeleteIKey(key string)
@@ -184,11 +184,16 @@ func (handler *Handler) UpdateItemQuantity(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	cart := handler.itemStore.UpdateItemQuantity(itemId, &req)
-	if cart == nil {
+	cart, exists := handler.itemStore.UpdateItemQuantity(itemId, &req)
+	if cart == nil && exists {
 		http.Error(w, "item not found", http.StatusNotFound)
 		return
 	}
+
+	if cart != nil && !exists {
+		http.Error(w, "item not found", http.StatusNotFound)
+	}
+
 	writeJson(w, http.StatusOK, cart)
 }
 

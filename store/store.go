@@ -5,6 +5,8 @@ import (
 	"time"
 )
 
+const cartTTL = 30 * time.Minute
+
 type Store struct {
 	Items       map[int]*models.Item
 	Order       map[int]*models.Order
@@ -93,6 +95,7 @@ func (store *Store) CreateUserCart(req *models.CreateCartRequest) *models.Cart {
 		ID:        store.NextCartId,
 		UserId:    req.UserId,
 		LineItems: req.Items,
+		ExpiresAt: time.Now().Add(cartTTL),
 	}
 	store.NextCartId++
 	store.Carts[cart.UserId] = cart
@@ -100,14 +103,14 @@ func (store *Store) CreateUserCart(req *models.CreateCartRequest) *models.Cart {
 }
 
 func (store *Store) GetUserCart(userId int) *models.Cart {
-	if cart, ok := store.Carts[userId]; ok {
-		return cart
-	}
-	return nil
+	return store.getActiveCart(userId)
 }
 
-func (store *Store) UpdateItemQuantity(itemId int, req *models.UpdateItemQuantity) *models.Cart {
-	cart := store.Carts[req.UserId]
+func (store *Store) UpdateItemQuantity(itemId int, req *models.UpdateItemQuantity) (*models.Cart, bool) {
+	cart := store.getActiveCart(itemId)
+	if cart == nil {
+		return nil, true
+	}
 
 	flag := false
 	for i, lineItem := range cart.LineItems {
@@ -118,13 +121,13 @@ func (store *Store) UpdateItemQuantity(itemId int, req *models.UpdateItemQuantit
 		}
 	}
 	if !flag {
-		return nil
+		return cart, flag
 	}
-	return cart
+	return cart, true
 }
 
 func (store *Store) DeleteItemFromCart(itemId int, req *models.DeleteItemFromCart) (*models.Cart, bool) {
-	cart := store.Carts[req.UserId]
+	cart := store.getActiveCart(req.UserId)
 	if cart == nil {
 		return nil, true
 	}
@@ -182,4 +185,18 @@ func (store *Store) IKeyExists(idempotentKey string, requestHash string) (*model
 
 func (store *Store) DeleteIKey(idempotentKey string) {
 	delete(store.idemKey, idempotentKey)
+}
+
+func (store *Store) getActiveCart(userID int) *models.Cart {
+	cart := store.Carts[userID]
+	if cart == nil {
+		return nil
+	}
+	now := time.Now()
+	if !now.Before(cart.ExpiresAt) {
+		delete(store.Carts, userID)
+		return nil
+	}
+	cart.ExpiresAt = now.Add(cartTTL)
+	return cart
 }
