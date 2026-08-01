@@ -2,14 +2,16 @@ package handlers
 
 import (
 	"checkout-api/models"
+	"checkout-api/store"
 	"encoding/json"
-	"errors"    
+	"errors"
+	"io"
 	"math/rand"
 	"net/http"
-	"sort"     
+	"sort"
 	"strconv"
 	"strings"
-	"time"     
+	"time"
 )
 
 // Implement HTTP handlers:
@@ -24,8 +26,12 @@ type ItemStore interface {
 	GetUserOrders(userID int) []*models.Order
 }
 
+type PaymentFunc func() error
+
 type Handler struct {
-	itemStore ItemStore
+	itemStore   ItemStore
+	store       *store.Store
+	PaymentFunc PaymentFunc
 }
 
 // structs CacheEntry and HandlerWithCache for Exercise 4
@@ -42,16 +48,28 @@ type HandlerWithCache struct {
 
 //! EXERCISE 4: Constructor for HandlerWithCache
 func NewHandlerWithCache(itemStore ItemStore, cacheTTL time.Duration) *HandlerWithCache {
+	s, _ := itemStore.(*store.Store)
 	return &HandlerWithCache{
-		Handler:  Handler{itemStore: itemStore},
+		Handler: Handler{
+			itemStore: itemStore,
+			store:     s,
+			PaymentFunc: func() error {
+				return processPaymentWithRetry(3, 100*time.Millisecond)
+			},
+		},
 		cache:    make(map[string]CacheEntry),
 		cacheTTL: cacheTTL,
 	}
 }
 
 func NewHandler(itemStore ItemStore) *Handler {
+	s, _ := itemStore.(*store.Store)
 	return &Handler{
 		itemStore: itemStore,
+		store:     s,
+		PaymentFunc: func() error {
+			return processPaymentWithRetry(3, 100*time.Millisecond)
+		},
 	}
 }
 
@@ -247,8 +265,15 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		}
 		lineItems = append(lineItems, lineItem)
 	}
-	//here we have up to 3 tries
-	err = processPaymentWithRetry(3, 100*time.Millisecond)
+
+	payFunc := handler.PaymentFunc
+	if payFunc == nil {
+		payFunc = func() error {
+			return processPaymentWithRetry(3, 100*time.Millisecond)
+		}
+	}
+
+	err = payFunc()
 	if err != nil {
 		http.Error(writer, "Payment failed: "+err.Error(), http.StatusPaymentRequired)
 		return
@@ -258,6 +283,167 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	writeJson(writer, http.StatusCreated, order)
 }
 
+//! Lecture 2 exercises 
+// 1) PATCH /user/cart/items/{id}
+func (handler *Handler) UpdateCartItem(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPatch {
+		http.Error(writer, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	itemIDStr := strings.TrimPrefix(request.URL.Path, "/user/cart/items/")
+	itemID, err := strconv.Atoi(itemIDStr)
+	if err != nil || itemID <= 0 {
+		http.Error(writer, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	// Validate catalog existence
+	if catalogItem := handler.store.GetItem(itemID); catalogItem == nil {
+		http.Error(writer, "Item not found in catalog", http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		UserID   int `json:"user_id"`
+		Quantity int `json:"quantity"`
+	}
+
+	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+		http.Error(writer, "Invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Quantity <= 0 {
+		http.Error(writer, "Quantity must be greater than 0", http.StatusBadRequest)
+		return
+	}
+
+	cart := handler.store.UpdateCartItem(req.UserID, itemID, req.Quantity)
+	writeJson(writer, http.StatusOK, cart)
+}
+// DELETE 
+func (handler *Handler) DeleteCartItem(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodDelete {
+		http.Error(writer, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	itemIDStr := strings.TrimPrefix(request.URL.Path, "/user/cart/items/")
+	itemID, err := strconv.Atoi(itemIDStr)
+	if err != nil {
+		http.Error(writer, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		UserID int `json:"user_id"`
+	}
+
+	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+		http.Error(writer, "Invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	found, _ := handler.store.RemoveCartItem(req.UserID, itemID)
+	if !found {
+		http.Error(writer, "Item not found in cart", http.StatusNotFound)
+		return
+	}
+
+	writer.WriteHeader(http.StatusNoContent)
+}
+
+// 3) POST 
+func (handler *Handler) CreateUserOrderFromCart(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		http.Error(writer, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	key := request.Header.Get("Idempotency-Key")
+	if key == "" {
+		http.Error(writer, "Idempotency-Key header missing", http.StatusBadRequest)
+		return
+	}
+
+	bodyBytes, err := io.ReadAll(request.Body)
+	if err != nil {
+		http.Error(writer, "Error reading request body", http.StatusBadRequest)
+		return
+	}
+	bodyStr := string(bodyBytes)
+
+	if rec, exists := handler.store.GetIdempotencyRecord(key); exists {
+		if rec.RequestBody != bodyStr {
+			http.Error(writer, "Idempotency key reused with different body", http.StatusConflict)
+			return
+		}
+
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(rec.StatusCode)
+		writer.Write(rec.Response)
+		return
+	}
+
+	var req struct {
+		UserID int `json:"user_id"`
+	}
+	if err := json.Unmarshal(bodyBytes, &req); err != nil {
+		http.Error(writer, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	cart := handler.store.GetCart(req.UserID)
+	if cart == nil || len(cart.Items) == 0 {
+		http.Error(writer, "Cart is empty", http.StatusBadRequest)
+		return
+	}
+
+	lineItems := []models.LineItem{}
+	total := 0
+
+	for _, cItem := range cart.Items {
+		item := handler.store.GetItem(cItem.ItemID)
+		if item == nil {
+			http.Error(writer, "Item not found in catalog", http.StatusBadRequest)
+			return
+		}
+		itemTotal := item.Price * cItem.Quantity
+		total += itemTotal
+		lineItems = append(lineItems, models.LineItem{
+			ItemID:   item.ID,
+			Quantity: cItem.Quantity,
+			Price:    item.Price,
+		})
+	}
+
+	payFunc := handler.PaymentFunc
+	if payFunc == nil {
+		payFunc = func() error { return processPaymentWithRetry(3, 100*time.Millisecond) }
+	}
+
+	if err := payFunc(); err != nil {
+		respBody := []byte(`{"error":"Payment failed"}`)
+		handler.store.SaveIdempotencyRecord(key, bodyStr, http.StatusPaymentRequired, respBody)
+
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusPaymentRequired)
+		writer.Write(respBody)
+		return
+	}
+
+	order := handler.store.CreateOrder(req.UserID, lineItems, total, "paid")
+	handler.store.ClearCart(req.UserID)
+
+	respBody, _ := json.Marshal(order)
+	handler.store.SaveIdempotencyRecord(key, bodyStr, http.StatusCreated, respBody)
+
+	writer.Header().Set("Content-Type", "application/json")
+	writer.WriteHeader(http.StatusCreated)
+	writer.Write(respBody)
+}
+
 func writeJson(writer http.ResponseWriter, statusCode int, data any) {
 	writer.Header().Add("Content-Type", "application/json")
 	writer.WriteHeader(statusCode)
@@ -265,9 +451,6 @@ func writeJson(writer http.ResponseWriter, statusCode int, data any) {
 }
 
 // for Exercise 1  CreateOrder was added
-
 // for Exercise 2  GetUserOrders was added
-
 // for Exercise 3 mockPayment and processPaymentWithRetry were added
-
 // for Exercise 4 CacheEntry, HandlerWithCache, NewHandlerWithCache, and GetItems (with cache/query params/sorting) were added

@@ -54,3 +54,72 @@ checkout-api/
 ## License
 
 Internal — Xsolla School use only.
+
+## Resources used while doing task:
+
+https://www.youtube.com/watch?v=N9LhKjPibuU&t=3s
+https://www.youtube.com/watch?v=4LugRtLO_jg&t=306s
+
+ 
+ ## Curl Examples
+
+ # Patch
+
+ curl -i -X PATCH http://localhost:8080/user/cart/items/1 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "user_id": 1,
+    "quantity": 3
+  }'
+
+# Invalid Quantity
+ curl -i -X PATCH http://localhost:8080/user/cart/items/1 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "user_id": 1,
+    "quantity": 0
+  }'
+
+# Delete
+
+curl -i -X DELETE http://localhost:8080/user/cart/items/1 \
+  -H "Content-Type: application/json" \
+  -d '{
+    "user_id": 1
+  }'
+
+# Post
+
+curl -i -X POST http://localhost:8080/user/orders \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-key-100" \
+  -d '{
+    "user_id": 1
+  }'
+
+# Retry with the same idempotency key
+
+curl -i -X POST http://localhost:8080/user/orders \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-key-100" \
+  -d '{
+    "user_id": 1
+  }'
+
+
+# Missing Idempotency Key(Bad request)
+
+curl -i -X POST http://localhost:8080/user/orders \
+  -H "Content-Type: application/json" \
+  -d '{
+    "user_id": 1
+  }'
+
+# Fine-Grained Control: Idempotency key control(409 Conflict)
+
+curl -i -X POST http://localhost:8080/user/orders \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: order-key-100" \
+  -d '{
+    "user_id": 2
+  }'
