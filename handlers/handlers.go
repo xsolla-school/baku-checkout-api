@@ -274,7 +274,7 @@ func (h *Handler) UpdateQuantity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Quantity < 0 {
+	if req.Quantity <= 0 {
 		http.Error(w, "invalid quantity", http.StatusBadRequest)
 		return
 	}
@@ -420,7 +420,7 @@ func makeMockPayment() string {
 func calculateTotal(items []*models.LineItem) int {
 	total := 0
 	for _, item := range items {
-		total += item.Quantity
+		total = total + (item.Quantity * item.Price)
 	}
 	return total
 }

@@ -11,9 +11,9 @@ import (
 
 func main() {
 	s := store.NewStore()
-	s.StartCleanupCart(5*time.Second, 30*time.Minute)
+	s.StartCleanupCart(5*time.Minute, 30*time.Minute)
 	idempotencyKeyStore := store.NewIdempotencyKeyStore()
-	idempotencyKeyStore.StartCleanup(10*time.Second, 3*time.Second)
+	idempotencyKeyStore.StartCleanup(1*time.Hour, 24*time.Hour)
 	h := handlers.NewHandler(s, idempotencyKeyStore)
 
 	http.HandleFunc("/user/cart",
