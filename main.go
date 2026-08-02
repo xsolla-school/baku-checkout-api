@@ -18,6 +18,28 @@ func main() {
 	http.HandleFunc("/items/", handler.GetItemById)
 	http.HandleFunc("/orders", handler.CreateOrder)
 	http.HandleFunc("/users/", handler.GetUserOrders)
+	http.HandleFunc("/user/order", handler.PlaceOrder)
+	http.HandleFunc("/user/cart", func(writer http.ResponseWriter, request *http.Request) {
+		switch request.Method {
+		case http.MethodGet:
+			handler.GetUserCart(writer, request)
+		case http.MethodPost:
+			handler.CreateUserCartAndAddItems(writer, request)
+		default:
+			http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+		}
+
+	})
+	http.HandleFunc("/user/cart/items/", func(writer http.ResponseWriter, request *http.Request) {
+		switch request.Method {
+		case http.MethodPatch:
+			handler.UpdateQuantityOfCartItem(writer, request)
+		case http.MethodDelete:
+			handler.RemoveItemFromCart(writer, request)
+		default:
+			http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
 	ProcessPayment(23407, 3)
 	log.Fatal(http.ListenAndServe(":8080", nil))
 
