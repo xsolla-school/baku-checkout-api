@@ -3,6 +3,7 @@ BEGIN;
 CREATE TABLE items (
     id          SERIAL PRIMARY KEY,
     name        VARCHAR(255) NOT NULL,
+    category    VARCHAR(100) NOT NULL,
     description TEXT,
     price       INTEGER      NOT NULL,
     stock       INTEGER      NOT NULL DEFAULT 0,

@@ -36,6 +36,7 @@ type CartItem struct {
 }
 
 type Cart struct {
+	ID             int        `json:"id"`
 	UserID         int        `json:"user_id"`
 	CartItems      []CartItem `json:"items"`
 	LastActivityAt time.Time  `json:"-"`

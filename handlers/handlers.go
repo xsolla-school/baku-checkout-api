@@ -11,13 +11,13 @@ import (
 
 type Store interface {
 	GetItems(ctx context.Context, filterRequest models.FilterRequest) ([]*models.Item, error)
-	GetItemByID(id int) *models.Item
-	CreateCart(userID int, cartItems []models.CartItem) (*models.Cart, error)
+	GetItemByID(ctx context.Context, id int) (*models.Item, error)
+	CreateCart(ctx context.Context, userID int, cartItems []models.CartItem) (*models.Cart, error)
 	DeleteCart(userID int)
 	CreateOrder(ctx context.Context, userID int) (*models.Order, error)
 	UpdateCartItems(userID int, itemID int, quantity int) (*models.Cart, error)
 	GetOrderByID(id int) *models.Order
-	GetUserCart(userID int) *models.Cart
+	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	GetUserOrders(userID int) []*models.Order
 	CancelOrder(orderId int) error
 	UpdateStock(id int, stock int) error
@@ -73,9 +73,9 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item := h.store.GetItemByID(id)
+	item, err := h.store.GetItemByID(r.Context(), id)
 
-	if item == nil {
+	if err != nil {
 		http.Error(w, "Item not found", http.StatusNotFound)
 		return
 	}
@@ -85,6 +85,8 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
+
+	// eyni ik gonderende order yaradildi, user id e gore check olunmalidi
 
 	if r.Method != http.MethodPost {
 		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
@@ -244,7 +246,7 @@ func (h *Handler) CreateCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart, err := h.store.CreateCart(req.UserID, req.CartItems)
+	cart, err := h.store.CreateCart(r.Context(), req.UserID, req.CartItems)
 
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -268,9 +270,9 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(id)
+	cart, err := h.store.GetUserCart(r.Context(), id)
 
-	if cart == nil {
+	if err != nil {
 		http.Error(w, "Cart not found", http.StatusNotFound)
 		return
 	}
@@ -279,6 +281,9 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdateCartItems(w http.ResponseWriter, r *http.Request) {
+
+	// itemi 0 lamaq olmur
+
 	if r.Method != http.MethodPatch {
 		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
 		return

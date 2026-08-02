@@ -1,14 +1,14 @@
 BEGIN;
 
-INSERT INTO items (name, description, price, stock) VALUES
-    ('Xsolla T-Shirt',     'Classic cotton tee with Xsolla logo. Unisex fit.',         2500,  120),
-    ('Developer Hoodie',   'Heavyweight pullover hoodie. Perfect for late-night PRs.',  6000,   45),
-    ('Sticker Pack',       '10-pack of Xsolla and open-source themed stickers.',         500,  300),
-    ('Mechanical Keyboard','Tenkeyless, Cherry MX Brown switches. USB-C.',             18000,   18),
-    ('Laptop Stand',       'Aluminium adjustable stand. Folds flat for travel.',        4500,   60),
-    ('USB-C Hub',          '7-in-1 hub: HDMI 4K, 3× USB-A, SD, microSD, PD.',         3200,   75),
-    ('Notebook (A5)',      'Dot-grid, 200 pages, lay-flat binding.',                    1200,  200),
-    ('Cable Organiser',    'Leather magnetic cable ties, pack of 6.',                    800,  150);
+INSERT INTO items (name, description, category, price, stock) VALUES
+    ('Xsolla T-Shirt',     'Classic cotton tee with Xsolla logo. Unisex fit.',   'Clothes'    ,  2500,  120),
+    ('Developer Hoodie',   'Heavyweight pullover hoodie. Perfect for late-night PRs.', 'Clothes', 6000,   45),
+    ('Sticker Pack',       '10-pack of Xsolla and open-source themed stickers.', 'Sticker'  ,      500,  300),
+    ('Mechanical Keyboard','Tenkeyless, Cherry MX Brown switches. USB-C.',    'Electronics'   ,      18000,   18),
+    ('Laptop Stand',       'Aluminium adjustable stand. Folds flat for travel.', 'Electronics' ,      4500,   60),
+    ('USB-C Hub',          '7-in-1 hub: HDMI 4K, 3× USB-A, SD, microSD, PD.',  'Electronics'  ,     3200,   75),
+    ('Notebook (A5)',      'Dot-grid, 200 pages, lay-flat binding.',       'Electronics'      ,       1200,  200),
+    ('Cable Organiser',    'Leather magnetic cable ties, pack of 6.',      'Electronics'      ,        800,  150);
 
 -- Order 1: paid — user 1 bought a T-shirt and a sticker pack
 INSERT INTO orders (user_id, total, status) VALUES (1, 3000, 'paid');

@@ -2,6 +2,7 @@ package main
 
 import (
 	"checkout-api/handlers"
+	"checkout-api/service"
 	"checkout-api/store"
 	"context"
 	"fmt"
@@ -27,12 +28,12 @@ func main() {
 	}
 	fmt.Println("successfully connected to db")
 
-	// s := store.NewInMemStore()
 	postgresStore := store.NewPostgresStore(conn)
-	h := handlers.NewHandler(postgresStore)
+	svc := service.NewService(postgresStore)
+	h := handlers.NewHandler(svc)
 
-	newStore := store.NewStore()
-	newStore.StartCartCleanupJob()
+	//newStore := store.NewStore()
+	//newStore.StartCartCleanupJob()
 
 	//handler := handlers.NewHandler(newStore)
 
@@ -50,6 +51,8 @@ func main() {
 	mux.HandleFunc("POST /user/cart", h.CreateCart)
 	mux.HandleFunc("GET /user/cart", h.GetUserCart)
 	mux.HandleFunc("PATCH /user/cart/items/{id}", h.UpdateCartItems)
+
+	mux.HandleFunc("DELETE /user/cart", h.DeleteCart)
 
 	registerDocsRoutes(mux)
 
