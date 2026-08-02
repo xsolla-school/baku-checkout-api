@@ -266,6 +266,40 @@ func (store *Store) UpdateCartItemQuantity(userID int, itemID int, quantity int)
 		return nil, errors.New("cart not found for this user id")
 	}
 
+	// if quantity is 0, remove item from cart
+	if quantity == 0 {
+		filteredItems := make([]models.LineItem, 0, len(userCart.Items))
+		isItemFoundInCart := false
+
+		for index := 0; index < len(userCart.Items); index++ {
+			currentItem := userCart.Items[index]
+			if currentItem.ItemID == itemID {
+				isItemFoundInCart = true
+				continue
+			}
+			filteredItems = append(filteredItems, currentItem)
+		}
+
+		if !isItemFoundInCart {
+			return nil, errors.New("item not found in user cart")
+		}
+
+		userCart.Items = filteredItems
+
+		// if last item in the cart is removed, delete the cart
+		if len(userCart.Items) == 0 {
+			delete(store.Cart, userID)
+			return &models.Cart{
+				ID:     userID,
+				UserID: userID,
+				Items:  []models.LineItem{},
+			}, nil
+		}
+
+		userCart.UpdatedAt = time.Now()
+		return userCart, nil
+	}
+
 	isItemFoundInCart := false
 	for i := 0; i < len(userCart.Items); i++ {
 		if userCart.Items[i].ItemID == itemID {
@@ -389,6 +423,7 @@ func (store *Store) CompleteIdempotencyRecord(record *models.IdempotencyRecord, 
 	}
 }
 
+// checks if the cart is expired, the ttl is 30 mins
 func (store *Store) isCartExpired(cart *models.Cart, currentTime time.Time) bool {
 	return cart != nil && !cart.UpdatedAt.IsZero() && currentTime.Sub(cart.UpdatedAt) > cartInactivityTimeout
 }

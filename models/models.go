@@ -46,7 +46,7 @@ type IdempotencyRecord struct {
 	Finished     chan struct{} `json:"-"`
 }
 
-// idempotency status
+
 
 const (
 	IdempotencyReserved   = "reserved"

@@ -52,9 +52,84 @@ checkout-api/
 ```
 
 
-## API Verification & curl Examples
+## API Verification: curl and Postman Examples
 
-### 0. Prerequisite: Create a Cart First
+### 0. List Items (`GET /items`)
+Returns all available items as JSON. You can also filter by category and sort by price.
+
+```bash
+curl -i "http://localhost:8080/items?category=Electronics&sort=price"
+```
+
+Postman example:
+- Method: `GET`
+- URL: `http://localhost:8080/items?category=Electronics&sort=price`
+- Body: none
+
+---
+
+### 1. Get Item by ID (`GET /items/{id}`)
+Returns one item by ID.
+
+```bash
+curl -i http://localhost:8080/items/1
+```
+
+Postman example:
+- Method: `GET`
+- URL: `http://localhost:8080/items/1`
+- Body: none
+
+---
+
+### 2. Create Direct Order (`POST /orders`)
+Creates an order directly from the request body. This endpoint does not use the user's cart or `Idempotency-Key`.
+
+```bash
+curl -i -X POST http://localhost:8080/orders \
+  -H "Content-Type: application/json" \
+  -d '{
+    "user_id": 1,
+    "items": [
+      {"item_id": 1, "quantity": 1},
+      {"item_id": 2, "quantity": 2}
+    ]
+  }'
+```
+
+Postman example:
+- Method: `POST`
+- URL: `http://localhost:8080/orders`
+- Headers: `Content-Type: application/json`
+- Body: raw JSON
+
+```json
+{
+  "user_id": 1,
+  "items": [
+    {"item_id": 1, "quantity": 1},
+    {"item_id": 2, "quantity": 2}
+  ]
+}
+```
+
+---
+
+### 3. Get User Orders (`GET /users/{id}/orders`)
+Returns all orders for a user.
+
+```bash
+curl -i http://localhost:8080/users/1/orders
+```
+
+Postman example:
+- Method: `GET`
+- URL: `http://localhost:8080/users/1/orders`
+- Body: none
+
+---
+
+### 4. Create a Cart First
 Before updating or deleting cart items or placing an order, create a cart for User 1:
 
 ```bash
@@ -69,9 +144,25 @@ curl -i -X POST http://localhost:8080/cart \
   }'
 ```
 
+Postman example:
+- Method: `POST`
+- URL: `http://localhost:8080/cart`
+- Headers: `Content-Type: application/json`
+- Body: raw JSON
+
+```json
+{
+  "user_id": 1,
+  "items": [
+    {"item_id": 1, "quantity": 2},
+    {"item_id": 2, "quantity": 1}
+  ]
+}
+```
+
 ---
 
-### 1. Update Cart Item Quantity (`PATCH /user/cart/items/{id}`)
+### 5. Update Cart Item Quantity (`PATCH /user/cart/items/{id}`)
 This example updates quantity of Item 1 to 3 for User 1. Returns HTTP 200 OK with the updated cart JSON.
 
 ```bash
@@ -83,9 +174,22 @@ curl -i -X PATCH http://localhost:8080/user/cart/items/1 \
   }'
 ```
 
+Postman example:
+- Method: `PATCH`
+- URL: `http://localhost:8080/user/cart/items/1`
+- Headers: `Content-Type: application/json`
+- Body: raw JSON
+
+```json
+{
+  "user_id": 1,
+  "quantity": 3
+}
+```
+
 ---
 
-### 2. Delete Cart Item (`DELETE /user/cart/items/{id}`)
+### 6. Delete Cart Item (`DELETE /user/cart/items/{id}`)
 This example removes Item 1 from User 1's cart. Returns HTTP 204 No Content. (If the last item in the cart is deleted, the entire cart is deleted).
 
 ```bash
@@ -96,9 +200,21 @@ curl -i -X DELETE http://localhost:8080/user/cart/items/1 \
   }'
 ```
 
+Postman example:
+- Method: `DELETE`
+- URL: `http://localhost:8080/user/cart/items/1`
+- Headers: `Content-Type: application/json`
+- Body: raw JSON
+
+```json
+{
+  "user_id": 1
+}
+```
+
 ---
 
-### 3. Place Order — Missing Idempotency-Key (Returns HTTP 400)
+### 7. Place Order — Missing Idempotency-Key (Returns HTTP 400)
 Attempting to place an order without the required header will fail with HTTP 400 Bad Request.
 
 ```bash
@@ -109,9 +225,21 @@ curl -i -X POST http://localhost:8080/user/orders \
   }'
 ```
 
+Postman example:
+- Method: `POST`
+- URL: `http://localhost:8080/user/orders`
+- Headers: `Content-Type: application/json`
+- Body: raw JSON
+
+```json
+{
+  "user_id": 1
+}
+```
+
 ---
 
-### 4. Place Order — Success with Idempotency-Key (Returns HTTP 201)
+### 8. Place Order — Success with Idempotency-Key (Returns HTTP 201)
 Places an order from the user's cart. Returns HTTP 201 Created and deletes the cart upon successful payment.
 
 ```bash
@@ -123,9 +251,21 @@ curl -i -X POST http://localhost:8080/user/orders \
   }'
 ```
 
+Postman example:
+- Method: `POST`
+- URL: `http://localhost:8080/user/orders`
+- Headers: `Idempotency-Key: order-key-abc-123`, `Content-Type: application/json`
+- Body: raw JSON
+
+```json
+{
+  "user_id": 1
+}
+```
+
 ---
 
-### 5. Place Order — Retry with Same Idempotency-Key (Cached Response)
+### 9. Place Order — Retry with Same Idempotency-Key (Cached Response)
 Executing the exact same command again returns the cached response (cached for 24h) without re-processing the order or payment.
 
 ```bash
@@ -136,9 +276,22 @@ curl -i -X POST http://localhost:8080/user/orders \
     "user_id": 1
   }'
 ```
+
+Postman example:
+- Method: `POST`
+- URL: `http://localhost:8080/user/orders`
+- Headers: `Idempotency-Key: order-key-abc-123`, `Content-Type: application/json`
+- Body: raw JSON
+
+```json
+{
+  "user_id": 1
+}
+```
+
 ---
 
-### 6. Place Order — Same Idempotency-Key With Different Body (Returns HTTP 409)
+### 10. Place Order — Same Idempotency-Key With Different Body (Returns HTTP 409)
 
 Reusing an `Idempotency-Key` with a different request body returns HTTP 409 Conflict.
 
@@ -150,6 +303,19 @@ curl -i -X POST http://localhost:8080/user/orders \
     "user_id": 2
   }'
 ```
+
+Postman example:
+- Method: `POST`
+- URL: `http://localhost:8080/user/orders`
+- Headers: `Idempotency-Key: order-key-abc-123`, `Content-Type: application/json`
+- Body: raw JSON
+
+```json
+{
+  "user_id": 2
+}
+```
+
 ---
 
 ## License

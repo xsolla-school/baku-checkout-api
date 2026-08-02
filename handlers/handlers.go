@@ -383,8 +383,8 @@ func (handler *Handler) UpdateCartItemQuantity(responseWriter http.ResponseWrite
 	// Extract the item ID string from the URL path: "/user/cart/items/1" -> "1"
 	itemIDString := strings.TrimPrefix(request.URL.Path, "/user/cart/items/")
 	itemID, conversionError := strconv.Atoi(itemIDString)
-	if conversionError != nil {
-		http.Error(responseWriter, "Invalid item ID in URL path", http.StatusBadRequest)
+	if conversionError != nil || itemID <= 0 {
+		http.Error(responseWriter, "invalid item id", http.StatusBadRequest)
 		return
 	}
 
@@ -395,9 +395,14 @@ func (handler *Handler) UpdateCartItemQuantity(responseWriter http.ResponseWrite
 		return
 	}
 
-	// Rule: quantity <= 0 -> 400
-	if requestBody.Quantity <= 0 {
-		http.Error(responseWriter, "Quantity must be greater than zero", http.StatusBadRequest)
+	if requestBody.UserID <= 0 {
+		http.Error(responseWriter, "invalid user id", http.StatusBadRequest)
+		return
+	}
+
+	// quantity < 0 is invalid
+	if requestBody.Quantity < 0 {
+		http.Error(responseWriter, "invalid quantity", http.StatusBadRequest)
 		return
 	}
 
@@ -424,8 +429,8 @@ func (handler *Handler) DeleteCartItem(responseWriter http.ResponseWriter, reque
 
 	itemIDString := strings.TrimPrefix(request.URL.Path, "/user/cart/items/")
 	itemID, conversionError := strconv.Atoi(itemIDString)
-	if conversionError != nil {
-		http.Error(responseWriter, "Invalid item ID in the URL path", http.StatusBadRequest)
+	if conversionError != nil || itemID <= 0 {
+		http.Error(responseWriter, "invalid item id", http.StatusBadRequest)
 		return
 	}
 
@@ -433,6 +438,11 @@ func (handler *Handler) DeleteCartItem(responseWriter http.ResponseWriter, reque
 	decodeError := json.NewDecoder(request.Body).Decode(&requestBody)
 	if decodeError != nil {
 		http.Error(responseWriter, "Invalid JSON request body", http.StatusBadRequest)
+		return
+	}
+
+	if requestBody.UserID <= 0 {
+		http.Error(responseWriter, "invalid user id", http.StatusBadRequest)
 		return
 	}
 
