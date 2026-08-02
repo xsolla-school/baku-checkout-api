@@ -34,7 +34,7 @@ func NewStore() *Store {
 		Name:        "Laptop",
 		Category:    "Electronics",
 		Description: "Laptop",
-		Price:       120000,
+		Price:       1000,
 		StockSize:   100,
 	}
 	store.Items[2] = &models.Item{
@@ -42,7 +42,7 @@ func NewStore() *Store {
 		Name:        "Mouse",
 		Category:    "Electronics",
 		Description: "Mouse",
-		Price:       2500,
+		Price:       200,
 		StockSize:   100,
 	}
 	store.Items[3] = &models.Item{
@@ -50,7 +50,7 @@ func NewStore() *Store {
 		Name:        "Keyboard",
 		Category:    "Electronics",
 		Description: "Keyboard",
-		Price:       8000,
+		Price:       500,
 		StockSize:   100,
 	}
 
@@ -101,42 +101,59 @@ func (store *Store) GetUserOrders(userID int) []*models.LineItem {
 
 func (store *Store) CreateUserCart(cart *models.Cart) {
 	store.Carts[cart.UserID] = cart
+	store.Users = append(store.Users, cart.UserID)
 }
 
 func (store *Store) GetUserCart(userID int) *models.Cart {
-	if c, ok := store.Carts[userID]; ok {
+	if c, ok := store.Carts[userID]; ok && c.UpdatedAt.Add(30*time.Minute).After(time.Now()) {
 		return c
 	}
+	delete(store.Carts, userID)
 	return nil
 }
 
-func (store *Store) UpdateQuantityOfCartItem(userID int, itemID int, quantity int) *models.Cart {
+func (store *Store) UpdateQuantityOfCartItem(userID int, itemID int, quantity int) (*models.Cart, int) {
 	c := store.GetUserCart(userID)
 	if c == nil {
-		return nil
+		return nil, 0
+	}
+	if !store.CheckIfItemExists(userID, itemID) {
+		return nil, 1
 	}
 	for i, item := range c.Items {
 		if item.ItemID == itemID {
+			if c.Items[i].Quantity > quantity {
+				c.Total += (quantity - c.Items[i].Quantity) * c.Items[i].Price
+			} else {
+				c.Total -= (c.Items[i].Quantity - quantity) * c.Items[i].Price
+			}
 			c.Items[i].Quantity = quantity
 		}
 	}
-	return c
+	c.UpdatedAt = time.Now()
+	return c, 2
 }
 
-func (store *Store) RemoveItemFromCart(userID int, itemID int) bool {
-	c, ok := store.Carts[userID]
-	if !ok {
-		return false
+func (store *Store) RemoveItemFromCart(userID int, itemID int) int {
+	cart := store.GetUserCart(userID)
+	if cart == nil {
+		return 0
 	}
-	for i, item := range c.Items {
+	lenItems := len(cart.Items)
+	for i, item := range cart.Items {
 		if item.ItemID == itemID {
-			c.Items = slices.Delete(c.Items, i, i+1)
+			cart.Total -= item.Price * item.Quantity
+			cart.Items = slices.Delete(cart.Items, i, i+1)
 		}
 	}
-	if len(c.Items) == 0 {
+	if len(cart.Items) == lenItems {
+		return 1
+	}
+	cart.UpdatedAt = time.Now()
+	if len(cart.Items) == 0 {
 		delete(store.Carts, userID)
 	}
-	return true
+	return 2
 }
 
 func (store *Store) PlaceOrder(key string, userID int) *models.Cart {
@@ -146,6 +163,7 @@ func (store *Store) PlaceOrder(key string, userID int) *models.Cart {
 	}
 	delete(store.Carts, userID)
 	store.IdempotencyKeys[key] = models.IdempotencyKey{Body: cart, Time: time.Now()}
+	store.CreateOrder(userID, cart.Items, 0, "paid")
 	return cart
 }
 
@@ -163,4 +181,18 @@ func (store *Store) CheckIdempotencyKey(key string) int {
 func (store *Store) GetCachedData(key string) *models.Cart {
 	ik, _ := store.IdempotencyKeys[key]
 	return ik.Body
+}
+
+func (store *Store) CheckIfItemExists(userID int, itemID int) bool {
+	cart := store.GetUserCart(userID)
+	if cart == nil {
+		return false
+	}
+	items := cart.Items
+	for _, item := range items {
+		if item.ItemID == itemID {
+			return true
+		}
+	}
+	return false
 }

@@ -29,9 +29,11 @@ type Order struct {
 }
 
 type Cart struct {
-	ID     string     `json:"id"`
-	UserID int        `json:"user_id"`
-	Items  []LineItem `json:"items"`
+	ID        string     `json:"id"`
+	UserID    int        `json:"user_id"`
+	Items     []LineItem `json:"items"`
+	Total     int        `json:"total"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 type IdempotencyKey struct {

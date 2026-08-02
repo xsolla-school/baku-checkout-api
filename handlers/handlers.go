@@ -24,8 +24,8 @@ type ItemStore interface {
 	GetUserOrders(id int) []*models.LineItem
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(id int) *models.Cart
-	UpdateQuantityOfCartItem(userID int, itemID int, quantity int) *models.Cart
-	RemoveItemFromCart(userID int, itemID int) bool
+	UpdateQuantityOfCartItem(userID int, itemID int, quantity int) (*models.Cart, int)
+	RemoveItemFromCart(userID int, itemID int) int
 	PlaceOrder(key string, userID int) *models.Cart
 	CheckIdempotencyKey(key string) int
 	GetCachedData(key string) *models.Cart
@@ -284,6 +284,7 @@ func (handler *Handler) CreateUserCartAndAddItems(writer http.ResponseWriter, re
 		return
 	}
 
+	var totalPrice int
 	orderItems := make([]models.LineItem, 0, len(req.Items))
 	for _, item := range req.Items {
 		storeItem := handler.itemStore.GetItem(item.ItemID)
@@ -296,12 +297,15 @@ func (handler *Handler) CreateUserCartAndAddItems(writer http.ResponseWriter, re
 			Quantity: item.Quantity,
 			Price:    storeItem.Price,
 		})
+		totalPrice += item.Quantity * storeItem.Price
 	}
 
 	userCart := &models.Cart{
-		ID:     fmt.Sprintf("cart_%d", time.Now().UnixNano()),
-		UserID: req.UserID,
-		Items:  orderItems,
+		ID:        fmt.Sprintf("cart_%d", time.Now().UnixNano()),
+		UserID:    req.UserID,
+		Items:     orderItems,
+		Total:     totalPrice,
+		UpdatedAt: time.Now(),
 	}
 
 	handler.itemStore.CreateUserCart(userCart)
@@ -328,12 +332,17 @@ func (handler *Handler) UpdateQuantityOfCartItem(writer http.ResponseWriter, req
 	userID := updateQuantityRequest.UserID
 	quantity := updateQuantityRequest.Quantity
 
-	cart := handler.itemStore.UpdateQuantityOfCartItem(userID, itemID, quantity)
-	if cart == nil {
+	cart, condition := handler.itemStore.UpdateQuantityOfCartItem(userID, itemID, quantity)
+	switch condition {
+	case 0:
 		http.Error(writer, fmt.Sprintf("Cart not found with userID %d", userID), http.StatusNotFound)
 		return
+	case 1:
+		http.Error(writer, fmt.Sprintf("Item not found with userID %d", itemID), http.StatusNotFound)
+		return
+	case 2:
+		writeJson(writer, http.StatusOK, cart)
 	}
-	writeJson(writer, http.StatusOK, cart)
 }
 
 func (handler *Handler) RemoveItemFromCart(writer http.ResponseWriter, request *http.Request) {
@@ -357,12 +366,16 @@ func (handler *Handler) RemoveItemFromCart(writer http.ResponseWriter, request *
 	}
 
 	userID := removeItemFromCartRequest.UserID
-	if !handler.itemStore.RemoveItemFromCart(userID, itemID) {
+	switch handler.itemStore.RemoveItemFromCart(userID, itemID) {
+	case 0:
 		http.Error(writer, fmt.Sprintf("User not found with userID %d", userID), http.StatusNotFound)
 		return
+	case 1:
+		http.Error(writer, fmt.Sprintf("Item not found with itemID %d", itemID), http.StatusNotFound)
+		return
+	case 2:
+		writeJson(writer, http.StatusNoContent, nil)
 	}
-
-	writeJson(writer, http.StatusNoContent, nil)
 }
 
 func (handler *Handler) PlaceOrder(writer http.ResponseWriter, request *http.Request) {
@@ -390,7 +403,7 @@ func (handler *Handler) PlaceOrder(writer http.ResponseWriter, request *http.Req
 	case 0, 1:
 		placedOrder := handler.itemStore.PlaceOrder(idempotencyKey, userID)
 		if placedOrder == nil {
-			http.Error(writer, fmt.Sprintf("Cart not found with userID %d", userID), http.StatusNotFound)
+			http.Error(writer, fmt.Sprintf("Cart not found with itemID %d", userID), http.StatusNotFound)
 			return
 		}
 		writeJson(writer, http.StatusCreated, placedOrder)
