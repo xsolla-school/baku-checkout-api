@@ -146,6 +146,7 @@ func (s *Store) GetOrdersByUserID(userID int) []*models.Order {
 
 // Cart Methods
 func (s *Store) CreateUserCart(cart *models.Cart) {
+	cart.UpdatedAt = time.Now()
 	s.carts[cart.UserID] = cart
 }
 
@@ -154,7 +155,7 @@ func (s *Store) GetUserCart(userID int) *models.Cart {
 	if !ok {
 		return nil
 	}
-	if time.Since(c.UpdatedAt) > 30*time.Minute {
+	if c.UpdatedAt.IsZero() || time.Since(c.UpdatedAt) > 30*time.Minute {
 		delete(s.carts, userID)
 		return nil
 	}

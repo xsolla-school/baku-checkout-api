@@ -54,6 +54,34 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	queryParams := r.URL.Query()
+
+	allowedParams := map[string]bool{"category": true, "sort": true}
+	for param := range queryParams {
+		if !allowedParams[param] {
+			http.Error(w, fmt.Sprintf("Unknown query parameter: '%s'", param), http.StatusBadRequest)
+			return
+		}
+	}
+
+	categoryQuery := queryParams.Get("category")
+	sortQuery := queryParams.Get("sort")
+
+	validCategories := map[string]bool{
+		"electronics": true,
+		"mechanics":   true,
+	}
+
+	if categoryQuery != "" && !validCategories[categoryQuery] {
+		http.Error(w, fmt.Sprintf("Invalid category parameter value: '%s'", categoryQuery), http.StatusBadRequest)
+		return
+	}
+
+	if sortQuery != "" && sortQuery != "price" {
+		http.Error(w, fmt.Sprintf("Invalid sort parameter value: '%s'", sortQuery), http.StatusBadRequest)
+		return
+	}
+
 	rawItems := h.store.GetItems()
 	var allItems []models.Item
 	for _, item := range rawItems {
@@ -61,9 +89,6 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 			allItems = append(allItems, *item)
 		}
 	}
-
-	categoryQuery := r.URL.Query().Get("category")
-	sortQuery := r.URL.Query().Get("sort")
 
 	var filteredItems []models.Item
 	if categoryQuery != "" {
@@ -82,8 +107,9 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
-	writeJSON(w, http.StatusOK, filteredItems)
+	json.NewEncoder(w).Encode(filteredItems)
 }
 
 func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
