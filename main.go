@@ -65,5 +65,5 @@ func ProcessPayment(amount int, maxRetryCount int) {
 		}
 		return
 	}
-	fmt.Printf("payment failed after %d attempts\n", maxRetryCount)
+	fmt.Printf("Payment failed after %d attempts\n", maxRetryCount)
 }
