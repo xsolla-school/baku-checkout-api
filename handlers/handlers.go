@@ -297,11 +297,6 @@ func (handler *Handler) CreateUserCartandAddItems(writer http.ResponseWriter, re
 		return
 	}
 
-	if handler.itemStore.GetUserCart(req.UserID) != nil {
-		http.Error(writer, "cart already exists for this user", http.StatusConflict)
-		return
-	}
-
 	var cartItems []models.LineItem
 	for _, itemReq := range req.ItemIDs {
 		if itemReq.Quantity <= 0 {
@@ -330,7 +325,11 @@ func (handler *Handler) CreateUserCartandAddItems(writer http.ResponseWriter, re
 	}
 
 	handler.itemStore.CreateUserCart(userCart)
-	writeJson(writer, http.StatusCreated, userCart)
+	finalCart := handler.itemStore.GetUserCart(req.UserID)
+	if finalCart == nil {
+		finalCart = userCart
+	}
+	writeJson(writer, http.StatusCreated, finalCart)
 }
 
 //  handler for getting  cart by user id, for GET /cart?user_id={user_id}
@@ -342,6 +341,10 @@ func (handler *Handler) GetUserCart(writer http.ResponseWriter, request *http.Re
 	}
 
 	userIDStr := request.URL.Query().Get("user_id")
+	if userIDStr == "" && strings.HasPrefix(request.URL.Path, "/cart/users/") {
+		userIDStr = strings.TrimPrefix(request.URL.Path, "/cart/users/")
+	}
+
 	if userIDStr == "" {
 		http.Error(writer, "user_id is required", http.StatusBadRequest)
 		return

@@ -231,10 +231,38 @@ func (store *Store) CreateUserCart(cart *models.Cart) {
 	store.mutex.Lock()
 	defer store.mutex.Unlock()
 
+	currentTime := time.Now()
 	if cart.UpdatedAt.IsZero() {
-		cart.UpdatedAt = time.Now()
+		cart.UpdatedAt = currentTime
 	}
-	store.Cart[cart.UserID] = cart
+
+	existingCart, isCartFound := store.Cart[cart.UserID]
+	if !isCartFound || store.isCartExpired(existingCart, currentTime) {
+		store.Cart[cart.UserID] = cart
+		return
+	}
+
+	// if cart already exists, add or update items in existing cart
+	for _, newItem := range cart.Items {
+		isItemFoundInCart := false
+		for index := 0; index < len(existingCart.Items); index++ {
+			if existingCart.Items[index].ItemID == newItem.ItemID {
+				existingCart.Items[index].Quantity += newItem.Quantity
+				storeItem := store.Items[newItem.ItemID]
+				if storeItem != nil {
+					existingCart.Items[index].Price = storeItem.Price * existingCart.Items[index].Quantity
+				}
+				isItemFoundInCart = true
+				break
+			}
+		}
+
+		if !isItemFoundInCart {
+			existingCart.Items = append(existingCart.Items, newItem)
+		}
+	}
+
+	existingCart.UpdatedAt = currentTime
 }
 
 func (store *Store) GetUserCart(userID int) *models.Cart {
@@ -301,12 +329,12 @@ func (store *Store) UpdateCartItemQuantity(userID int, itemID int, quantity int)
 	}
 
 	isItemFoundInCart := false
-	for i := 0; i < len(userCart.Items); i++ {
-		if userCart.Items[i].ItemID == itemID {
-			userCart.Items[i].Quantity = quantity
+	for index := 0; index < len(userCart.Items); index++ {
+		if userCart.Items[index].ItemID == itemID {
+			userCart.Items[index].Quantity = quantity
 			storeItem := store.Items[itemID]
 			if storeItem != nil {
-				userCart.Items[i].Price = storeItem.Price * quantity
+				userCart.Items[index].Price = storeItem.Price * quantity
 			}
 			isItemFoundInCart = true
 			break
@@ -314,7 +342,16 @@ func (store *Store) UpdateCartItemQuantity(userID int, itemID int, quantity int)
 	}
 
 	if !isItemFoundInCart {
-		return nil, errors.New("item not found in user cart")
+		storeItem := store.Items[itemID]
+		if storeItem == nil {
+			return nil, errors.New("item not found in store")
+		}
+		newLineItem := models.LineItem{
+			ItemID:   itemID,
+			Quantity: quantity,
+			Price:    storeItem.Price * quantity,
+		}
+		userCart.Items = append(userCart.Items, newLineItem)
 	}
 
 	userCart.UpdatedAt = time.Now()

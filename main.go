@@ -14,7 +14,17 @@ func main() {
 	http.HandleFunc("/items/", handler.GetItemByID)
 	http.HandleFunc("/orders", handler.CreateOrder)
 	http.HandleFunc("/users/", handler.GetUserOrders)
-	http.HandleFunc("/cart", handler.CreateUserCartandAddItems)
+	// handles POST /cart and GET /cart
+	http.HandleFunc("/cart", func(responseWriter http.ResponseWriter, httpRequest *http.Request) {
+		switch httpRequest.Method {
+		case http.MethodPost:
+			handler.CreateUserCartandAddItems(responseWriter, httpRequest)
+		case http.MethodGet:
+			handler.GetUserCart(responseWriter, httpRequest)
+		default:
+			http.Error(responseWriter, "Method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
 	http.HandleFunc("/cart/users/", handler.GetUserCart)
 
 	// handles PATCH /user/cart/items/{id} and DELETE /user/cart/items/{id}
