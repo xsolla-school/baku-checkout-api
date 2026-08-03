@@ -136,13 +136,22 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		total += price
 	}
 
+	const (
+		maxRetries     = 3
+		initialBackoff = 100 * time.Millisecond
+	)
+
 	status := models.OrderStatusFailed
-	for backoffWait := 100; backoffWait < 2000; backoffWait *= 2 {
+	backoff := initialBackoff
+	for attempt := 0; attempt < maxRetries; attempt++ {
 		if makeMockPayment() {
 			status = models.OrderStatusPaid
 			break
 		}
-		time.Sleep(time.Duration(backoffWait) * time.Millisecond)
+		if attempt < maxRetries-1 {
+			time.Sleep(backoff)
+			backoff *= 2
+		}
 	}
 
 	if status == models.OrderStatusPaid {
@@ -168,8 +177,8 @@ func (handler *Handler) GetOrdersByUserId(writer http.ResponseWriter, request *h
 	}
 
 	parts := strings.Split(strings.Trim(request.URL.Path, "/"), "/")
-	if len(parts) != 3 {
-		http.Error(writer, "Invalid path", http.StatusBadRequest)
+	if len(parts) != 3 || parts[0] != "users" || parts[2] != "orders" {
+		http.Error(writer, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 		return
 	}
 	idStr := parts[1]
