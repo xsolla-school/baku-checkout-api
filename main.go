@@ -1,13 +1,30 @@
 package main
 
 import (
-	"checkout-api/handlers"
-	"checkout-api/store"
+	"context"
+	"fmt"
 	"log"
 	"net/http"
+
+	"checkout-api/handlers"
+	"checkout-api/store"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func main() {
+
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	if err != nil {
+		panic(err)
+	}
+
+	err = conn.Ping(ctx)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("successfully connected to db")
 	itemStore := store.NewStore()
 	handler := handlers.NewHandler(itemStore)
 	http.HandleFunc("/items", handler.GetItems)
