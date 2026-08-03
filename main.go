@@ -55,6 +55,7 @@ func main() {
 
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)
+	http.HandleFunc("/users/sign-up", h.CreateUser)
 
 	fmt.Println("Server starting on :8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))

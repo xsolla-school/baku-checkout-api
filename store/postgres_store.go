@@ -218,3 +218,17 @@ func (s *PostgresStore) SaveIdempotency(ctx context.Context, key string, record 
 		key, record.Response, record.StatusCode, record.Expiry)
 	return err
 }
+
+func (s *PostgresStore) CreateUser(ctx context.Context, username, password string) (*models.User, error) {
+	//TODO implement me
+	sql := "INSERT INTO users (username, password) VALUES ($1, $2) RETURNING id, created_at"
+
+	var user models.User
+	err := s.conn.QueryRow(ctx, sql, username, password).Scan(&user.ID, &user.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	user.Username = username
+
+	return &user, nil
+}

@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"checkout-api/models"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // ItemStore defines the data operations the handler needs.
@@ -24,6 +26,7 @@ type ItemStore interface {
 	RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error)
 	GetIdempotency(ctx context.Context, key string) (*models.IdempotencyRecord, error)
 	SaveIdempotency(ctx context.Context, key string, record *models.IdempotencyRecord) error
+	CreateUser(ctx context.Context, username, password string) (*models.User, error)
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -77,6 +80,17 @@ type GetUserCartRequest struct {
 
 type CreateOrderFromCartRequest struct {
 	UserID int `json:"user_id"`
+}
+
+type CreateUserRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type UserResponse struct {
+	Id        int       `json:"id"`
+	Username  string    `json:"username"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // PaymentResult represents a response from the payment provider.
@@ -477,6 +491,47 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			"payment": paymentResult,
 		})
 	}
+}
+
+func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req CreateUserRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if len(req.Username) <= 3 {
+		http.Error(w, "username should be more than 3", http.StatusBadRequest)
+		return
+	}
+	if len(req.Password) <= 5 {
+		http.Error(w, "password should be more than 5", http.StatusBadRequest)
+		return
+	}
+
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("hashing error: %s", err.Error()), http.StatusInternalServerError)
+	}
+	req.Password = string(hashedPassword)
+
+	createdUser, err := h.store.CreateUser(r.Context(), req.Username, req.Password)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("database error: %s", err.Error()), http.StatusConflict)
+		return
+	}
+	userResponse := UserResponse{
+		Id:        createdUser.ID,
+		Username:  createdUser.Username,
+		CreatedAt: createdUser.CreatedAt,
+	}
+
+	writeJSON(w, http.StatusCreated, userResponse)
 }
 
 // writeJSON encodes v as JSON and writes it to the response.
