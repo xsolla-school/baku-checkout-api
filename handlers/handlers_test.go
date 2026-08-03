@@ -119,7 +119,7 @@ func TestGetUserCart(t *testing.T) {
 			userID:     "1",
 			setupCart:  false,
 			wantStatus: http.StatusOK,
-			wantBody:   `"id":"","user_id":1,"items":[]`,
+			wantBody:   `"id":0,"user_id":1,"items":[]`,
 		},
 		{
 			name:       "cart exists - returns cart with items",

@@ -3,44 +3,42 @@ package store
 import (
 	"checkout-api/models"
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// PostgresStore is an in-memory store for items and orders.
+// PostgresStore is a PostgreSQL-backed store for items, orders, and carts.
 type PostgresStore struct {
 	conn *pgx.Conn
 }
 
-// NewPostgresStore creates a Store pre-loaded with seed data.
+// NewPostgresStore creates a new PostgresStore.
 func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
-	s := &PostgresStore{
+	return &PostgresStore{
 		conn: conn,
 	}
-	return s
 }
 
 // GetItems returns all available items.
 func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
-	rows, err := s.conn.Query(ctx, "select * from items")
+	rows, err := s.conn.Query(ctx, "SELECT id, name, description, price, stock, created_at FROM items")
 	if err != nil {
-		return nil, fmt.Errorf("%w: failed to run query on GetItems", err)
+		return nil, fmt.Errorf("failed to run query on GetItems: %w", err)
 	}
 	defer rows.Close()
 
 	var items []*models.Item
 	for rows.Next() {
 		var item models.Item
-		err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
-		if err != nil {
-			// Handle the scan error, potentially breaking the loop or logging and continuing
+		if err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt); err != nil {
 			fmt.Printf("unable to scan row: %w", err)
 			return nil, fmt.Errorf("unable to scan row: %w", err)
 		}
 		items = append(items, &item)
 	}
-	if rows.Err() != nil {
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
@@ -48,37 +46,175 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 }
 
 // GetItem returns a single item by ID, or nil if not found.
-func (s *PostgresStore) GetItem(id int) *models.Item {
-	// TODO: query a single item with conn.QueryRow()
-	return nil
+func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
+	var item models.Item
+	err := s.conn.QueryRow(ctx, "SELECT id, name, description, price, stock, created_at FROM items WHERE id = $1", id).
+		Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &item, nil
 }
 
-func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
-	// TODO: create an order in a transaction
-	// Use a context.Context passed as the first argument from your method
-	// Use transaction with conn.Begin(), conn.Exec()
-	return nil
+func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin tx: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var orderID int
+	err = tx.QueryRow(ctx, "INSERT INTO orders (user_id, total, status) VALUES ($1, $2, $3) RETURNING id", userID, total, status).Scan(&orderID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to insert order: %w", err)
+	}
+
+	for _, item := range items {
+		_, err = tx.Exec(ctx, "INSERT INTO order_items (order_id, item_id, quantity, price) VALUES ($1, $2, $3, $4)", orderID, item.ItemID, item.Quantity, item.Price)
+		if err != nil {
+			return nil, fmt.Errorf("failed to insert order item: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit tx: %w", err)
+	}
+
+	return &models.Order{
+		ID:     orderID,
+		UserID: userID,
+		Items:  items,
+		Total:  total,
+		Status: status,
+	}, nil
 }
 
-func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
-	// TODO: implement
+func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	var cartID int
+	err = tx.QueryRow(ctx, "INSERT INTO carts (user_id) VALUES ($1) ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id RETURNING id", cart.UserID).Scan(&cartID)
+	if err != nil {
+		return err
+	}
+	cart.ID = cartID
+
+	_, err = tx.Exec(ctx, "DELETE FROM cart_items WHERE cart_id = $1", cartID)
+	if err != nil {
+		return err
+	}
+
+	for _, item := range cart.Items {
+		_, err = tx.Exec(ctx, "INSERT INTO cart_items (cart_id, item_id, quantity) VALUES ($1, $2, $3)", cartID, item.ItemID, item.Quantity)
+		if err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit(ctx)
 }
 
-func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
-	// TODO: implement
-	return nil
+// todo переделать в join
+func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
+	var cart models.Cart
+
+	err := s.conn.QueryRow(
+		ctx,
+		`SELECT id
+		 FROM carts
+		 WHERE user_id = $1`,
+		userID,
+	).Scan(&cart.ID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	cart.UserID = userID
+
+	rows, err := s.conn.Query(
+		ctx,
+		`SELECT
+			ci.item_id,
+			ci.quantity,
+			i.price
+		FROM cart_items ci
+		JOIN items i
+			ON i.id = ci.item_id
+		WHERE ci.cart_id = $1`,
+		cart.ID, // <-- здесь должна быть ID корзины
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var item models.LineItem
+
+		if err := rows.Scan(
+			&item.ItemID,
+			&item.Quantity,
+			&item.Price,
+		); err != nil {
+			return nil, err
+		}
+
+		cart.Items = append(cart.Items, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return &cart, nil
 }
 
-func (s *PostgresStore) DeleteUserCart(userID int) {
-	// TODO: implement
+func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) error {
+	_, err := s.conn.Exec(ctx, "DELETE FROM carts WHERE user_id = $1", userID)
+	return err
 }
 
-func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
-	// TODO: implement
-	return false
+func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (bool, error) {
+	tag, err := s.conn.Exec(ctx, "UPDATE cart_items SET quantity = $1 WHERE item_id = $2 AND cart_id = (SELECT id FROM carts WHERE user_id = $3)", quantity, itemID, userID)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
-func (s *PostgresStore) RemoveCartItem(userID int, itemID int) bool {
-	// TODO: implement
-	return false
+func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error) {
+	tag, err := s.conn.Exec(ctx, "DELETE FROM cart_items WHERE item_id = $1 AND cart_id = (SELECT id FROM carts WHERE user_id = $2)", itemID, userID)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (s *PostgresStore) GetIdempotency(ctx context.Context, key string) (*models.IdempotencyRecord, error) {
+	var record models.IdempotencyRecord
+	err := s.conn.QueryRow(ctx, "SELECT response, status_code, expiry FROM idempotency_keys WHERE key = $1", key).
+		Scan(&record.Response, &record.StatusCode, &record.Expiry)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &record, nil
+}
+
+func (s *PostgresStore) SaveIdempotency(ctx context.Context, key string, record *models.IdempotencyRecord) error {
+	_, err := s.conn.Exec(ctx, "INSERT INTO idempotency_keys (key, response, status_code, expiry) VALUES ($1, $2, $3, $4) ON CONFLICT (key) DO UPDATE SET response = EXCLUDED.response, status_code = EXCLUDED.status_code, expiry = EXCLUDED.expiry",
+		key, record.Response, record.StatusCode, record.Expiry)
+	return err
 }
