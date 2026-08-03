@@ -1,0 +1,33 @@
+package handlers
+
+import (
+	"checkout-api/store"
+	"net/http"
+)
+
+func newTestStore() *store.Store {
+	s := store.New()
+	
+	s.CreateItem("Wireless Mouse", "electronics", 19.99, 100)
+	s.CreateItem("Mechanical Keyboard", "electronics", 79.99, 50)
+	s.CreateItem("USB-C Cable", "electronics", 9.99, 200)
+	s.CreateItem("Notebook", "stationery", 2.50, 300)
+	s.CreateItem("Ballpoint Pen", "stationery", 0.99, 500)
+	
+	return s
+}
+
+func newItemMux() *http.ServeMux {
+	s := newTestStore()
+	h := NewItemHandler(s)
+	
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /items", h.List)
+	mux.HandleFunc("GET /items/{id}", h.Get)
+	mux.HandleFunc("POST /items", h.Create)
+	mux.HandleFunc("PUT /items/{id}", h.Replace)
+	mux.HandleFunc("PATCH /items/{id}", h.Patch)
+	mux.HandleFunc("DELETE /items/{id}", h.Delete)
+	
+	return mux
+}
