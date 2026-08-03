@@ -2,41 +2,39 @@ package handlers
 
 import (
 	"bytes"
+	"checkout-api/models"
+	"checkout-api/service"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-
-	"checkout-api/models"
 )
 
 // ItemStore defines the data operations the handler needs.
 type ItemStore interface {
 	GetItems() []*models.Item
 	GetItem(id int) *models.Item
-	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
 	GetOrdersByUserID(userID int) []*models.Order
-	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
 	UpdateCartItemQuantity(userID int, itemID int, quantity int) (*models.Cart, error)
 	RemoveCartItem(userID int, itemID int) (bool, error)
-	DeleteCart(userID int)
 	GetIdempotencyRecord(key string) *models.IdempotencyRecord
 	SaveIdempotencyRecord(key string, record *models.IdempotencyRecord)
 }
 
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
-	store ItemStore
+	store       ItemStore
+	service     *service.OrderService
+	cartService *service.CartService
 }
 
 // NewHandler creates a Handler with the given store.
-func NewHandler(s ItemStore) *Handler {
-	return &Handler{store: s}
+func NewHandler(s ItemStore, svc *service.OrderService, cartSvc *service.CartService) *Handler {
+	return &Handler{store: s, service: svc, cartService: cartSvc}
 }
 
 // CreateOrderRequest is the payload for POST /orders.
@@ -46,51 +44,6 @@ type CreateOrderRequest struct {
 		ItemID   int `json:"item_id"`
 		Quantity int `json:"quantity"`
 	} `json:"items"`
-}
-
-// PaymentResult represents a response from the payment provider.
-type PaymentResult struct {
-	Success       bool   `json:"success"`
-	TransactionID string `json:"transaction_id,omitempty"`
-	Error         string `json:"error,omitempty"`
-}
-
-// mockProcessPayment simulates a payment provider call.
-func mockProcessPayment(amount int) PaymentResult {
-	if amount > 0 && amount < 1000000 {
-		return PaymentResult{
-			Success:       true,
-			TransactionID: fmt.Sprintf("txn_%d", time.Now().UnixNano()),
-		}
-	}
-	return PaymentResult{
-		Success: false,
-		Error:   "Payment declined",
-	}
-}
-
-// processPaymentWithRetry wraps the mock payment in an exponential backoff loop
-func processPaymentWithRetry(amount int) PaymentResult {
-	maxRetries := 3
-	backoff := 100 * time.Millisecond
-
-	for attempt := 1; attempt <= maxRetries; attempt++ {
-		result := mockProcessPayment(amount)
-
-		if result.Success {
-			return result
-		}
-
-		if attempt < maxRetries {
-			time.Sleep(backoff)
-			backoff *= 2
-		}
-	}
-
-	return PaymentResult{
-		Success: false,
-		Error:   "Payment processing failed after 3 attempts",
-	}
 }
 
 // GetItems handles GET /items — returns all available items.
@@ -189,38 +142,24 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate and calculate total
-	total := 0
-	orderItems := make([]models.LineItem, 0, len(req.Items))
+	var requestedItems []models.LineItem
 	for _, item := range req.Items {
-		storeItem := h.store.GetItem(item.ItemID)
-		if storeItem == nil {
-			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
-			return
-		}
-		itemTotal := storeItem.Price * item.Quantity
-		total += itemTotal
-		orderItems = append(orderItems, models.LineItem{
+		requestedItems = append(requestedItems, models.LineItem{
 			ItemID:   item.ItemID,
 			Quantity: item.Quantity,
-			Price:    storeItem.Price,
 		})
 	}
 
-	// Process payment (mock)
-	paymentResult := processPaymentWithRetry(total)
-	status := "paid"
-	code := http.StatusCreated
-
-	if !paymentResult.Success {
-		status = "failed"
-		code = http.StatusPaymentRequired
-	} else {
-		// Clear user cart upon successful checkout
-		h.store.DeleteCart(req.UserID)
+	order, paymentResult, err := h.service.ProcessOrder(req.UserID, requestedItems)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
 	}
 
-	order := h.store.CreateOrder(req.UserID, orderItems, total, status)
+	code := http.StatusCreated
+	if !paymentResult.Success {
+		code = http.StatusPaymentRequired
+	}
 
 	respData := map[string]any{
 		"order":   order,
@@ -258,57 +197,35 @@ type CreateUserCartRequest struct {
 }
 
 func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
 	var req CreateUserCartRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	if h.store.GetUserCart(req.UserID) != nil {
-		http.Error(w, "cart already exists", http.StatusConflict)
-		return
-	}
-
-	if len(req.Items) == 0 {
-		http.Error(w, "can't create empty cart", http.StatusBadRequest)
-		return
-	}
-
-	orderItems := make([]models.LineItem, 0, len(req.Items))
+	var requestedItems []models.LineItem
 	for _, item := range req.Items {
-		storeItem := h.store.GetItem(item.ItemID)
-		if storeItem == nil {
-			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
-			return
-		}
-		orderItems = append(orderItems, models.LineItem{
+		requestedItems = append(requestedItems, models.LineItem{
 			ItemID:   item.ItemID,
 			Quantity: item.Quantity,
-			Price:    storeItem.Price,
 		})
 	}
 
-	userCart := &models.Cart{
-		ID:     fmt.Sprintf("cart_%d", time.Now().UnixNano()),
-		UserID: req.UserID,
-		Items:  orderItems,
-	}
+	cart, err := h.cartService.CreateCart(req.UserID, requestedItems)
 
-	h.store.CreateUserCart(userCart)
-	writeJSON(w, http.StatusCreated, userCart)
-}
-
-func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	if err != nil {
+		if err == service.ErrCartExists {
+			http.Error(w, err.Error(), http.StatusConflict) // 409 Conflict
+			return
+		}
+		http.Error(w, err.Error(), http.StatusBadRequest) // 400 Bad Request
 		return
 	}
 
+	writeJSON(w, http.StatusCreated, cart)
+}
+
+func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	userIDStr := r.Header.Get("X-User-ID")
 	if userIDStr == "" {
 		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
@@ -416,4 +333,28 @@ func (h *Handler) GetUserOrders(w http.ResponseWriter, req *http.Request) {
 
 	userOrders := h.store.GetOrdersByUserID(userID)
 	writeJSON(w, http.StatusOK, userOrders)
+}
+
+// HandleCart dispatches /user/cart requests based on the HTTP method.
+func (h *Handler) HandleCart(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		h.GetUserCart(w, r)
+	case http.MethodPost:
+		h.CreateUserCartAndAddItems(w, r)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// HandleCartItems dispatches /user/cart/items/ requests based on the HTTP method.
+func (h *Handler) HandleCartItems(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodPatch:
+		h.PatchUserCartItem(w, r)
+	case http.MethodDelete:
+		h.DeleteUserCartItem(w, r)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
 }

@@ -5,36 +5,18 @@ import (
 	"net/http"
 
 	"checkout-api/handlers"
+	"checkout-api/service"
 	"checkout-api/store"
 )
 
 func main() {
 	s := store.NewStore()
-	h := handlers.NewHandler(s)
+	orderSvc := service.NewOrderService(s)
+	cartSvc := service.NewCartService(s)
+	h := handlers.NewHandler(s, orderSvc, cartSvc)
 
-	http.HandleFunc("/user/cart",
-		func(w http.ResponseWriter, r *http.Request) {
-			switch r.Method {
-			case http.MethodGet:
-				h.GetUserCart(w, r)
-			case http.MethodPost:
-				h.CreateUserCartAndAddItems(w, r)
-			default:
-				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			}
-		})
-
-	http.HandleFunc("/user/cart/items/", func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodPatch:
-			h.PatchUserCartItem(w, r)
-		case http.MethodDelete:
-			h.DeleteUserCartItem(w, r)
-		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		}
-	})
-
+	http.HandleFunc("/user/cart", h.HandleCart) /// I can do without additional functions in go 1.22 like GET / POST / DELETE / PUT as prefix
+	http.HandleFunc("/user/cart/items/", h.HandleCartItems)
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)
 	http.HandleFunc("/orders", h.CreateOrder)

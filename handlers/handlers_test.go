@@ -7,12 +7,14 @@ import (
 	"testing"
 
 	"checkout-api/models"
+	"checkout-api/service"
 	"checkout-api/store"
 )
 
 func TestGetItems(t *testing.T) {
 	s := store.NewStore()
-	h := NewHandler(s)
+	svc := service.NewOrderService(s)
+	h := NewHandler(s, svc)
 
 	tests := []struct {
 		name       string
@@ -52,7 +54,8 @@ func TestGetItems(t *testing.T) {
 
 func TestGetItemByID(t *testing.T) {
 	s := store.NewStore()
-	h := NewHandler(s)
+	svc := service.NewOrderService(s)
+	h := NewHandler(s, svc)
 
 	tests := []struct {
 		name       string
@@ -143,8 +146,10 @@ func TestCreateOrder(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+
 			s := store.NewStore()
-			h := NewHandler(s)
+			svc := service.NewOrderService(s)
+			h := NewHandler(s, svc)
 
 			req := httptest.NewRequest(tt.method, "/orders", strings.NewReader(tt.body))
 			req.Header.Set("Content-Type", "application/json")
@@ -227,7 +232,8 @@ func TestCreateUserCartAndAddItems(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(s)
 			}
-			h := NewHandler(s)
+			svc := service.NewOrderService(s)
+			h := NewHandler(s, svc)
 
 			req := httptest.NewRequest(tt.method, "/carts", strings.NewReader(tt.body))
 			req.Header.Set("Content-Type", "application/json")
@@ -308,7 +314,8 @@ func TestGetUserCart(t *testing.T) {
 			if tt.setup != nil {
 				tt.setup(s)
 			}
-			h := NewHandler(s)
+			svc := service.NewOrderService(s)
+			h := NewHandler(s, svc)
 
 			req := httptest.NewRequest(tt.method, "/carts", nil)
 			if tt.setUserID {
@@ -330,7 +337,8 @@ func TestGetUserCart(t *testing.T) {
 
 func TestGetUserOrders(t *testing.T) {
 	s := store.NewStore()
-	h := NewHandler(s)
+	svc := service.NewOrderService(s)
+	h := NewHandler(s, svc)
 
 	// Pre-populate an order for User 1
 	s.CreateOrder(1, []models.LineItem{{ItemID: 1, Quantity: 1, Price: 120000}}, 120000, "paid")
