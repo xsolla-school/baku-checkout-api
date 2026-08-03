@@ -23,6 +23,7 @@ type ItemStore interface {
 	RemoveCartItem(userID int, itemID int) (bool, error)
 	GetIdempotencyRecord(key string) *models.IdempotencyRecord
 	SaveIdempotencyRecord(key string, record *models.IdempotencyRecord)
+	ReserveIdempotencyKey(key string) bool
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -119,9 +120,17 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if record := h.store.GetIdempotencyRecord(idempotencyKey); record != nil {
-		// 409 Conflict if same key is used for a different payload
+	// Try to atomically reserve the idempotency key BEFORE processing
+	if !h.store.ReserveIdempotencyKey(idempotencyKey) {
+		record := h.store.GetIdempotencyRecord(idempotencyKey)
 
+		// If record is nil or ResponseCode is 0, another request is currently processing this key
+		if record == nil || record.ResponseCode == 0 {
+			http.Error(w, `{"error":"request_in_progress"}`, http.StatusConflict)
+			return
+		}
+
+		// 409 Conflict if same key is used for a different payload
 		if string(record.RequestBody) != string(bodyBytes) {
 			http.Error(w, `{"error":"conflict_different_body"}`, http.StatusConflict)
 			return

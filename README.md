@@ -92,6 +92,68 @@ Creates an order using an idempotency key to prevent duplicate charges.
 curl -v -X POST http://localhost:8080/orders -H "Content-Type: application/json" -H "Idempotency-Key: test-key-123" -d "{\"user_id\": 1, \"items\": [{\"item_id\": 2, \"quantity\": 1}]}"
 ```
 
+## Testing Concurrency (Mutex & Idempotency)
+
+`test_race.go`:
+
+```go
+package main
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+)
+
+func main() {
+	var wg sync.WaitGroup
+	reqBody := `{"user_id": 1, "items": [{"item_id": 1, "quantity": 1}]}`
+	url := "http://localhost:8080/orders"
+
+	fmt.Println("Sending 2 concurrent requests with the exact same Idempotency Key...")
+
+	for i := 1; i <= 2; i++ {
+		wg.Add(1)
+		go func(requestID int) {
+			defer wg.Done()
+
+			req, _ := http.NewRequest("POST", url, strings.NewReader(reqBody))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Idempotency-Key", "test-mutex-123") 
+
+			client := &http.Client{}
+			resp, err := client.Do(req)
+			if err != nil {
+				fmt.Printf("Request %d failed: %v\n", requestID, err)
+				return
+			}
+			defer resp.Body.Close()
+
+			body, _ := io.ReadAll(resp.Body)
+			fmt.Printf("Request %d result: [%s] %s\n", requestID, resp.Status, string(body))
+		}(i)
+	}
+
+	wg.Wait()
+	fmt.Println("Test complete.")
+}
+```
+
+Open a second terminal window and run the test script:
+```bash
+go run test_race.go
+```
+
+### Expected Output:
+Because the Mutex securely locks the in-memory store, one request will successfully process the order while the exact duplicate is immediately rejected to prevent double-charging.
+```plaintext
+Sending 2 concurrent requests with the exact same Idempotency Key...
+Request 1 result: [409 Conflict] {"error":"request_in_progress"}
+Request 2 result: [201 Created] {"order":{"id":1,"user_id":1,"items":[{"item_id":1,"quantity":1,"price":120000}],"total":120000,"status":"paid"},"payment":{"success":true,"transaction_id":"txn_1700000000000"}}
+Test complete.
+```
 
 ## Running Tests
 
@@ -113,15 +175,18 @@ Each lecture has two branches:
 - `week-01/lecture-01` — Intro to HTTP and JSON APIs (starter)
 - `week-01/lecture-01-final` — Intro to HTTP and JSON APIs (completed)
 
-## Project Structure (Week 1)
+## Project Structure
 
 ```
 checkout-api/
 ├── main.go                  # HTTP server entry point
 ├── models/models.go         # Domain models (Item, LineItem, Order)
+├── service/cart_service.go  
+├── service/order_service.go
 ├── store/store.go           # In-memory data storage
 ├── handlers/handlers.go     # HTTP route handlers
 └── handlers/handlers_test.go # Table-driven handler tests
+
 ```
 
 ## License

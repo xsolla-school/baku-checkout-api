@@ -3,11 +3,13 @@ package store
 import (
 	"checkout-api/models"
 	"fmt"
+	"sync"
 	"time"
 )
 
 // Store is an in-memory store for items, orders, carts, and idempotency keys.
 type Store struct {
+	mu          sync.Mutex // Mutex Lock
 	items       map[int]*models.Item
 	orders      map[int]*models.Order
 	nextOrderID int
@@ -34,6 +36,8 @@ func NewStore() *Store {
 
 // GetItems returns all available items.
 func (s *Store) GetItems() []*models.Item {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	items := make([]*models.Item, 0, len(s.items))
 	for _, item := range s.items {
 		items = append(items, item)
@@ -43,11 +47,15 @@ func (s *Store) GetItems() []*models.Item {
 
 // GetItem returns a single item by ID, or nil if not found.
 func (s *Store) GetItem(id int) *models.Item {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.items[id]
 }
 
 // CreateOrder creates a new order and returns it.
 func (s *Store) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	order := &models.Order{
 		ID:     s.nextOrderID,
 		UserID: userID,
@@ -61,6 +69,8 @@ func (s *Store) CreateOrder(userID int, items []models.LineItem, total int, stat
 }
 
 func (s *Store) GetOrdersByUserID(userID int) []*models.Order {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	userOrders := make([]*models.Order, 0)
 	for _, order := range s.orders {
 		if order.UserID == userID {
@@ -71,11 +81,14 @@ func (s *Store) GetOrdersByUserID(userID int) []*models.Order {
 }
 
 func (s *Store) CreateUserCart(cart *models.Cart) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	cart.UpdatedAt = time.Now() // time
 	s.carts[cart.UserID] = cart
 }
 
-func (s *Store) GetUserCart(userID int) *models.Cart {
+// Private helper to prevent deadlocks when other locked methods need the cart
+func (s *Store) getUserCartLocked(userID int) *models.Cart {
 	if c, ok := s.carts[userID]; ok {
 		// Enforce 30-minute TTL
 		if time.Since(c.UpdatedAt) > 30*time.Minute {
@@ -88,8 +101,16 @@ func (s *Store) GetUserCart(userID int) *models.Cart {
 	return nil
 }
 
+func (s *Store) GetUserCart(userID int) *models.Cart {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.getUserCartLocked(userID)
+}
+
 func (s *Store) UpdateCartItemQuantity(UserID int, itemID int, quantity int) (*models.Cart, error) {
-	cart := s.GetUserCart(UserID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cart := s.getUserCartLocked(UserID)
 	if cart == nil {
 		return nil, fmt.Errorf("cart not found")
 	}
@@ -113,7 +134,9 @@ func (s *Store) UpdateCartItemQuantity(UserID int, itemID int, quantity int) (*m
 }
 
 func (s *Store) RemoveCartItem(userID int, itemID int) (bool, error) {
-	cart := s.GetUserCart(userID)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cart := s.getUserCartLocked(userID)
 
 	if cart == nil {
 		return false, fmt.Errorf("cart not found")
@@ -144,12 +167,31 @@ func (s *Store) RemoveCartItem(userID int, itemID int) (bool, error) {
 }
 
 func (s *Store) DeleteCart(userID int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	delete(s.carts, userID)
 }
 
-func (s *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord {
+func (s *Store) ReserveIdempotencyKey(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if record, ok := s.idempotency[key]; ok {
-		// Enforce 24-hour TTL for idempotency keys
+		if time.Since(record.CreatedAt) <= 24*time.Hour {
+			return false // Key is already taken
+		}
+	}
+
+	// Reserve it immediately as "pending"
+	s.idempotency[key] = &models.IdempotencyRecord{
+		CreatedAt: time.Now(),
+	}
+	return true
+}
+
+func (s *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if record, ok := s.idempotency[key]; ok {
 		if time.Since(record.CreatedAt) <= 24*time.Hour {
 			return record
 		}
@@ -159,5 +201,7 @@ func (s *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord {
 }
 
 func (s *Store) SaveIdempotencyRecord(key string, record *models.IdempotencyRecord) {
-	s.idempotency[key] = record
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.idempotency[key] = record // Overwrites the pending reservation with real data
 }
