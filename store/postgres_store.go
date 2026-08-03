@@ -3,6 +3,7 @@ package store
 import (
 	"checkout-api/models"
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
@@ -48,9 +49,17 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 }
 
 // GetItem returns a single item by ID, or nil if not found.
-func (s *PostgresStore) GetItem(id int) *models.Item {
-	// TODO: query a single item with conn.QueryRow()
-	return nil
+func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
+	row := s.conn.QueryRow(ctx, "select * from items where id = $1", id)
+	var item models.Item
+	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("item %d not found: %w", id, err)
+		}
+		return nil, fmt.Errorf("failed to get item %d: %w", id, err)
+	}
+	return &item, nil
 }
 
 func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
