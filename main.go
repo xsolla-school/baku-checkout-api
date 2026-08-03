@@ -32,6 +32,8 @@ func main() {
 	mux.HandleFunc("GET /user/cart", handler.GetUserCart)
 	mux.HandleFunc("PATCH /user/cart/items/{id}", handler.UpdateCartItems)
 
+	mux.HandleFunc("DELETE /user/cart", handler.DeleteCart)
+
 	registerDocsRoutes(mux)
 
 	log.Fatal(http.ListenAndServe(":8080", mux))
