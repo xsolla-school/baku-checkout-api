@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // PostgresStore is an in-memory store for items and orders.
@@ -20,6 +21,25 @@ func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
 		conn: conn,
 	}
 	return s
+}
+
+var ErrUsernameTaken = errors.New("username already taken")
+
+func (s *PostgresStore) CreateUser(ctx context.Context, username string, password string) (*models.User, error) {
+	query := `INSERT INTO users (username, password) VALUES ($1, $2) RETURNING id`
+	user := &models.User{
+		Username: username,
+		Password: password,
+	}
+	err := s.conn.QueryRow(ctx, query, username, password).Scan(&user.ID)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return nil, ErrUsernameTaken
+		}
+		return nil, fmt.Errorf("error creating user: %w", err)
+	}
+	return user, nil
 }
 
 // GetItems returns all available items.

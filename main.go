@@ -29,6 +29,8 @@ func main() {
 	postgresStore := store.NewPostgresStore(conn)
 	h := handlers.NewHandler(postgresStore)
 
+	http.HandleFunc("/signup", h.SignUp)
+
 	http.HandleFunc("/user/cart/items/",
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {

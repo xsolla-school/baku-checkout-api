@@ -2,6 +2,12 @@ package models
 
 import "time"
 
+type User struct {
+	ID       int    `json:"id"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
 // Item represents a product available for purchase.
 type Item struct {
 	ID          int       `json:"id"`

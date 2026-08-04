@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"checkout-api/store"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,6 +17,7 @@ import (
 
 // ItemStore defines the data operations the handler needs.
 type ItemStore interface {
+	CreateUser(ctx context.Context, username string, password string) (*models.User, error)
 	GetItems(ctx context.Context) ([]*models.Item, error)
 	GetItem(ctx context.Context, id int) (*models.Item, error)
 	CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error)
@@ -36,6 +40,16 @@ func NewHandler(s ItemStore) *Handler {
 		store:            s,
 		idempotencyCache: make(map[string]*IdempotencyRecord),
 	}
+}
+
+type SignUpRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type SignUpResponse struct {
+	ID       int    `json:"id"`
+	Username string `json:"username"`
 }
 
 // CreateOrderRequest is the payload for POST /orders.
@@ -104,6 +118,43 @@ func mockProcessPayment(amount int) PaymentResult {
 		Success: false,
 		Error:   "Payment declined",
 	}
+}
+
+func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, fmt.Errorf("method not allowed"))
+		return
+	}
+
+	var req SignUpRequest
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid request body"))
+		return
+	}
+
+	if req.Username == "" || req.Password == "" {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("username and password are required"))
+		return
+	}
+
+	user, err := h.store.CreateUser(r.Context(), req.Username, req.Password)
+	if err != nil {
+		if errors.Is(err, store.ErrUsernameTaken) {
+			writeError(w, http.StatusConflict, err)
+			return
+		}
+		log.Printf("error creating user: %v", err)
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("internal server error"))
+		return
+	}
+
+	res := SignUpResponse{
+		ID:       user.ID,
+		Username: user.Username,
+	}
+
+	writeJSON(w, http.StatusCreated, res)
 }
 
 func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {
