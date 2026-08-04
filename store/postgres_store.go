@@ -13,7 +13,7 @@ type PostgresStore struct {
 	conn *pgx.Conn
 }
 
-// NewPostgresStore creates a Store pre-loaded with seed data.
+// NewPostgresStore creates a Store preloaded with seed data.
 func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
 	s := &PostgresStore{
 		conn: conn,
@@ -48,12 +48,20 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 }
 
 // GetItem returns a single item by ID, or nil if not found.
-func (s *PostgresStore) GetItem(id int) *models.Item {
+func (s *PostgresStore) GetItem(ctx context.Context, itemID int) (*models.Item, error) {
 	// TODO: query a single item with conn.QueryRow()
-	return nil
+	row := s.conn.QueryRow(ctx, "SELECT ID, description, name, price, stock, created_at from items where ID = $1", itemID)
+
+	var item models.Item
+	err := row.Scan(&item.ID, &item.Description, &item.Name, &item.Price, &item.Stock, &item.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+
+	return &item, nil
 }
 
-func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
+func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) *models.Order {
 	// TODO: create an order in a transaction
 	// Use a context.Context passed as the first argument from your method
 	// Use transaction with conn.Begin(), conn.Exec()

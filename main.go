@@ -14,7 +14,7 @@ import (
 
 func main() {
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/xsolla_lecture1")
 	if err != nil {
 		panic(err)
 	}
@@ -56,6 +56,6 @@ func main() {
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)
 
-	fmt.Println("Server starting on :8080")
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	fmt.Println("Server starting on :8081")
+	log.Fatal(http.ListenAndServe(":8081", nil))
 }
