@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // PostgresStore is an in-memory store for items and orders.
@@ -22,12 +23,14 @@ func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
 	return s
 }
 
-var ErrCartNotFound = errors.New("cart not found")
-var ErrUserNotFound = errors.New("user not found")
-var ErrCartAlreadyExists = errors.New("cart already exists")
-var ErrItemNotFound = errors.New("item not found")
+var (
+	ErrCartNotFound      = errors.New("cart not found")
+	ErrUserNotFound      = errors.New("user not found")
+	ErrCartAlreadyExists = errors.New("cart already exists")
+	ErrItemNotFound      = errors.New("item not found")
+	ErrUsernameTaken     = errors.New("username taken")
+)
 
-// GetItems returns all available items.
 func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 	rows, err := s.conn.Query(ctx, "select * from items")
 	if err != nil {
@@ -280,4 +283,17 @@ func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID i
 	}
 
 	return true, nil
+}
+
+func (s *PostgresStore) SignUp(ctx context.Context, username string, password string) error {
+	_, err := s.conn.Exec(ctx, `INSERT INTO users(username, password) values ($1, $2)`, username, password)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return ErrUsernameTaken
+		}
+		fmt.Println(err)
+		return fmt.Errorf("insert new user: %w", err)
+	}
+	return nil
 }

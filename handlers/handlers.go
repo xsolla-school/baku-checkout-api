@@ -27,6 +27,7 @@ type ItemStore interface {
 	DeleteUserCart(ctx context.Context, userID int) error
 	UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (bool, error)
 	RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error)
+	SignUp(ctx context.Context, username string, password string) error
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -82,6 +83,11 @@ type GetUserCartRequest struct {
 
 type CreateOrderFromCartRequest struct {
 	UserID int `json:"user_id"`
+}
+
+type SignUpRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
 }
 
 type IdempotencyRecord struct {
@@ -470,6 +476,27 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			"order":   order,
 			"payment": paymentResult,
 		})
+	}
+}
+
+func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+	var req SignUpRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	username := req.Username
+	password := req.Password
+	err := h.store.SignUp(r.Context(), username, password)
+	if err != nil {
+		if errors.Is(err, store.ErrUsernameTaken) {
+			http.Error(w, "username taken", http.StatusConflict)
+			return
+		}
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 	}
 }
 
