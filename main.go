@@ -5,16 +5,26 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 
 	"checkout-api/handlers"
 	"checkout-api/store"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
 )
 
 func main() {
+	if err := godotenv.Load(); err != nil {
+		panic("Error loading .env file")
+	}
+
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:2006@localhost:5432/postgres?sslmode=disable")
+	dsn := fmt.Sprintf("host=localhost port=5432 user=%s password=%s dbname=postgres sslmode=disable",
+		os.Getenv("POSTGRES_USERNAME"),
+		os.Getenv("POSTGRES_PASSWORD"),
+	)
+	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		panic(err)
 	}

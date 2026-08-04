@@ -4,25 +4,35 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"sync"
 
 	"checkout-api/models"
 	"checkout-api/store"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
 )
 
 func main() {
 	fmt.Println("Starting SAFE Race Condition Simulation...")
 
+	if err := godotenv.Load(); err != nil {
+		panic("Error loading .env file")
+	}
+
 	ctx := context.Background()
-	conn1, err := pgx.Connect(ctx, "postgresql://postgres:2006@localhost:5432/postgres?sslmode=disable")
+	dsn := fmt.Sprintf("host=localhost port=5432 user=%s password=%s dbname=postgres sslmode=disable",
+		os.Getenv("POSTGRES_USERNAME"),
+		os.Getenv("POSTGRES_PASSWORD"),
+	)
+	conn1, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 	defer conn1.Close(ctx)
 
-	conn2, err := pgx.Connect(ctx, "postgresql://postgres:2006@localhost:5432/postgres?sslmode=disable")
+	conn2, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
