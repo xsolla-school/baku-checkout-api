@@ -8,12 +8,14 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+
+	// switched to pgxpool for connection pooling and better performance, it returns *pgxpool.Pool
+	conn, err := pgxpool.New(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
 	if err != nil {
 		panic(err)
 	}

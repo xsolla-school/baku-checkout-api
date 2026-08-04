@@ -6,25 +6,25 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // PostgresStore is a postgres store for items and orders.
 type PostgresStore struct {
-	conn *pgx.Conn
+	pool *pgxpool.Pool
 }
 
 // NewPostgresStore creates a Store connected to postgres.
-func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
+func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	s := &PostgresStore{
-		conn: conn,
+		pool: pool,
 	}
 	return s
 }
 
 // GetItems returns all available items from postgres.
 func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
-	rows, err := s.conn.Query(ctx, "select * from items")
+	rows, err := s.pool.Query(ctx, "select * from items")
 	if err != nil {
 		return nil, fmt.Errorf("%w: failed to run query on GetItems", err)
 	}
