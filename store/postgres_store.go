@@ -209,3 +209,36 @@ func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID i
 	}
 	return tag.RowsAffected() > 0, nil
 }
+
+func (s *PostgresStore) CreateUser(ctx context.Context, username string, password string) (*models.User, error) {
+	row := s.conn.QueryRow(ctx,
+		"INSERT INTO users (username, password) VALUES ($1, $2) RETURNING id, username, password, created_at",
+		username, password)
+	var user models.User
+	if err := row.Scan(&user.ID, &user.Username, &user.Password, &user.CreatedAt); err != nil {
+		return nil, fmt.Errorf("creating user: %w", err)
+	}
+	return &user, nil
+}
+
+func (s *PostgresStore) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
+	rows, err := s.conn.Query(ctx,
+		"SELECT id, username, password, created_at FROM users WHERE username = $1", username)
+	if err != nil {
+		return nil, fmt.Errorf("getting user: %w", err)
+	}
+	defer rows.Close()
+
+	if !rows.Next() {
+		if rows.Err() != nil {
+			return nil, fmt.Errorf("getting user: %w", rows.Err())
+		}
+		return nil, nil
+	}
+
+	var user models.User
+	if err := rows.Scan(&user.ID, &user.Username, &user.Password, &user.CreatedAt); err != nil {
+		return nil, fmt.Errorf("getting user: %w", err)
+	}
+	return &user, nil
+}

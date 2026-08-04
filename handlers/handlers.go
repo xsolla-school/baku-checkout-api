@@ -22,6 +22,8 @@ type ItemStore interface {
 	DeleteUserCart(ctx context.Context, userID int) error
 	UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (bool, error)
 	RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error)
+	CreateUser(ctx context.Context, username string, password string) (*models.User, error)
+	GetUserByUsername(ctx context.Context, username string) (*models.User, error)
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -77,6 +79,16 @@ type GetUserCartRequest struct {
 
 type CreateOrderFromCartRequest struct {
 	UserID int `json:"user_id"`
+}
+
+type SignUpRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+type SignInRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
 }
 
 type IdempotencyRecord struct {
@@ -334,6 +346,72 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 	w.Write(responseBody)
+}
+
+// SignUp handles POST /signup — creates a new user.
+func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req SignUpRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Username == "" || req.Password == "" {
+		http.Error(w, "username and password are required", http.StatusBadRequest)
+		return
+	}
+
+	existing, err := h.store.GetUserByUsername(r.Context(), req.Username)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, nil)
+		return
+	}
+	if existing != nil {
+		http.Error(w, "username already taken", http.StatusConflict)
+		return
+	}
+
+	user, err := h.store.CreateUser(r.Context(), req.Username, req.Password)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, nil)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, user)
+}
+
+// SignIn handles POST /signin — verifies credentials.
+func (h *Handler) SignIn(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req SignInRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	user, err := h.store.GetUserByUsername(r.Context(), req.Username)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, nil)
+		return
+	}
+	if user == nil || user.Password != req.Password {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "invalid credentials"})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"message": "login successful",
+		"user":    user,
+	})
 }
 
 // GetItems handles GET /items — returns all available items.
