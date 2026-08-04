@@ -2,13 +2,19 @@ package models
 
 import "time"
 
+type User struct {
+	ID        int       `json:"id"`
+	Username  string    `json:"username"`
+	Password  string    `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+}
 type Item struct {
-	ID          int    `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Category    string `json:"category"`
-	Price       int    `json:"price"`
-	StockSize   int    `json:"stock_size"`
+	ID          int       `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Price       int       `json:"price"`
+	Stock       int       `json:"stock"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 type LineItem struct {
 	ItemID   int `json:"item_id"`
@@ -21,15 +27,11 @@ type Order struct {
 	Items      []LineItem `json:"items"`
 	TotalPrice int        `json:"total_price"`
 	Status     string     `json:"status"`
-}
-
-type ItemFilter struct {
-	Category string
-	SortBy   string
+	CreatedAt  time.Time  `json:"created_at"`
 }
 
 type Cart struct {
-	ID           string     `json:"id"`
+	ID           int        `json:"id"`
 	UserID       int        `json:"user_id"`
 	Items        []LineItem `json:"items"`
 	LastActivity time.Time  `json:"-"`

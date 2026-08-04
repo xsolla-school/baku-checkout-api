@@ -5,6 +5,10 @@ import (
 	"fmt"
 )
 
+type SignUpRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
 type ItemRequest struct {
 	ItemID   int `json:"item_id"`
 	Quantity int `json:"quantity"`
@@ -21,16 +25,12 @@ func (i ItemRequest) Validate() error {
 }
 
 type CreateOrderRequest struct {
-	UserID int           `json:"user_id"`
-	Items  []ItemRequest `json:"items"`
+	Items []ItemRequest `json:"items"`
 }
 
 func (r CreateOrderRequest) Validate() error {
-	if r.UserID <= 0 {
-		return errors.New("user_id must be positive")
-	}
 	if len(r.Items) == 0 {
-		return errors.New("order must contain at least one item")
+		return errors.New("can't create empty order")
 	}
 	for _, item := range r.Items {
 		if err := item.Validate(); err != nil {
@@ -41,14 +41,10 @@ func (r CreateOrderRequest) Validate() error {
 }
 
 type CreateUserCartRequest struct {
-	UserID int           `json:"user_id"`
-	Items  []ItemRequest `json:"items"`
+	Items []ItemRequest `json:"items"`
 }
 
 func (r CreateUserCartRequest) Validate() error {
-	if r.UserID <= 0 {
-		return errors.New("user_id must be positive")
-	}
 	if len(r.Items) == 0 {
 		return errors.New("can't create empty cart")
 	}
@@ -61,38 +57,12 @@ func (r CreateUserCartRequest) Validate() error {
 }
 
 type UpdateCartItemRequest struct {
-	UserID   int `json:"user_id"`
 	Quantity int `json:"quantity"`
 }
 
 func (r UpdateCartItemRequest) Validate() error {
-	if r.UserID <= 0 {
-		return errors.New("user_id must be positive")
-	}
 	if r.Quantity <= 0 {
 		return errors.New("quantity must be positive")
-	}
-	return nil
-}
-
-type DeleteCartItemRequest struct {
-	UserID int `json:"user_id"`
-}
-
-func (r DeleteCartItemRequest) Validate() error {
-	if r.UserID <= 0 {
-		return errors.New("user_id must be positive")
-	}
-	return nil
-}
-
-type PlaceOrderRequest struct {
-	UserID int `json:"user_id"`
-}
-
-func (r PlaceOrderRequest) Validate() error {
-	if r.UserID <= 0 {
-		return errors.New("user_id must be positive")
 	}
 	return nil
 }
