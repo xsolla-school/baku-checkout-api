@@ -27,6 +27,8 @@ type ItemStore interface {
 	GetIdempotency(ctx context.Context, key string) (*models.IdempotencyRecord, error)
 	SaveIdempotency(ctx context.Context, key string, record *models.IdempotencyRecord) error
 	CreateUser(ctx context.Context, username, password string) (*models.User, error)
+	ExistsItem(ctx context.Context, itemID int) (bool, error)
+	UpdateStock(ctx context.Context, itemID, numberToAdd int) error
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -91,6 +93,11 @@ type UserResponse struct {
 	Id        int       `json:"id"`
 	Username  string    `json:"username"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+type UpdateStockRequest struct {
+	NumberToAdd int `json:"number_to_add"`
+	ItemId      int `json:"item_id"`
 }
 
 // PaymentResult represents a response from the payment provider.
@@ -513,7 +520,7 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "password should be more than 5", http.StatusBadRequest)
 		return
 	}
-
+	// todo хранить пароль как массив байтов
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("hashing error: %s", err.Error()), http.StatusInternalServerError)
@@ -532,6 +539,58 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusCreated, userResponse)
+}
+
+func (h *Handler) ExistsItemById(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	idStr := strings.TrimPrefix(r.URL.Path, "/items/exists/")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	existsItem, err := h.store.ExistsItem(r.Context(), id)
+	if err != nil {
+		http.Error(w, "database error", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, existsItem)
+}
+
+func (h *Handler) UpdateStock(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req UpdateStockRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.ItemId <= 0 {
+		http.Error(w, "Item id should be more than 0", http.StatusBadRequest)
+		return
+	}
+	if req.NumberToAdd <= 0 {
+		http.Error(w, "Number to add should be greater than 0", http.StatusBadRequest)
+		return
+	}
+
+	err := h.store.UpdateStock(r.Context(), req.ItemId, req.NumberToAdd)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, nil)
 }
 
 // writeJSON encodes v as JSON and writes it to the response.
