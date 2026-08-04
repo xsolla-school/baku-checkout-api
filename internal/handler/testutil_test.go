@@ -1,12 +1,12 @@
-package handlers
+package handler
 
 import (
-	"checkout-api/store"
+	"checkout-api/internal/repository/memory"
 	"net/http"
 )
 
-func newTestStore() *store.Store {
-	s := store.New()
+func newTestStore() *memory.Store {
+	s := memory.New()
 	
 	s.CreateItem("Wireless Mouse", "electronics", 19.99, 100)
 	s.CreateItem("Mechanical Keyboard", "electronics", 79.99, 50)

@@ -10,13 +10,13 @@ type APIError struct {
 	Error string `json:"error"`
 }
 
-func WriteJSON(response http.ResponseWriter, statusCode int, data any) {
-	response.Header().Set("Content-Type", "application/json")
-	response.WriteHeader(statusCode)
+func WriteJSON(w http.ResponseWriter, statusCode int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(statusCode)
 	if data == nil {
 		return
 	}
-	if err := json.NewEncoder(response).Encode(data); err != nil {
+	if err := json.NewEncoder(w).Encode(data); err != nil {
 		log.Printf("httputil: failed writing response: %v", err)
 	}
 }

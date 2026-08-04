@@ -1,21 +1,20 @@
-package handlers
+package handler
 
 import (
-	"checkout-api/httputil"
-	"checkout-api/store"
+	"checkout-api/internal/repository/memory"
+	"checkout-api/pkg/httputil"
 	"errors"
 	"fmt"
 	"math/rand"
 	"net/http"
 	"time"
-	
 )
 
 type OrderHandler struct {
-	Store *store.Store
+	Store *memory.Store
 }
 
-func NewOrderHandler(s *store.Store) *OrderHandler {
+func NewOrderHandler(s *memory.Store) *OrderHandler {
 	return &OrderHandler{Store: s}
 }
 
@@ -69,11 +68,11 @@ func (h *OrderHandler) Create(w http.ResponseWriter, r *http.Request) {
 	order, err := h.Store.CheckoutCart(req.UserID, idempotencyKey, paymentWithRetry)
 	if err != nil {
 		switch {
-		case errors.Is(err, store.ErrCartEmpty):
+		case errors.Is(err, memory.ErrCartEmpty):
 			httputil.WriteError(w, http.StatusBadRequest, "cart is empty")
-		case errors.Is(err, store.ErrInsufficientQty):
+		case errors.Is(err, memory.ErrInsufficientQty):
 			httputil.WriteError(w, http.StatusConflict, "insufficient stock for one or more items")
-		case errors.Is(err, store.ErrNotFound):
+		case errors.Is(err, memory.ErrNotFound):
 			httputil.WriteError(w, http.StatusBadRequest, "cart references an item that no longer exists")
 		case errors.Is(err, errPaymentDeclined):
 			httputil.WriteError(w, http.StatusPaymentRequired, "payment declined")

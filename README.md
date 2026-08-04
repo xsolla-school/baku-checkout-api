@@ -23,7 +23,7 @@ The server starts on http://localhost:8080.
 After implementing the handlers, run the pre-written tests:
 
 ```bash
-go test -v ./handlers/
+go test -v ./handler/
 ```
 
 ## Branch Guide

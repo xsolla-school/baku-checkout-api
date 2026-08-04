@@ -1,17 +1,18 @@
-package handlers
+package handler
 
 import (
-	"checkout-api/httputil"
-	"checkout-api/store"
+	
+	"checkout-api/internal/repository/memory"
+	"checkout-api/pkg/httputil"
 	"net/http"
 	"strconv"
 )
 
 type CartHandler struct {
-	Store *store.Store
+	Store *memory.Store
 }
 
-func NewCartHandler(s *store.Store) *CartHandler {
+func NewCartHandler(s *memory.Store) *CartHandler {
 	return &CartHandler{Store: s}
 }
 

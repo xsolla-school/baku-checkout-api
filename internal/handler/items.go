@@ -1,19 +1,18 @@
-package handlers
+package handler
 
 import (
-	"checkout-api/httputil"
-	"checkout-api/store"
+	"checkout-api/internal/repository/memory"
+	"checkout-api/pkg/httputil"
 	"errors"
 	"net/http"
 	"strings"
-	
 )
 
 type ItemHandler struct {
-	Store *store.Store
+	Store *memory.Store
 }
 
-func NewItemHandler(s *store.Store) *ItemHandler {
+func NewItemHandler(s *memory.Store) *ItemHandler {
 	return &ItemHandler{Store: s}
 }
 
@@ -113,7 +112,7 @@ func (h *ItemHandler) Patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	
-	item, err := h.Store.PatchItem(id, store.ItemPatch{
+	item, err := h.Store.PatchItem(id, memory.ItemPatch{
 		Name:     req.Name,
 		Category: req.Category,
 		Price:    req.Price,
@@ -147,13 +146,13 @@ func (h *ItemHandler) List(w http.ResponseWriter, r *http.Request) {
 
 func writeStoreError(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, store.ErrNotFound):
+	case errors.Is(err, memory.ErrNotFound):
 		httputil.WriteError(w, http.StatusNotFound, "not found")
-	case errors.Is(err, store.ErrCartEmpty):
+	case errors.Is(err, memory.ErrCartEmpty):
 		httputil.WriteError(w, http.StatusBadRequest, "cart is empty")
-	case errors.Is(err, store.ErrInsufficientQty):
+	case errors.Is(err, memory.ErrInsufficientQty):
 		httputil.WriteError(w, http.StatusConflict, "insufficient stock")
-	case errors.Is(err, store.ErrInvalidQty):
+	case errors.Is(err, memory.ErrInvalidQty):
 		httputil.WriteError(w, http.StatusBadRequest, "quantity must be greater than zero")
 	default:
 		httputil.WriteError(w, http.StatusInternalServerError, "internal error")

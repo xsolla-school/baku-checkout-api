@@ -1,7 +1,7 @@
-package handlers
+package handler
 
 import (
-	"checkout-api/store"
+	"checkout-api/internal/repository/memory"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,7 +9,7 @@ import (
 )
 
 func newCartTestMux() *http.ServeMux {
-	s := store.New()
+	s := memory.New()
 	
 	s.CreateItem("Wireless Mouse", "electronics", 19.99, 100)
 	s.CreateItem("Mechanical Keyboard", "electronics", 79.99, 50)

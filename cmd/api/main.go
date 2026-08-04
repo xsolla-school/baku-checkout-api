@@ -1,19 +1,47 @@
 package main
 
 import (
-	"checkout-api/handlers"
-	"checkout-api/store"
+	handlers2 "checkout-api/internal/handler"
+	"checkout-api/internal/repository/memory"
+	"checkout-api/internal/repository/postgres"
+	"context"
 	"log"
 	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	
+	"github.com/joho/godotenv"
 )
 
 func main() {
-	s := store.New()
+	
+	if err := godotenv.Load(); err != nil {
+		log.Fatal("Couldn't load env variables")
+	}
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		log.Fatal("DATABASE_URL is required")
+	}
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	
+	defer stop()
+	
+	pool, err := postgres.NewPool(ctx, dsn)
+	if err != nil {
+		log.Fatalf("connect to db: %v", err)
+	}
+	defer pool.Close()
+	s := memory.New()
 	seed(s)
 	
-	items := handlers.NewItemHandler(s)
-	cart := handlers.NewCartHandler(s)
-	orders := handlers.NewOrderHandler(s)
+	items := handlers2.NewItemHandler(s)
+	cart := handlers2.NewCartHandler(s)
+	orders := handlers2.NewOrderHandler(s)
 	
 	// A) Items
 	http.HandleFunc("POST /items", items.Create)
@@ -42,7 +70,7 @@ func main() {
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
 
-func seed(s *store.Store) {
+func seed(s *memory.Store) {
 	s.CreateItem("Wireless Mouse", "electronics", 19.99, 100)
 	s.CreateItem("Mechanical Keyboard", "electronics", 79.99, 50)
 	s.CreateItem("USB-C Cable", "electronics", 9.99, 200)
