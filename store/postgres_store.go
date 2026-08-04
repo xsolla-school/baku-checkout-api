@@ -24,7 +24,7 @@ func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
 
 // GetItems returns all available items.
 func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
-	rows, err := s.conn.Query(ctx, "SELECT id, name, description, price, stock, created_at FROM items")
+	rows, err := s.conn.Query(ctx, "SELECT id, name, description, price, stock, created_at, updated_at FROM items")
 	if err != nil {
 		return nil, fmt.Errorf("failed to run query on GetItems: %w", err)
 	}
@@ -33,7 +33,7 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 	var items []*models.Item
 	for rows.Next() {
 		var item models.Item
-		if err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt, &item.UpdatedAt); err != nil {
 			return nil, fmt.Errorf("unable to scan row: %w", err)
 		}
 		items = append(items, &item)
@@ -48,8 +48,8 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 // GetItem returns a single item by ID, or nil if not found.
 func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
 	var item models.Item
-	err := s.conn.QueryRow(ctx, "SELECT id, name, description, price, stock, created_at FROM items WHERE id = $1", id).
-		Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
+	err := s.conn.QueryRow(ctx, "SELECT id, name, description, price, stock, created_at, updated_at FROM items WHERE id = $1", id).
+		Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt, &item.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -144,7 +144,6 @@ func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) e
 	return tx.Commit(ctx)
 }
 
-// todo переделать в join
 func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
 	var cart models.Cart
 
@@ -174,7 +173,7 @@ func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Ca
 		JOIN items i
 			ON i.id = ci.item_id
 		WHERE ci.cart_id = $1`,
-		cart.ID, // <-- здесь должна быть ID корзины
+		cart.ID,
 	)
 	if err != nil {
 		return nil, err
@@ -253,4 +252,22 @@ func (s *PostgresStore) CreateUser(ctx context.Context, username, password strin
 	user.Username = username
 
 	return &user, nil
+}
+
+func (s *PostgresStore) ExistsItem(ctx context.Context, itemID int) (bool, error) {
+	sql := `SELECT is_item_in_stock($1)`
+
+	var isItemInStock bool
+	err := s.conn.QueryRow(ctx, sql, itemID).Scan(&isItemInStock)
+	if err != nil {
+		return false, err
+	}
+	return isItemInStock, nil
+}
+
+func (s *PostgresStore) UpdateStock(ctx context.Context, itemID, amountToAdd int) error {
+	sql := `CALL increase_item_stock($1, $2)`
+
+	_, err := s.conn.Exec(ctx, sql, itemID, amountToAdd)
+	return err
 }

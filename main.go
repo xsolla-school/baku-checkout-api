@@ -66,6 +66,8 @@ func main() {
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)
 	http.HandleFunc("/users/sign-up", h.CreateUser)
+	http.HandleFunc("/items/exists/", h.ExistsItemById)
+	http.HandleFunc("/items/stock", h.UpdateStock)
 
 	fmt.Println("Server starting on :8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))
