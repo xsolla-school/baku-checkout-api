@@ -25,6 +25,7 @@ func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
 var ErrCartNotFound = errors.New("cart not found")
 var ErrUserNotFound = errors.New("user not found")
 var ErrCartAlreadyExists = errors.New("cart already exists")
+var ErrItemNotFound = errors.New("item not found")
 
 // GetItems returns all available items.
 func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
@@ -181,8 +182,15 @@ func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Ca
 	return &cart, nil
 }
 
-func (s *PostgresStore) DeleteUserCart(userID int) {
-	// TODO: implement
+func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) error {
+	result, err := s.conn.Exec(ctx, "delete from carts where user_id = $1", userID)
+	if err != nil {
+		return fmt.Errorf("%w: failed to run query on deleteCart", err)
+	}
+	if result.RowsAffected() == 0 {
+		return ErrCartNotFound
+	}
+	return nil
 }
 
 func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
@@ -190,7 +198,56 @@ func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) boo
 	return false
 }
 
-func (s *PostgresStore) RemoveCartItem(userID int, itemID int) bool {
-	// TODO: implement
-	return false
+func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error) {
+	var userExists bool
+	err := s.conn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`, userID).Scan(&userExists)
+	if err != nil {
+		return false, fmt.Errorf("check user existence: %w", err)
+	}
+	if !userExists {
+		return false, ErrUserNotFound
+	}
+	var cartID string
+	err = s.conn.QueryRow(ctx, `SELECT id FROM carts WHERE user_id = $1`, userID).Scan(&cartID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, ErrCartNotFound
+		}
+		return false, fmt.Errorf("get user cart: %w", err)
+	}
+	var newQuantity int
+	err = s.conn.QueryRow(ctx, `
+		UPDATE line_items 
+		SET quantity = quantity - 1 
+		WHERE cart_id = $1 AND item_id = $2 
+		RETURNING quantity`,
+		cartID, itemID,
+	).Scan(&newQuantity)
+
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, ErrItemNotFound
+		}
+		return false, fmt.Errorf("decrement quantity: %w", err)
+	}
+	if newQuantity <= 0 {
+		_, err = s.conn.Exec(ctx, `DELETE FROM line_items WHERE cart_id = $1 AND item_id = $2`, cartID, itemID)
+		if err != nil {
+			return false, fmt.Errorf("delete empty line item: %w", err)
+		}
+		var remainingItems int
+		err = s.conn.QueryRow(ctx, `SELECT COUNT(*) FROM line_items WHERE cart_id = $1`, cartID).Scan(&remainingItems)
+		if err != nil {
+			return false, fmt.Errorf("check remaining line items: %w", err)
+		}
+
+		if remainingItems == 0 {
+			_, err = s.conn.Exec(ctx, `DELETE FROM carts WHERE id = $1`, cartID)
+			if err != nil {
+				return false, fmt.Errorf("delete empty cart: %w", err)
+			}
+		}
+	}
+
+	return true, nil
 }

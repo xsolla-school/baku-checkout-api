@@ -24,9 +24,9 @@ type ItemStore interface {
 	CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error)
 	CreateUserCart(ctx context.Context, cart *models.Cart) (*models.Cart, error)
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
-	DeleteUserCart(userID int)
+	DeleteUserCart(ctx context.Context, userID int) error
 	UpdateCartItem(userID int, itemID int, quantity int) bool
-	RemoveCartItem(userID int, itemID int) bool
+	RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error)
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -222,14 +222,19 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.store.RemoveCartItem(req.UserID, itemID) {
-		writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
+	isRemoved, err := h.store.RemoveCartItem(r.Context(), req.UserID, itemID)
+	if !isRemoved {
+		switch {
+		case errors.Is(err, store.ErrUserNotFound):
+			http.Error(w, "user not found", http.StatusNotFound)
+		case errors.Is(err, store.ErrCartNotFound):
+			http.Error(w, "cart not found", http.StatusNotFound)
+		case errors.Is(err, store.ErrItemNotFound):
+			http.Error(w, "item not found", http.StatusNotFound)
+		default:
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+		}
 		return
-	}
-
-	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
-	if cart != nil && len(cart.Items) == 0 {
-		h.store.DeleteUserCart(req.UserID)
 	}
 
 	w.WriteHeader(http.StatusNoContent)
@@ -324,7 +329,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if paymentResult.Success {
-		h.store.DeleteUserCart(req.UserID)
+		h.store.DeleteUserCart(r.Context(), req.UserID)
 	}
 
 	responseData := map[string]any{
