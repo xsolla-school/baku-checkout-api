@@ -31,8 +31,15 @@ func NewStore() *Store {
 	s.items[2] = &models.Item{ID: 2, Name: "Mouse", Description: "Wireless mouse", Category: "electronics", Price: 2500, Stock: 50}
 	s.items[3] = &models.Item{ID: 3, Name: "Keyboard", Description: "Mechanical keyboard", Category: "electronics", Price: 8000, Stock: 30}
 
+	go s.startGarbageCollector() // Start the garbage collector in the background
+
 	return s
 }
+
+const (
+	CartTTL        = 30 * time.Minute
+	IdempotencyTTL = 24 * time.Hour
+)
 
 // GetItems returns all available items.
 func (s *Store) GetItems() []*models.Item {
@@ -90,8 +97,8 @@ func (s *Store) CreateUserCart(cart *models.Cart) {
 // Private helper to prevent deadlocks when other locked methods need the cart
 func (s *Store) getUserCartLocked(userID int) *models.Cart {
 	if c, ok := s.carts[userID]; ok {
-		// Enforce 30-minute TTL
-		if time.Since(c.UpdatedAt) > 30*time.Minute {
+		// enforce TTL expiration
+		if time.Since(c.UpdatedAt) > CartTTL {
 			delete(s.carts, userID)
 			return nil
 		}
@@ -176,7 +183,7 @@ func (s *Store) ReserveIdempotencyKey(key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if record, ok := s.idempotency[key]; ok {
-		if time.Since(record.CreatedAt) <= 24*time.Hour {
+		if time.Since(record.CreatedAt) <= IdempotencyTTL {
 			return false // Key is already taken
 		}
 	}
@@ -192,7 +199,7 @@ func (s *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if record, ok := s.idempotency[key]; ok {
-		if time.Since(record.CreatedAt) <= 24*time.Hour {
+		if time.Since(record.CreatedAt) <= IdempotencyTTL {
 			return record
 		}
 		delete(s.idempotency, key) // Cleanup expired
@@ -204,4 +211,29 @@ func (s *Store) SaveIdempotencyRecord(key string, record *models.IdempotencyReco
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.idempotency[key] = record // Overwrites the pending reservation with real data
+}
+
+// startGarbageCollector runs continuously in the background, cleaning up expired data.
+func (s *Store) startGarbageCollector() {
+	ticker := time.NewTicker(5 * time.Minute)
+
+	defer ticker.Stop() // to stop ticker
+
+	for range ticker.C { // listen to the ticker channel
+		s.mu.Lock() // Lock the store so we don't crash while deleting
+
+		for userID, cart := range s.carts {
+			if time.Since(cart.UpdatedAt) > CartTTL {
+				delete(s.carts, userID)
+			}
+		}
+
+		for key, record := range s.idempotency {
+			if time.Since(record.CreatedAt) > IdempotencyTTL {
+				delete(s.idempotency, key)
+			}
+		}
+
+		s.mu.Unlock() // Unlock immediately so HTTP requests can continue
+	}
 }

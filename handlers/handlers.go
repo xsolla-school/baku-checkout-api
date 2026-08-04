@@ -194,7 +194,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	json.NewEncoder(w).Encode(v) // can also return an error, but I ignore it currently
 }
 
 type CreateUserCartRequest struct {

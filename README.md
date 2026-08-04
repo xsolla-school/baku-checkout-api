@@ -155,6 +155,41 @@ Request 2 result: [201 Created] {"order":{"id":1,"user_id":1,"items":[{"item_id"
 Test complete.
 ```
 
+## Testing the Garbage Collector (Active Eviction)
+
+The application features a background goroutine that sweeps the in-memory maps every 5 minutes to delete expired Shopping Carts (30-minute TTL) and Idempotency Records (24-hour TTL). 
+
+1. In `store/store.go`, temporarily lower the TTL constants and the GC ticker:
+   ```go
+   const (
+       CartTTL        = 10 * time.Second
+       IdempotencyTTL = 10 * time.Second
+   )
+   // In startGarbageCollector(): 
+   // ticker := time.NewTicker(3 * time.Second)
+   ```
+2. Start the server:
+```bash
+go run main.go
+```
+
+3. Create a new cart:
+```bash
+curl -X POST http://localhost:8080/user/cart -H "Content-Type: application/json" -d "{\"user_id\": 1, \"items\": [{\"item_id\": 1, \"quantity\": 1}]}"
+```
+
+4. Immediately fetch the cart to verify it exists:
+```bash
+curl http://localhost:8080/user/cart -H "X-User-ID: 1"
+```
+_(Expected: Returns the cart JSON with your items)._
+
+5. Wait 15 seconds, then run the exact same fetch command again:
+```bash
+curl http://localhost:8080/user/cart -H "X-User-ID: 1"
+```
+_(Expected: Returns {"id":"","user_id":1,"items":[]} because the background sweeper has evicted the expired cart from memory)._
+
 ## Running Tests
 
 ```bash
