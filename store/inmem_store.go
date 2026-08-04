@@ -48,7 +48,7 @@ func (s *InMemStore) GetItem(_ context.Context, id int) (*models.Item, error) {
 }
 
 // CreateOrder creates a new order and returns it.
-func (s *InMemStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
+func (s *InMemStore) CreateOrder(_ context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
 	order := &models.Order{
 		ID:     s.nextOrderID,
 		UserID: userID,
@@ -58,7 +58,7 @@ func (s *InMemStore) CreateOrder(userID int, items []models.LineItem, total int,
 	}
 	s.orders[order.ID] = order
 	s.nextOrderID++
-	return order
+	return order, nil
 }
 
 func (s *InMemStore) CreateUserCart(_ context.Context, cart *models.Cart) error {
@@ -75,36 +75,38 @@ func (s *InMemStore) GetUserCart(_ context.Context, userID int) (*models.Cart, e
 
 }
 
-func (s *InMemStore) DeleteUserCart(userID int) {
+func (s *InMemStore) DeleteUserCart(_ context.Context, userID int) error {
 	delete(s.carts, userID)
+	return nil
 }
 
-func (s *InMemStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
+func (s *InMemStore) UpdateCartItem(_ context.Context, userID int, itemID int, quantity int) (bool, error) {
 	cart := s.carts[userID]
 	if cart == nil {
-		return false
+		return false, nil
 	}
 
 	for i := range cart.Items {
 		if cart.Items[i].ItemID == itemID {
 			cart.Items[i].Quantity = quantity
-			return true
+			return true, nil
 		}
 	}
-	return false
-}
 
-func (s *InMemStore) RemoveCartItem(userID int, itemID int) bool {
+	return false, nil
+}
+func (s *InMemStore) RemoveCartItem(_ context.Context, userID int, itemID int) (bool, error) {
 	cart := s.carts[userID]
 	if cart == nil {
-		return false
+		return false, nil
 	}
 
 	for i, item := range cart.Items {
 		if item.ItemID == itemID {
 			cart.Items = append(cart.Items[:i], cart.Items[i+1:]...)
-			return true
+			return true, nil
 		}
 	}
-	return false
+
+	return false, nil
 }

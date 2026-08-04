@@ -17,12 +17,12 @@ type ItemStore interface {
 	GetItems(ctx context.Context) ([]*models.Item, error)
 	// TODO: refactor all methods to receive an extra context.Context as the first argument and return a second value of error type
 	GetItem(ctx context.Context, id int) (*models.Item, error)
-	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
+	CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error)
 	CreateUserCart(ctx context.Context, cart *models.Cart) error
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
-	DeleteUserCart(userID int)
-	UpdateCartItem(userID int, itemID int, quantity int) bool
-	RemoveCartItem(userID int, itemID int) bool
+	DeleteUserCart(ctx context.Context, userID int) error
+	UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (bool, error)
+	RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error)
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -192,7 +192,12 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.store.UpdateCartItem(req.UserID, itemID, req.Quantity) {
+	updated, err := h.store.UpdateCartItem(r.Context(), req.UserID, itemID, req.Quantity)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	if !updated {
 		writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
 		return
 	}
@@ -224,7 +229,12 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.store.RemoveCartItem(req.UserID, itemID) {
+	removed, err := h.store.RemoveCartItem(r.Context(), req.UserID, itemID)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	if !removed {
 		writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
 		return
 	}
@@ -235,7 +245,11 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cart != nil && len(cart.Items) == 0 {
-		h.store.DeleteUserCart(req.UserID)
+		err = h.store.DeleteUserCart(r.Context(), req.UserID)
+		if err != nil {
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	w.WriteHeader(http.StatusNoContent)
@@ -332,10 +346,18 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		status = "failed"
 	}
 
-	order := h.store.CreateOrder(req.UserID, cart.Items, total, status)
+	order, err := h.store.CreateOrder(r.Context(), req.UserID, cart.Items, total, status)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 
 	if paymentResult.Success {
-		h.store.DeleteUserCart(req.UserID)
+		err = h.store.DeleteUserCart(r.Context(), req.UserID)
+		if err != nil {
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	responseData := map[string]any{
@@ -451,7 +473,11 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		status = "failed"
 	}
 
-	order := h.store.CreateOrder(req.UserID, orderItems, total, status)
+	order, err := h.store.CreateOrder(r.Context(), req.UserID, orderItems, total, status)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 
 	if paymentResult.Success {
 		writeJSON(w, http.StatusCreated, map[string]any{
