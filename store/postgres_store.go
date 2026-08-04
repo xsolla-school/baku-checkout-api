@@ -22,6 +22,8 @@ func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
 	return s
 }
 
+var ErrCartNotFound = errors.New("cart not found")
+
 // GetItems returns all available items.
 func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 	rows, err := s.conn.Query(ctx, "select * from items")
@@ -62,20 +64,90 @@ func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, erro
 	return &item, nil
 }
 
-func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
+func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
 	// TODO: create an order in a transaction
 	// Use a context.Context passed as the first argument from your method
 	// Use transaction with conn.Begin(), conn.Exec()
-	return nil
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	var order models.Order
+	err = tx.QueryRow(ctx,
+		`insert into orders (user_id, total, status)
+			  values ($1, $2, $3)
+			  returning id, user_id, total, status, created_at`).Scan(&order.ID, &order.UserID, &order.Total, &order.Status)
+	if err != nil {
+		return nil, fmt.Errorf("failed to insert order: %w", err)
+	}
+	for _, item := range items {
+		_, err := tx.Exec(ctx,
+			`insert into order_items (order_id, item_id, quantity, price)
+			values ($1, $2, $3, $4)`, order.ID, item.ItemID, item.Quantity, item.Price)
+		if err != nil {
+			return nil, fmt.Errorf("failed to insert line item for item %d: %w", item.ItemID, err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	order.Items = items
+	return &order, nil
 }
 
-func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
+func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
 	// TODO: implement
+	cartID := cart.ID
+	userID := cart.UserID
+	lineItems := cart.Items
+	_, err := s.conn.Exec(ctx,
+		`insert into carts(id, user_id)
+				values ($1, $2)`, cartID, userID)
+	if err != nil {
+		return fmt.Errorf("failed to insert order: %w", err)
+	}
+	for _, lineItem := range lineItems {
+		_, err = s.conn.Exec(ctx,
+			`insert into line_items(cart_id, item_id, quantity, price) 
+					values ($1, $2, $3, $4)`, cartID, lineItem.ItemID, lineItem.Quantity, lineItem.Price)
+		if err != nil {
+			return fmt.Errorf("failed to insert line item for item %d: %w", lineItem.ItemID, err)
+		}
+	}
+	return nil
+
 }
 
-func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
-	// TODO: implement
-	return nil
+func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
+	rows, err := s.conn.Query(ctx,
+		`select c.id, c.user_id, li.item_id, li.quantity, li.price from carts c 
+				join line_items li on c.id = li.cart_id
+				where c.user_id = $1`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: failed to run query on GetUserCart", err)
+	}
+	defer rows.Close()
+	var lineItems []models.LineItem
+	var cart models.Cart
+	for rows.Next() {
+		var lineItem models.LineItem
+		err := rows.Scan(&cart.ID, &cart.UserID, &lineItem.ItemID, &lineItem.Quantity, &lineItem.Price)
+		if err != nil {
+			return nil, fmt.Errorf("unable to scan row: %w", err)
+		}
+		lineItems = append(lineItems, lineItem)
+	}
+	if rows.Err() != nil {
+		return nil, fmt.Errorf("error iterating rows in GetUserCart: %w", err)
+	}
+	if cart.ID == "" {
+		return nil, fmt.Errorf("%w for user %d", ErrCartNotFound, userID)
+	}
+	cart.Items = lineItems
+
+	return &cart, nil
 }
 
 func (s *PostgresStore) DeleteUserCart(userID int) {

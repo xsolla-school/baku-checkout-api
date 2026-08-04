@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"checkout-api/store"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,9 +21,9 @@ type ItemStore interface {
 	GetItems(ctx context.Context) ([]*models.Item, error)
 	// TODO: refactor all methods to receive an extra context. Context as the first argument and return a second value of error type
 	GetItem(ctx context.Context, id int) (*models.Item, error)
-	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
-	CreateUserCart(cart *models.Cart)
-	GetUserCart(userID int) *models.Cart
+	CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error)
+	CreateUserCart(ctx context.Context, cart *models.Cart) error
+	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	DeleteUserCart(userID int)
 	UpdateCartItem(userID int, itemID int, quantity int) bool
 	RemoveCartItem(userID int, itemID int) bool
@@ -123,7 +124,8 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if h.store.GetUserCart(req.UserID) != nil {
+	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
+	if cart != nil {
 		http.Error(w, "cart already exists", http.StatusConflict)
 		return
 	}
@@ -157,7 +159,11 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		Items:  orderItems,
 	}
 
-	h.store.CreateUserCart(userCart)
+	err = h.store.CreateUserCart(r.Context(), userCart)
+	if err != nil {
+		http.Error(w, "nese oldu", http.StatusExpectationFailed)
+		return
+	}
 	writeJSON(w, http.StatusCreated, userCart)
 
 }
@@ -191,7 +197,7 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(req.UserID)
+	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
 	writeJSON(w, http.StatusOK, cart)
 }
 
@@ -219,7 +225,7 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(req.UserID)
+	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
 	if cart != nil && len(cart.Items) == 0 {
 		h.store.DeleteUserCart(req.UserID)
 	}
@@ -245,14 +251,13 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(userID)
+	cart, err := h.store.GetUserCart(r.Context(), userID)
 	if cart == nil {
-		emptyCart := &models.Cart{
-			ID:     "",
-			UserID: userID,
-			Items:  []models.LineItem{},
+		if errors.Is(err, store.ErrCartNotFound) {
+			http.Error(w, "cart not found", http.StatusNotFound)
+			return
 		}
-		writeJSON(w, http.StatusOK, emptyCart)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -287,7 +292,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(req.UserID)
+	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
 	if cart == nil {
 		writeJSON(w, http.StatusOK, map[string]string{"message": "no cart exists for this user"})
 		return
@@ -310,8 +315,12 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		status = "failed"
 	}
 
-	order := h.store.CreateOrder(req.UserID, cart.Items, total, status)
+	order, err := h.store.CreateOrder(r.Context(), req.UserID, cart.Items, total, status)
 
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 	if paymentResult.Success {
 		h.store.DeleteUserCart(req.UserID)
 	}
@@ -428,7 +437,11 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		status = "failed"
 	}
 
-	order := h.store.CreateOrder(req.UserID, orderItems, total, status)
+	order, err := h.store.CreateOrder(r.Context(), req.UserID, orderItems, total, status)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 
 	if paymentResult.Success {
 		writeJSON(w, http.StatusCreated, map[string]any{
