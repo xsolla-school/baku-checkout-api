@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -33,7 +34,6 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 	for rows.Next() {
 		var item models.Item
 		if err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt); err != nil {
-			fmt.Printf("unable to scan row: %w", err)
 			return nil, fmt.Errorf("unable to scan row: %w", err)
 		}
 		items = append(items, &item)
@@ -65,6 +65,29 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []mod
 		return nil, fmt.Errorf("failed to begin tx: %w", err)
 	}
 	defer tx.Rollback(ctx)
+
+	// избежать deadlock
+	sort.Slice(items, func(i, j int) bool {
+		return items[i].ItemID < items[j].ItemID
+	})
+
+	for _, item := range items {
+		var stock int
+		err = tx.QueryRow(ctx, "SELECT stock FROM items WHERE id = $1 FOR UPDATE", item.ItemID).Scan(&stock)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, fmt.Errorf("item %d not found", item.ItemID)
+			}
+			return nil, fmt.Errorf("failed to lock item %d: %w", item.ItemID, err)
+		}
+		if stock < item.Quantity {
+			return nil, fmt.Errorf("insufficient stock for item %d: requested %d, available %d", item.ItemID, item.Quantity, stock)
+		}
+		_, err = tx.Exec(ctx, "UPDATE items SET stock = stock - $1 WHERE id = $2", item.Quantity, item.ItemID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to update stock for item %d: %w", item.ItemID, err)
+		}
+	}
 
 	var orderID int
 	err = tx.QueryRow(ctx, "INSERT INTO orders (user_id, total, status) VALUES ($1, $2, $3) RETURNING id", userID, total, status).Scan(&orderID)
@@ -220,7 +243,6 @@ func (s *PostgresStore) SaveIdempotency(ctx context.Context, key string, record 
 }
 
 func (s *PostgresStore) CreateUser(ctx context.Context, username, password string) (*models.User, error) {
-	//TODO implement me
 	sql := "INSERT INTO users (username, password) VALUES ($1, $2) RETURNING id, created_at"
 
 	var user models.User
