@@ -14,6 +14,10 @@ vendor/
 # Environment
 .env
 .env.local
+    
+GEMINI.md
+AGENTS.md
+Xsolla-checkout/
 
 # IDE
 .idea/

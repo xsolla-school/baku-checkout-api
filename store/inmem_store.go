@@ -30,7 +30,7 @@ func NewInMemStore() *InMemStore {
 }
 
 // GetItems returns all available items.
-func (s *InMemStore) GetItems(_ context.Context) ([]*models.Item, error) {
+func (s *InMemStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 	items := make([]*models.Item, 0, len(s.items))
 	for _, item := range s.items {
 		items = append(items, item)
@@ -39,12 +39,12 @@ func (s *InMemStore) GetItems(_ context.Context) ([]*models.Item, error) {
 }
 
 // GetItem returns a single item by ID, or nil if not found.
-func (s *InMemStore) GetItem(id int) *models.Item {
-	return s.items[id]
+func (s *InMemStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
+	return s.items[id], nil
 }
 
 // CreateOrder creates a new order and returns it.
-func (s *InMemStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
+func (s *InMemStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
 	order := &models.Order{
 		ID:     s.nextOrderID,
 		UserID: userID,
@@ -54,52 +54,54 @@ func (s *InMemStore) CreateOrder(userID int, items []models.LineItem, total int,
 	}
 	s.orders[order.ID] = order
 	s.nextOrderID++
-	return order
+	return order, nil
 }
 
-func (s *InMemStore) CreateUserCart(cart *models.Cart) {
+func (s *InMemStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
 	s.carts[cart.UserID] = cart
+	return nil
 }
 
-func (s *InMemStore) GetUserCart(userID int) *models.Cart {
+func (s *InMemStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
 	var cart *models.Cart
 	if c, ok := s.carts[userID]; ok {
 		cart = c
-		return cart
+		return cart, nil
 	}
-	return cart
+	return cart, nil
 }
 
-func (s *InMemStore) DeleteUserCart(userID int) {
+func (s *InMemStore) DeleteUserCart(ctx context.Context, userID int) error {
 	delete(s.carts, userID)
+	return nil
 }
 
-func (s *InMemStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
+func (s *InMemStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (bool, error) {
 	cart := s.carts[userID]
 	if cart == nil {
-		return false
+		return false, nil
 	}
 
 	for i := range cart.Items {
 		if cart.Items[i].ItemID == itemID {
 			cart.Items[i].Quantity = quantity
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }
 
-func (s *InMemStore) RemoveCartItem(userID int, itemID int) bool {
+func (s *InMemStore) RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error) {
 	cart := s.carts[userID]
 	if cart == nil {
-		return false
+		return false, nil
 	}
 
 	for i, item := range cart.Items {
 		if item.ItemID == itemID {
 			cart.Items = append(cart.Items[:i], cart.Items[i+1:]...)
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

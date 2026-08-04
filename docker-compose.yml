@@ -1,0 +1,26 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: checkout_api_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./migrations/000001_create_items.up.sql:/docker-entrypoint-initdb.d/01_create_items.sql
+      - ./migrations/000002_create_orders.up.sql:/docker-entrypoint-initdb.d/02_create_orders.sql
+      - ./migrations/000003_create_order_items.up.sql:/docker-entrypoint-initdb.d/03_create_order_items.sql
+      - ./migrations/000004_seed_data.up.sql:/docker-entrypoint-initdb.d/04_seed_data.sql
+      - ./migrations/000005_create_carts.up.sql:/docker-entrypoint-initdb.d/05_create_carts.sql
+      - ./migrations/000006_create_cart_items.up.sql:/docker-entrypoint-initdb.d/06_create_cart_items.sql
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
