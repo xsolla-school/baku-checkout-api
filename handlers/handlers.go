@@ -25,7 +25,7 @@ type ItemStore interface {
 	CreateUserCart(ctx context.Context, cart *models.Cart) (*models.Cart, error)
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	DeleteUserCart(ctx context.Context, userID int) error
-	UpdateCartItem(userID int, itemID int, quantity int) bool
+	UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (bool, error)
 	RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error)
 }
 
@@ -194,8 +194,18 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.store.UpdateCartItem(req.UserID, itemID, req.Quantity) {
-		writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
+	isUpdated, err := h.store.UpdateCartItem(r.Context(), req.UserID, itemID, req.Quantity)
+	if !isUpdated {
+		switch {
+		case errors.Is(err, store.ErrUserNotFound):
+			http.Error(w, "user not found", http.StatusNotFound)
+		case errors.Is(err, store.ErrCartNotFound):
+			http.Error(w, "cart not found", http.StatusNotFound)
+		case errors.Is(err, store.ErrItemNotFound):
+			http.Error(w, "item not found", http.StatusNotFound)
+		default:
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+		}
 		return
 	}
 

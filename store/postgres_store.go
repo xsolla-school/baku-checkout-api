@@ -80,7 +80,7 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []mod
 	err = tx.QueryRow(ctx,
 		`insert into orders (user_id, total, status)
 			  values ($1, $2, $3)
-			  returning id, user_id, total, status, created_at`).Scan(&order.ID, &order.UserID, &order.Total, &order.Status)
+			  returning id, user_id, total, status, created_at`, userID, total, status).Scan(&order.ID, &order.UserID, &order.Total, &order.Status)
 	if err != nil {
 		return nil, fmt.Errorf("failed to insert order: %w", err)
 	}
@@ -193,9 +193,39 @@ func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) error {
 	return nil
 }
 
-func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
-	// TODO: implement
-	return false
+func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (bool, error) {
+	var userExists bool
+	err := s.conn.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`, userID).Scan(&userExists)
+	if err != nil {
+		return false, fmt.Errorf("check user existence: %w", err)
+	}
+	if !userExists {
+		return false, ErrUserNotFound
+	}
+
+	var cartID string
+	err = s.conn.QueryRow(ctx, `SELECT id FROM carts WHERE user_id = $1`, userID).Scan(&cartID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, ErrCartNotFound
+		}
+		return false, fmt.Errorf("get user cart: %w", err)
+	}
+
+	result, err := s.conn.Exec(ctx, `
+		UPDATE line_items 
+		SET quantity = $1 
+		WHERE cart_id = $2 AND item_id = $3`,
+		quantity, cartID, itemID,
+	)
+	if err != nil {
+		return false, fmt.Errorf("update line item quantity: %w", err)
+	}
+	if result.RowsAffected() == 0 {
+		return false, ErrItemNotFound
+	}
+
+	return true, nil
 }
 
 func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error) {
