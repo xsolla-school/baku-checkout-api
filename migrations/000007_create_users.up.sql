@@ -1,0 +1,9 @@
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS users (
+    ID SERIAL PRIMARY KEY,
+    Username VARCHAR(20),
+    Password VARCHAR(20)
+);
+
+COMMIT;
