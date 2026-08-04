@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"checkout-api/dtos"
 	"checkout-api/models"
 	"crypto/sha256"
 	"encoding/hex"
@@ -98,15 +99,6 @@ func writeJson(writer http.ResponseWriter, statusCode int, data any) {
 	json.NewEncoder(writer).Encode(data)
 }
 
-type OrderItemInput struct {
-	ItemId   int `json:"item_id"`
-	Quantity int `json:"quantity"`
-}
-
-type CreateOrderRequest struct {
-	UserId int `json:"user_id"`
-}
-
 type IdempotencyRecord struct {
 	StatusCode int
 	Body       []byte
@@ -137,6 +129,11 @@ func (handler *Handler) saveIdempotencyResponse(
 	}
 }
 
+/*
+	type CreateOrderRequest struct {
+		UserId int `json:"user_id"`
+	}
+*/
 func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != "POST" {
 		http.Error(
@@ -189,7 +186,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	}
 
 	handler.idempotencyMu.Unlock()
-	var req CreateOrderRequest
+	var req dtos.CreateOrderRequest
 	if err := json.Unmarshal(bodyBytes, &req); err != nil {
 		writeJson(writer, http.StatusBadRequest, map[string]string{
 			"error": err.Error(),
@@ -329,21 +326,13 @@ func ProcessPaymentWithRetry() error {
 	return err
 }
 
-type CreateUserCartRequest struct {
-	UserID int `json:"user_id"`
-	Items  []struct {
-		ItemID   int `json:"item_id"`
-		Quantity int `json:"quantity"`
-	} `json:"items"`
-}
-
 func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	var req CreateUserCartRequest
+	var req dtos.CreateUserCartRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
@@ -421,11 +410,6 @@ func (handler *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	writeJson(w, http.StatusOK, cart)
 }
 
-type UpdateCartItemRequest struct {
-	UserID   int `json:"user_id"`
-	Quantity int `json:"quantity"`
-}
-
 func (handler *Handler) UpdateUserCartItemQuantity(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPatch {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -439,7 +423,7 @@ func (handler *Handler) UpdateUserCartItemQuantity(w http.ResponseWriter, r *htt
 		return
 	}
 
-	var req UpdateCartItemRequest
+	var req dtos.UpdateCartItemRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
@@ -478,10 +462,6 @@ func (handler *Handler) UpdateUserCartItemQuantity(w http.ResponseWriter, r *htt
 	writeJson(w, http.StatusOK, updatedCart)
 }
 
-type DeleteCartItemRequest struct {
-	UserID int `json:"user_id"`
-}
-
 func (handler *Handler) DeleteUserCartItem(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -496,7 +476,7 @@ func (handler *Handler) DeleteUserCartItem(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	var req DeleteCartItemRequest
+	var req dtos.DeleteCartItemRequest
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
