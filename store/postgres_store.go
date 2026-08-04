@@ -23,6 +23,8 @@ func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
 }
 
 var ErrCartNotFound = errors.New("cart not found")
+var ErrUserNotFound = errors.New("user not found")
+var ErrCartAlreadyExists = errors.New("cart already exists")
 
 // GetItems returns all available items.
 func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
@@ -97,27 +99,56 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []mod
 	return &order, nil
 }
 
-func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
-	// TODO: implement
+func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) (*models.Cart, error) {
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	var userExists bool
 	cartID := cart.ID
 	userID := cart.UserID
 	lineItems := cart.Items
-	_, err := s.conn.Exec(ctx,
-		`insert into carts(id, user_id)
-				values ($1, $2)`, cartID, userID)
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`, userID).Scan(&userExists)
 	if err != nil {
-		return fmt.Errorf("failed to insert order: %w", err)
+		return nil, fmt.Errorf("failed to verify user: %w", err)
 	}
-	for _, lineItem := range lineItems {
-		_, err = s.conn.Exec(ctx,
-			`insert into line_items(cart_id, item_id, quantity, price) 
-					values ($1, $2, $3, $4)`, cartID, lineItem.ItemID, lineItem.Quantity, lineItem.Price)
+	if !userExists {
+		return nil, ErrUserNotFound
+	}
+	var cartExists bool
+	err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM carts WHERE user_id = $1)`, userID).Scan(&cartExists)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check existing carts: %w", err)
+	}
+	if cartExists {
+		c, _ := s.GetUserCart(ctx, userID)
+		return c, ErrCartAlreadyExists
+	}
+	var c models.Cart
+	err = tx.QueryRow(ctx,
+		`INSERT INTO carts (id, user_id) VALUES ($1, $2) RETURNING id, user_id`, cartID, userID).Scan(&c.ID, &c.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to insert cart: %w", err)
+	}
+	c.Items = make([]models.LineItem, 0, len(lineItems))
+	for _, item := range lineItems {
+		var inserted models.LineItem
+		err := tx.QueryRow(ctx,
+			`INSERT INTO line_items (cart_id, item_id, quantity, price) 
+             VALUES ($1, $2, $3, $4) 
+             RETURNING item_id, quantity, price`, cartID, item.ItemID, item.Quantity, item.Price).
+			Scan(&inserted.ItemID, &inserted.Quantity, &inserted.Price)
 		if err != nil {
-			return fmt.Errorf("failed to insert line item for item %d: %w", lineItem.ItemID, err)
+			return nil, fmt.Errorf("failed to insert line item: %w", err)
 		}
+		c.Items = append(c.Items, inserted)
 	}
-	return nil
 
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+	}
+	return &c, nil
 }
 
 func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {

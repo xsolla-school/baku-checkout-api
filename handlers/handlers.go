@@ -22,7 +22,7 @@ type ItemStore interface {
 	// TODO: refactor all methods to receive an extra context. Context as the first argument and return a second value of error type
 	GetItem(ctx context.Context, id int) (*models.Item, error)
 	CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error)
-	CreateUserCart(ctx context.Context, cart *models.Cart) error
+	CreateUserCart(ctx context.Context, cart *models.Cart) (*models.Cart, error)
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	DeleteUserCart(userID int)
 	UpdateCartItem(userID int, itemID int, quantity int) bool
@@ -124,12 +124,6 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
-	if cart != nil {
-		http.Error(w, "cart already exists", http.StatusConflict)
-		return
-	}
-
 	if len(req.Items) == 0 {
 		http.Error(w, "can't create empty cart", http.StatusBadRequest)
 		return
@@ -159,12 +153,20 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		Items:  orderItems,
 	}
 
-	err = h.store.CreateUserCart(r.Context(), userCart)
+	cart, err := h.store.CreateUserCart(r.Context(), userCart)
 	if err != nil {
-		http.Error(w, "nese oldu", http.StatusExpectationFailed)
+		if errors.Is(err, store.ErrUserNotFound) {
+			http.Error(w, "user not found", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, store.ErrCartAlreadyExists) {
+			writeJSON(w, http.StatusConflict, cart)
+			return
+		}
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusCreated, userCart)
+	writeJSON(w, http.StatusCreated, cart)
 
 }
 
