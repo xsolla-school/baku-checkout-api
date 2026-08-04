@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
+	"sort"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -24,6 +26,7 @@ func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
 }
 
 var ErrUsernameTaken = errors.New("username already taken")
+var ErrIdempotencyConflict = errors.New("same idempotency key on a different request")
 
 func (s *PostgresStore) CreateUser(ctx context.Context, username string, password string) (*models.User, error) {
 	query := `INSERT INTO users (username, password) VALUES ($1, $2) RETURNING id`
@@ -82,40 +85,90 @@ func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, erro
 	return &item, nil
 }
 
-func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
-	order := &models.Order{
-		UserID: userID,
-		Items:  items,
-		Total:  total,
-		Status: status,
+func (s *PostgresStore) CreateOrder(ctx context.Context, idempotencyKey string, userID int, items []models.LineItem, total int, status string) (order *models.Order, existed bool, err error) {
+	existingOrderQuery := `SELECT id, user_id, total, status, created_at FROM orders WHERE idempotency_key = $1;`
+	var existingOrder models.Order
+	err = s.conn.QueryRow(ctx, existingOrderQuery, idempotencyKey).Scan(&existingOrder.ID, &existingOrder.UserID, &existingOrder.Total, &existingOrder.Status, &existingOrder.CreatedAt)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, fmt.Errorf("failed to get order: %w", err)
+		}
+	} else {
+		// there is already a request with the same idempotency key; return it if it matches the parameters,
+		// otherwise 409 conflict
+		existingItemsQuery := `SELECT item_id, quantity, price FROM order_items WHERE order_id = $1 ORDER BY item_id;`
+		rows, err := s.conn.Query(ctx, existingItemsQuery, existingOrder.ID)
+		if err != nil {
+			return nil, true, fmt.Errorf("failed to get order items: %w", err)
+		}
+		defer rows.Close()
+
+		for rows.Next() {
+			var item models.LineItem
+			err = rows.Scan(&item.ItemID, &item.Quantity, &item.Price)
+			if err != nil {
+				return nil, true, fmt.Errorf("failed to get order items: %w", err)
+			}
+			existingOrder.Items = append(existingOrder.Items, item)
+		}
+		if err := rows.Err(); err != nil {
+			return nil, true, fmt.Errorf("failed to get order items: %w", err)
+		}
+
+		sortedIncoming := make([]models.LineItem, len(items))
+		copy(sortedIncoming, items)
+		sort.Slice(sortedIncoming, func(i, j int) bool {
+			return sortedIncoming[i].ItemID < sortedIncoming[j].ItemID
+		})
+
+		if existingOrder.UserID != userID ||
+			existingOrder.Total != total ||
+			existingOrder.Status != status ||
+			!reflect.DeepEqual(existingOrder.Items, sortedIncoming) {
+			return nil, true, ErrIdempotencyConflict
+		}
+
+		return &existingOrder, true, nil
 	}
-	orderQuery := `INSERT INTO orders (user_id, total, status, created_at) VALUES ($1, $2, $3, $4) RETURNING id, created_at;`
+
+	// there is no request with the given idempotency key; create new request for real
+	order = &models.Order{
+		UserID:         userID,
+		Items:          items,
+		Total:          total,
+		Status:         status,
+		IdempotencyKey: idempotencyKey,
+	}
+
+	orderQuery := `INSERT INTO orders (user_id, total, status, idempotency_key)
+					VALUES ($1, $2, $3, $4)
+                	RETURNING id, created_at;`
 
 	tx, err := s.conn.Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to begin transaction: %w", err)
+		return nil, false, fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
 
-	err = tx.QueryRow(ctx, orderQuery, order.UserID, order.Total, order.Status).Scan(&order.ID, &order.CreatedAt)
+	err = tx.QueryRow(ctx, orderQuery, order.UserID, order.Total, order.Status, order.IdempotencyKey).Scan(&order.ID, &order.CreatedAt)
 	if err != nil {
-		return nil, fmt.Errorf("failed to insert order: %w", err)
+		return nil, false, fmt.Errorf("failed to insert order: %w", err)
 	}
 
 	itemQuery := `INSERT INTO order_items (order_id, item_id, price, quantity) VALUES ($1, $2, $3, $4);`
 	for _, lineItem := range order.Items {
 		_, err = tx.Exec(ctx, itemQuery, order.ID, lineItem.ItemID, lineItem.Price, lineItem.Quantity)
 		if err != nil {
-			return nil, fmt.Errorf("failed to insert line item %d: %w", lineItem.ItemID, err)
+			return nil, false, fmt.Errorf("failed to insert line item %d: %w", lineItem.ItemID, err)
 		}
 	}
 
 	err = tx.Commit(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to commit transaction: %w", err)
+		return nil, false, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
-	return order, nil
+	return order, false, nil
 }
 
 func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {

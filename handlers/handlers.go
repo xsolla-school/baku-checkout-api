@@ -20,7 +20,7 @@ type ItemStore interface {
 	CreateUser(ctx context.Context, username string, password string) (*models.User, error)
 	GetItems(ctx context.Context) ([]*models.Item, error)
 	GetItem(ctx context.Context, id int) (*models.Item, error)
-	CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error)
+	CreateOrder(ctx context.Context, idempotencyKey string, userID int, items []models.LineItem, total int, status string) (order *models.Order, existed bool, err error)
 	CreateUserCart(ctx context.Context, cart *models.Cart) error
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	DeleteUserCart(ctx context.Context, userID int) error
@@ -376,13 +376,13 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		status = "failed"
 	}
 
-	order, err := h.store.CreateOrder(r.Context(), req.UserID, cart.Items, total, status)
+	order, existed, err := h.store.CreateOrder(r.Context(), idempotencyKey, req.UserID, cart.Items, total, status)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("failed to create order"))
 		return
 	}
 
-	if paymentResult.Success {
+	if paymentResult.Success && !existed {
 		if err = h.store.DeleteUserCart(r.Context(), req.UserID); err != nil {
 			writeError(w, http.StatusInternalServerError, fmt.Errorf("failed to delete user cart"))
 			return
@@ -465,6 +465,12 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	idempotencyKey := r.Header.Get("Idempotency-Key")
+	if idempotencyKey == "" {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("Idempotency-Key header is required"))
+		return
+	}
+
 	var req CreateOrderRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid request body"))
@@ -501,7 +507,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		status = "failed"
 	}
 
-	order, err := h.store.CreateOrder(r.Context(), req.UserID, orderItems, total, status)
+	order, _, err := h.store.CreateOrder(r.Context(), idempotencyKey, req.UserID, orderItems, total, status)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, fmt.Errorf("failed to create order"))
 		return

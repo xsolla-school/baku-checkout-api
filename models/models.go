@@ -27,12 +27,13 @@ type LineItem struct {
 
 // Order represents a completed purchase.
 type Order struct {
-	ID        int        `json:"id"`
-	UserID    int        `json:"user_id"`
-	Items     []LineItem `json:"items"`
-	Total     int        `json:"total"`
-	Status    string     `json:"status"` // pending, paid, failed
-	CreatedAt time.Time  `json:"created_at"`
+	ID             int        `json:"id"`
+	UserID         int        `json:"user_id"`
+	Items          []LineItem `json:"items"`
+	Total          int        `json:"total"`
+	Status         string     `json:"status"` // pending, paid, failed
+	CreatedAt      time.Time  `json:"created_at"`
+	IdempotencyKey string     `json:"idempotency_key"`
 }
 
 type Cart struct {
