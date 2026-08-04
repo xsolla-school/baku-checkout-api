@@ -48,9 +48,19 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 }
 
 // GetItem returns a single item by ID, or nil if not found.
-func (s *PostgresStore) GetItem(id int) *models.Item {
+func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
 	// TODO: query a single item with conn.QueryRow()
-	return nil
+	row := s.conn.QueryRow(ctx, "select * from items where id=$1", id)
+
+	var item models.Item
+	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("%w: failed to run query on GetItem", err)
+	}
+	return &item, nil
 }
 
 func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
@@ -60,13 +70,76 @@ func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total i
 	return nil
 }
 
-func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
+func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
 	// TODO: implement
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	_, err = tx.Exec(ctx, "insert into carts (id, user_id) values ($1, $2)", cart.ID, cart.UserID)
+	if err != nil {
+		return fmt.Errorf("failed to insert cart: %w", err)
+	}
+
+	for _, item := range cart.Items {
+		_, err = tx.Exec(
+			ctx,
+			"insert into cart_items (cart_id, item_id, price, quantity) values ($1, $2, $3, $4)",
+			cart.ID,
+			item.ItemID,
+			item.Price,
+			item.Quantity,
+		)
+		if err != nil {
+			return fmt.Errorf("failed to insert cart item: %w", err)
+		}
+	}
+
+	err = tx.Commit(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	return nil
 }
 
-func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
-	// TODO: implement
-	return nil
+func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
+	var cart models.Cart
+
+	err := s.conn.QueryRow(ctx, "select id, user_id from carts where user_id = $1", userID).
+		Scan(&cart.ID, &cart.UserID)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("%w: failed to run query on GetUserCart", err)
+	}
+
+	rows, err := s.conn.Query(ctx, "select item_id, quantity, price from cart_items where cart_id = $1", cart.ID)
+	if err != nil {
+		return nil, fmt.Errorf("%w: failed to run query on GetUserCart items", err)
+	}
+	defer rows.Close()
+
+	var items []models.LineItem
+	for rows.Next() {
+		var item models.LineItem
+		err := rows.Scan(&item.ItemID, &item.Quantity, &item.Price)
+		if err != nil {
+			return nil, fmt.Errorf("unable to scan cart item row: %w", err)
+		}
+		items = append(items, item)
+	}
+
+	if rows.Err() != nil {
+		return nil, rows.Err()
+	}
+
+	cart.Items = items
+
+	return &cart, nil
 }
 
 func (s *PostgresStore) DeleteUserCart(userID int) {

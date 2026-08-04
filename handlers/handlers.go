@@ -16,10 +16,10 @@ import (
 type ItemStore interface {
 	GetItems(ctx context.Context) ([]*models.Item, error)
 	// TODO: refactor all methods to receive an extra context.Context as the first argument and return a second value of error type
-	GetItem(id int) *models.Item
+	GetItem(ctx context.Context, id int) (*models.Item, error)
 	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
-	CreateUserCart(cart *models.Cart)
-	GetUserCart(userID int) *models.Cart
+	CreateUserCart(ctx context.Context, cart *models.Cart) error
+	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	DeleteUserCart(userID int)
 	UpdateCartItem(userID int, itemID int, quantity int) bool
 	RemoveCartItem(userID int, itemID int) bool
@@ -120,8 +120,13 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if h.store.GetUserCart(req.UserID) != nil {
-		http.Error(w, "cart already exists", http.StatusConflict)
+	existingCart, err := h.store.GetUserCart(r.Context(), req.UserID)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	if existingCart != nil {
+		http.Error(w, "cart already exist", http.StatusConflict)
 		return
 	}
 
@@ -132,9 +137,13 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 
 	orderItems := make([]models.LineItem, 0, len(req.Items))
 	for _, item := range req.Items {
-		storeItem := h.store.GetItem(item.ItemID)
+		storeItem, err := h.store.GetItem(r.Context(), item.ItemID)
+		if err != nil {
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return
+		}
 		if storeItem == nil {
-			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
+			http.Error(w, fmt.Sprintf("item %d not found", item.ItemID), http.StatusBadRequest)
 			return
 		}
 		orderItems = append(orderItems, models.LineItem{
@@ -150,7 +159,11 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		Items:  orderItems,
 	}
 
-	h.store.CreateUserCart(userCart)
+	err = h.store.CreateUserCart(r.Context(), userCart)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 	writeJSON(w, http.StatusCreated, userCart)
 
 }
@@ -184,7 +197,11 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(req.UserID)
+	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 	writeJSON(w, http.StatusOK, cart)
 }
 
@@ -212,7 +229,11 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(req.UserID)
+	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 	if cart != nil && len(cart.Items) == 0 {
 		h.store.DeleteUserCart(req.UserID)
 	}
@@ -238,7 +259,11 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(userID)
+	cart, err := h.store.GetUserCart(r.Context(), userID)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 	if cart == nil {
 		emptyCart := &models.Cart{
 			ID:     "",
@@ -280,7 +305,11 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(req.UserID)
+	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 	if cart == nil {
 		writeJSON(w, http.StatusOK, map[string]string{"message": "no cart exists for this user"})
 		return
@@ -365,7 +394,12 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item := h.store.GetItem(id)
+	item, err := h.store.GetItem(r.Context(), id)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
 	if item == nil {
 		http.Error(w, "Item not found", http.StatusNotFound)
 		return
@@ -391,7 +425,11 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	total := 0
 	orderItems := make([]models.LineItem, 0, len(req.Items))
 	for _, item := range req.Items {
-		storeItem := h.store.GetItem(item.ItemID)
+		storeItem, err := h.store.GetItem(r.Context(), item.ItemID)
+		if err != nil {
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return
+		}
 		if storeItem == nil {
 			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
 			return

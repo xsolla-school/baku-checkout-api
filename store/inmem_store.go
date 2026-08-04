@@ -39,8 +39,12 @@ func (s *InMemStore) GetItems(_ context.Context) ([]*models.Item, error) {
 }
 
 // GetItem returns a single item by ID, or nil if not found.
-func (s *InMemStore) GetItem(id int) *models.Item {
-	return s.items[id]
+func (s *InMemStore) GetItem(_ context.Context, id int) (*models.Item, error) {
+	item := s.items[id]
+	if item == nil {
+		return nil, nil
+	}
+	return item, nil
 }
 
 // CreateOrder creates a new order and returns it.
@@ -57,17 +61,18 @@ func (s *InMemStore) CreateOrder(userID int, items []models.LineItem, total int,
 	return order
 }
 
-func (s *InMemStore) CreateUserCart(cart *models.Cart) {
+func (s *InMemStore) CreateUserCart(_ context.Context, cart *models.Cart) error {
 	s.carts[cart.UserID] = cart
+	return nil
 }
 
-func (s *InMemStore) GetUserCart(userID int) *models.Cart {
-	var cart *models.Cart
-	if c, ok := s.carts[userID]; ok {
-		cart = c
-		return cart
+func (s *InMemStore) GetUserCart(_ context.Context, userID int) (*models.Cart, error) {
+	cart, ok := s.carts[userID]
+	if !ok {
+		return nil, nil
 	}
-	return cart
+	return cart, nil
+
 }
 
 func (s *InMemStore) DeleteUserCart(userID int) {
