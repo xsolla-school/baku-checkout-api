@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"checkout-api/models"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,7 +20,7 @@ import (
 // - CreateOrder: POST /orders → decode request, validate items, calculate total, mock payment, create order
 
 type ItemStore interface {
-	GetItems() []*models.Item
+	GetItems(ctx context.Context) ([]*models.Item, error)
 	GetItem(id int) *models.Item
 	CreateItem(item *models.Item)
 	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
@@ -131,7 +132,11 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 	}
 
 	writer.Header().Set("Cache-Control", "public, max-age=60")
-	items := handler.itemStore.GetItems()
+	items, err := handler.itemStore.GetItems(request.Context())
+	if err != nil {
+		writeJson(writer, http.StatusInternalServerError, map[string]string{"error": "failed to fetch items"})
+		return
+	}
 
 	items = filterItemsByCategory(items, category)
 

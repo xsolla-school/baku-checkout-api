@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"checkout-api/models"
+	"context"
 	"errors"
 	"sync"
 	"time"
@@ -183,7 +184,7 @@ func (store *Store) CreateItem(item *models.Item) {
 	store.Items[item.ID] = item
 }
 
-func (store *Store) GetItems() []*models.Item {
+func (store *Store) GetItems(ctx context.Context) ([]*models.Item, error) {
 	store.mutex.RLock()
 	defer store.mutex.RUnlock()
 
@@ -191,7 +192,7 @@ func (store *Store) GetItems() []*models.Item {
 	for _, item := range store.Items {
 		items = append(items, item)
 	}
-	return items
+	return items, nil
 }
 
 func (store *Store) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
