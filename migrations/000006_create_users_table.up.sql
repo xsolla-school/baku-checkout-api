@@ -6,6 +6,8 @@ CREATE TABLE users (
     password VARCHAR(50) NOT NULL
 );
 
+CREATE UNIQUE INDEX idx_users_username ON users (username);
+
 INSERT INTO users (username, password)
 VALUES ('WalterWhite',      'C10H15N'),
        ('vibeops_engineer', 'claude4life'),
