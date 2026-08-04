@@ -28,6 +28,7 @@ type Order struct {
 	Status string     `json:"status"` // pending, paid, failed
 }
 
+// Cart represents a user's cart.
 type Cart struct {
 	ID     string     `json:"id"`
 	UserID int        `json:"user_id"`
@@ -39,4 +40,11 @@ type IdempotencyRecord struct {
 	StatusCode int
 	Response   []byte
 	Expiry     time.Time
+}
+
+type User struct {
+	ID        int       `json:"id"`
+	Username  string    `json:"username"`
+	Password  string    `json:"-"` //! DO NOT SERIALIZE THE HASH
+	CreatedAt time.Time `json:"created_at"`
 }

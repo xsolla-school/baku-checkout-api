@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -11,6 +12,9 @@ import (
 
 	"checkout-api/dto"
 	"checkout-api/models"
+	"checkout-api/store"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // ItemStore defines the data operations the handler needs.
@@ -26,6 +30,7 @@ type ItemStore interface {
 	CreateIdempotencyRecord(ctx context.Context, key string, record *models.IdempotencyRecord) error
 	GetIdempotencyRecord(ctx context.Context, key string) (*models.IdempotencyRecord, error)
 	DeleteIdempotencyRecord(ctx context.Context, key string) error
+	CreateUser(ctx context.Context, username, passwordHash string) (*models.User, error)
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -452,6 +457,45 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			"payment": paymentResult,
 		})
 	}
+}
+
+func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req dto.SignUpRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Username == "" || req.Password == "" {
+		http.Error(w, "username and password are required", http.StatusBadRequest)
+		return
+	}
+	if req.Password != req.ConfirmPassword {
+		http.Error(w, "passwords do not match", http.StatusBadRequest)
+		return
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, nil)
+		return
+	}
+
+	user, err := h.store.CreateUser(r.Context(), req.Username, string(hash))
+	if err != nil {
+		if errors.Is(err, store.ErrUserExists) {
+			http.Error(w, "username already taken", http.StatusConflict)
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, nil)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, user)
 }
 
 // writeJSON encodes v as JSON and writes it to the response.

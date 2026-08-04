@@ -3,6 +3,7 @@ package store
 import (
 	"checkout-api/models"
 	"context"
+	"time"
 )
 
 // InMemStore is an in-memory store for items and orders.
@@ -10,8 +11,10 @@ type InMemStore struct {
 	items              map[int]*models.Item
 	orders             map[int]*models.Order
 	carts              map[int]*models.Cart
+	users              map[string]*models.User
 	idempotencyRecords map[string]*models.IdempotencyRecord
 	nextOrderID        int
+	nextUserID         int
 }
 
 // NewInMemStore creates a Store pre-loaded with seed data.
@@ -20,8 +23,10 @@ func NewInMemStore() *InMemStore {
 		items:              make(map[int]*models.Item),
 		orders:             make(map[int]*models.Order),
 		carts:              make(map[int]*models.Cart),
+		users:              make(map[string]*models.User),
 		idempotencyRecords: make(map[string]*models.IdempotencyRecord),
 		nextOrderID:        1,
+		nextUserID:         1,
 	}
 
 	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
@@ -118,4 +123,20 @@ func (s *InMemStore) GetIdempotencyRecord(_ context.Context, key string) (*model
 func (s *InMemStore) DeleteIdempotencyRecord(_ context.Context, key string) error {
 	delete(s.idempotencyRecords, key)
 	return nil
+}
+
+func (s *InMemStore) CreateUser(_ context.Context, username, passwordHash string) (*models.User, error) {
+	if _, ok := s.users[username]; ok {
+		return nil, ErrUserExists
+	}
+
+	user := &models.User{
+		ID:        s.nextUserID,
+		Username:  username,
+		Password:  passwordHash,
+		CreatedAt: time.Now(),
+	}
+	s.users[username] = user
+	s.nextUserID++
+	return user, nil
 }

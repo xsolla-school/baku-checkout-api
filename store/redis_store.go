@@ -71,3 +71,8 @@ func (s *RedisStore) DeleteIdempotencyRecord(ctx context.Context, key string) er
 	// TODO: implement
 	return nil
 }
+
+func (s *RedisStore) CreateUser(ctx context.Context, username, passwordHash string) (*models.User, error) {
+	// TODO: implement
+	return nil, nil
+}

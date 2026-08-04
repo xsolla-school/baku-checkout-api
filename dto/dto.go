@@ -40,3 +40,9 @@ type GetUserCartRequest struct {
 type CreateOrderFromCartRequest struct {
 	UserID int `json:"user_id"`
 }
+
+type SignUpRequest struct {
+	Username        string `json:"username"`
+	Password        string `json:"password"`
+	ConfirmPassword string `json:"confirm_password"`
+}

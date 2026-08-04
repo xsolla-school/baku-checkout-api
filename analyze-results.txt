@@ -1,0 +1,46 @@
+==================================BEFORE THE INDEX:==================================
+docker exec -i xsolla-checkout-postgres psql -U postgres -d postgres -c "\
+        EXPLAIN (ANALYZE, BUFFERS) \
+        SELECT * \
+        FROM orders \
+        WHERE user_id = 100 \
+          AND status = 'paid';"
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on orders  (cost=8.17..1379.53 rows=125 width=26) (actual time=3.213..3.214 rows=0.00 loops=1)
+   Recheck Cond: (user_id = 100)
+   Filter: ((status)::text = 'paid'::text)
+   Rows Removed by Filter: 500
+   Heap Blocks: exact=500
+   Buffers: shared hit=503
+   ->  Bitmap Index Scan on idx_orders_user_id  (cost=0.00..8.14 rows=496 width=0) (actual time=0.136..0.137 rows=500.00 loops=1)
+         Index Cond: (user_id = 100)
+         Index Searches: 1
+         Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=130
+ Planning Time: 0.443 ms
+ Execution Time: 3.276 ms
+(14 rows)
+
+==================================AFTER THE COMPOSITE INDEX==================================
+docker exec -i xsolla-checkout-postgres psql -U postgres -d postgres -c "\
+        EXPLAIN (ANALYZE, BUFFERS) \
+        SELECT * \
+        FROM orders \
+        WHERE user_id = 100 \
+          AND status = 'paid';"
+                                                             QUERY PLAN                                                             
+------------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on orders  (cost=5.70..432.09 rows=125 width=27) (actual time=0.123..0.123 rows=0.00 loops=1)
+   Recheck Cond: ((user_id = 100) AND ((status)::text = 'paid'::text))
+   Buffers: shared read=3
+   ->  Bitmap Index Scan on idx_orders_user_status  (cost=0.00..5.67 rows=125 width=0) (actual time=0.114..0.114 rows=0.00 loops=1)
+         Index Cond: ((user_id = 100) AND ((status)::text = 'paid'::text))
+         Index Searches: 1
+         Buffers: shared read=3
+ Planning:
+   Buffers: shared hit=152
+ Planning Time: 0.556 ms
+ Execution Time: 0.169 ms
+(11 rows)

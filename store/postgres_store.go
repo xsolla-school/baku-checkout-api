@@ -3,11 +3,15 @@ package store
 import (
 	"checkout-api/models"
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// ErrUserExists is returned when a username is already registered.
+var ErrUserExists = errors.New("user already exists")
 
 type PostgresStore struct {
 	db *pgxpool.Pool
@@ -218,4 +222,24 @@ func (s *PostgresStore) DeleteIdempotencyRecord(ctx context.Context, key string)
 	}
 
 	return nil
+}
+
+func (s *PostgresStore) CreateUser(ctx context.Context, username string, passwordHash string) (*models.User, error) {
+	var user models.User
+	err := s.db.QueryRow(ctx,
+		`INSERT INTO users (username, password) VALUES ($1, $2)
+		 ON CONFLICT (username) DO NOTHING
+		 RETURNING id, created_at`,
+		username, passwordHash).
+		Scan(&user.ID, &user.CreatedAt)
+	if err == pgx.ErrNoRows {
+		return nil, ErrUserExists
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to create user: %w", err)
+	}
+
+	user.Username = username
+	user.Password = passwordHash
+	return &user, nil
 }
