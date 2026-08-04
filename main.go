@@ -53,6 +53,8 @@ func main() {
 		})
 	http.HandleFunc("/user/orders", h.CreateOrderFromCart)
 
+	http.HandleFunc("/signup", h.SignUp)
+
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)
 

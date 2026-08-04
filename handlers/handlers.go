@@ -23,6 +23,8 @@ type ItemStore interface {
 	DeleteUserCart(userID int)
 	UpdateCartItem(userID int, itemID int, quantity int) bool
 	RemoveCartItem(userID int, itemID int) bool
+
+	SignUp(ctx context.Context, username string, password string) (*models.User, error)
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -303,7 +305,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		status = "failed"
 	}
 
-	order := h.store.CreateOrder(req.UserID, cart.Items, total, status)
+	order := h.store.CreateOrder(r.Context(), req.UserID, cart.Items, total, status)
 
 	if paymentResult.Success {
 		h.store.DeleteUserCart(req.UserID)
@@ -426,6 +428,42 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			"payment": paymentResult,
 		})
 	}
+}
+
+func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var signReq struct {
+		Username string `json:"username"`
+		Password string `json:"password"`
+	}
+
+	err := json.NewDecoder(r.Body).Decode(&signReq)
+	if err != nil {
+		http.Error(w, "Invalid Request Body", http.StatusBadRequest)
+		return
+	}
+
+	if strings.TrimSpace(signReq.Username) == "" {
+		http.Error(w, "Username should not be an empty string", http.StatusBadRequest)
+		return
+	}
+
+	if len(signReq.Password) < 8 {
+		http.Error(w, "Password must be at least 8 character long", http.StatusBadRequest)
+		return
+	}
+
+	user, err := h.store.SignUp(r.Context(), signReq.Username, signReq.Password)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, user)
 }
 
 // writeJSON encodes v as JSON and writes it to the response.

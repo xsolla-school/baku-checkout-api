@@ -90,3 +90,15 @@ func (s *PostgresStore) RemoveCartItem(userID int, itemID int) bool {
 	// TODO: implement
 	return false
 }
+
+func (s *PostgresStore) SignUp(ctx context.Context, username string, password string) (*models.User, error) {
+	var userS models.User
+
+	err := s.conn.QueryRow(
+		ctx, "INSERT INTO  users(username, password) VALUES($1, $2) RETURNING id, username", username, password,
+	).Scan(&userS.ID, &userS.Username)
+	if err != nil {
+		return nil, err
+	}
+	return &userS, nil
+}

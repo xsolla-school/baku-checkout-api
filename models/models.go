@@ -33,3 +33,9 @@ type Cart struct {
 	UserID int        `json:"user_id"`
 	Items  []LineItem `json:"items"`
 }
+
+type User struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
