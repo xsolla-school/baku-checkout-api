@@ -17,43 +17,57 @@ func NewRedisStore(client *redis.Client) *RedisStore {
 	}
 }
 
-// GetItems returns all available items.
 func (s *RedisStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 	// TODO: implement
 	return nil, nil
 }
 
-// GetItem returns a single item by ID, or nil if not found.
-func (s *RedisStore) GetItem(id int) *models.Item {
-	// TODO: query a single item with conn.QueryRow()
-	return nil
-}
-
-func (s *RedisStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
-	// TODO: create an order in a transaction
-	// Use a context.Context passed as the first argument from your method
-	return nil
-}
-
-func (s *RedisStore) CreateUserCart(cart *models.Cart) {
+func (s *RedisStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
 	// TODO: implement
+	return nil, nil
 }
 
-func (s *RedisStore) GetUserCart(userID int) *models.Cart {
+func (s *RedisStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
+	// TODO: implement
+	return nil, nil
+}
+
+func (s *RedisStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
 	// TODO: implement
 	return nil
 }
 
-func (s *RedisStore) DeleteUserCart(userID int) {
+func (s *RedisStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
 	// TODO: implement
+	return nil, nil
 }
 
-func (s *RedisStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
+func (s *RedisStore) DeleteUserCart(ctx context.Context, userID int) error {
 	// TODO: implement
-	return false
+	return nil
 }
 
-func (s *RedisStore) RemoveCartItem(userID int, itemID int) bool {
+func (s *RedisStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (bool, error) {
 	// TODO: implement
-	return false
+	return false, nil
+}
+
+func (s *RedisStore) RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error) {
+	// TODO: implement
+	return false, nil
+}
+
+func (s *RedisStore) CreateIdempotencyRecord(ctx context.Context, key string, record *models.IdempotencyRecord) error {
+	// TODO: implement
+	return nil
+}
+
+func (s *RedisStore) GetIdempotencyRecord(ctx context.Context, key string) (*models.IdempotencyRecord, error) {
+	// TODO: implement
+	return nil, nil
+}
+
+func (s *RedisStore) DeleteIdempotencyRecord(ctx context.Context, key string) error {
+	// TODO: implement
+	return nil
 }

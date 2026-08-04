@@ -33,3 +33,10 @@ type Cart struct {
 	UserID int        `json:"user_id"`
 	Items  []LineItem `json:"items"`
 }
+
+// IdempotencyRecord stores a cached response for a given idempotency key.
+type IdempotencyRecord struct {
+	StatusCode int
+	Response   []byte
+	Expiry     time.Time
+}
