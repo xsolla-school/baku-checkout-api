@@ -172,7 +172,13 @@ func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
 }
 
 func (s *PostgresStore) DeleteUserCart(userID int) {
-	// TODO: implement
+	ctx := context.Background()
+	_, err := s.conn.Exec(
+		ctx,
+		"delete from carts where user_id=$1", userID)
+	if err != nil {
+		return
+	}
 }
 
 func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
