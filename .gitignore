@@ -28,8 +28,3 @@ dump.rdb
 # OS
 .DS_Store
 Thumbs.db
-
-#Files
-Schema.drawio.svg
-checkout-api.postman_collection.json
-analyze_query.sql
