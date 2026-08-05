@@ -18,7 +18,7 @@ vendor/
 GEMINI.md
 AGENTS.md
 Xsolla-checkout/
-
+KNOWN_ISSUES.md
 # IDE
 .idea/
 .vscode/

@@ -1,11 +1,16 @@
 package handlers
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
+	"checkout-api/models"
 	"checkout-api/store"
 )
 
@@ -370,5 +375,235 @@ func TestSignIn(t *testing.T) {
 				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
 			}
 		})
+	}
+}
+
+// stubStore wraps InMemStore and lets tests inject failures for specific methods.
+type stubStore struct {
+	*store.InMemStore
+	createUserErr    error
+	createCartErr    error
+	createOrderErr   error
+	createOrderCalls int
+}
+
+func (s *stubStore) CreateUser(ctx context.Context, username string, password string) (*models.User, error) {
+	if s.createUserErr != nil {
+		return nil, s.createUserErr
+	}
+	return s.InMemStore.CreateUser(ctx, username, password)
+}
+
+func (s *stubStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
+	if s.createCartErr != nil {
+		return s.createCartErr
+	}
+	return s.InMemStore.CreateUserCart(ctx, cart)
+}
+
+func (s *stubStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
+	s.createOrderCalls++
+	if s.createOrderErr != nil {
+		return nil, s.createOrderErr
+	}
+	return s.InMemStore.CreateOrder(ctx, userID, items, total, status)
+}
+
+func createCartForTest(t *testing.T, h *Handler, body string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/user/cart", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h.CreateUserCartAndAddItems(w, req)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("create cart status = %d, want %d; body: %s", w.Code, http.StatusCreated, w.Body.String())
+	}
+}
+
+func checkoutForTest(t *testing.T, h *Handler, userID int, key string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/user/orders", strings.NewReader(fmt.Sprintf(`{"user_id":%d}`, userID)))
+	req.Header.Set("Idempotency-Key", key)
+	w := httptest.NewRecorder()
+	h.CreateOrderFromCart(w, req)
+	return w
+}
+
+func cartExistsForTest(t *testing.T, h *Handler, userID int) bool {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/user/cart", nil)
+	req.Header.Set("X-User-ID", strconv.Itoa(userID))
+	w := httptest.NewRecorder()
+	h.GetUserCart(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("get cart status = %d; body: %s", w.Code, w.Body.String())
+	}
+	return strings.Contains(w.Body.String(), `"id":"cart_`)
+}
+
+func TestCreateUserCartInvalidQuantity(t *testing.T) {
+	s := store.NewInMemStore()
+	h := NewHandler(s)
+
+	for _, body := range []string{
+		`{"user_id":1,"items":[{"item_id":1,"quantity":0}]}`,
+		`{"user_id":1,"items":[{"item_id":1,"quantity":-2}]}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/user/cart", strings.NewReader(body))
+		w := httptest.NewRecorder()
+		h.CreateUserCartAndAddItems(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("quantity %s: status = %d, want %d; body: %s", body, w.Code, http.StatusBadRequest, w.Body.String())
+		}
+	}
+}
+
+func TestCreateUserCartDuplicate(t *testing.T) {
+	s := store.NewInMemStore()
+	h := NewHandler(s)
+
+	createCartForTest(t, h, `{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`)
+
+	req := httptest.NewRequest(http.MethodPost, "/user/cart", strings.NewReader(`{"user_id":1,"items":[{"item_id":2,"quantity":1}]}`))
+	w := httptest.NewRecorder()
+	h.CreateUserCartAndAddItems(w, req)
+	if w.Code != http.StatusConflict {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusConflict, w.Body.String())
+	}
+}
+
+func TestCreateUserCartStoreConflict(t *testing.T) {
+	s := &stubStore{InMemStore: store.NewInMemStore(), createCartErr: store.ErrCartExists}
+	h := NewHandler(s)
+
+	req := httptest.NewRequest(http.MethodPost, "/user/cart", strings.NewReader(`{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`))
+	w := httptest.NewRecorder()
+	h.CreateUserCartAndAddItems(w, req)
+	if w.Code != http.StatusConflict {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusConflict, w.Body.String())
+	}
+}
+
+func TestUpdateCartItemInvalidQuantity(t *testing.T) {
+	s := store.NewInMemStore()
+	h := NewHandler(s)
+	createCartForTest(t, h, `{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`)
+
+	req := httptest.NewRequest(http.MethodPatch, "/user/cart/items/1", strings.NewReader(`{"user_id":1,"quantity":0}`))
+	w := httptest.NewRecorder()
+	h.UpdateCartItem(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusBadRequest, w.Body.String())
+	}
+}
+
+func TestUpdateCartItemNotFound(t *testing.T) {
+	s := store.NewInMemStore()
+	h := NewHandler(s)
+	createCartForTest(t, h, `{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`)
+
+	req := httptest.NewRequest(http.MethodPatch, "/user/cart/items/999", strings.NewReader(`{"user_id":1,"quantity":2}`))
+	w := httptest.NewRecorder()
+	h.UpdateCartItem(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusNotFound, w.Body.String())
+	}
+}
+
+func TestRemoveCartItemNotFound(t *testing.T) {
+	s := store.NewInMemStore()
+	h := NewHandler(s)
+	createCartForTest(t, h, `{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`)
+
+	req := httptest.NewRequest(http.MethodDelete, "/user/cart/items/999", strings.NewReader(`{"user_id":1}`))
+	w := httptest.NewRecorder()
+	h.RemoveCartItem(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusNotFound, w.Body.String())
+	}
+}
+
+func TestCreateOrderFromCartNoCart(t *testing.T) {
+	s := store.NewInMemStore()
+	h := NewHandler(s)
+
+	w := checkoutForTest(t, h, 1, "key-1")
+	if w.Code != http.StatusNotFound {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusNotFound, w.Body.String())
+	}
+}
+
+func TestCreateOrderFromCartFailedPaymentKeepsCart(t *testing.T) {
+	s := store.NewInMemStore()
+	h := NewHandler(s)
+	createCartForTest(t, h, `{"user_id":1,"items":[{"item_id":1,"quantity":10}]}`)
+
+	w := checkoutForTest(t, h, 1, "key-2")
+	if w.Code != http.StatusPaymentRequired {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusPaymentRequired, w.Body.String())
+	}
+
+	if !cartExistsForTest(t, h, 1) {
+		t.Fatal("cart was deleted after a failed payment")
+	}
+}
+
+func TestCreateOrderFromCartOrderErrorKeepsCart(t *testing.T) {
+	s := &stubStore{InMemStore: store.NewInMemStore(), createOrderErr: errors.New("db down")}
+	h := NewHandler(s)
+	createCartForTest(t, h, `{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`)
+
+	w := checkoutForTest(t, h, 1, "key-3")
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusInternalServerError, w.Body.String())
+	}
+
+	if !cartExistsForTest(t, h, 1) {
+		t.Fatal("cart was deleted even though order creation failed")
+	}
+}
+
+func TestCreateOrderFromCartInsufficientStock(t *testing.T) {
+	s := &stubStore{InMemStore: store.NewInMemStore(), createOrderErr: store.ErrInsufficientStock}
+	h := NewHandler(s)
+	createCartForTest(t, h, `{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`)
+
+	w := checkoutForTest(t, h, 1, "key-4")
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusBadRequest, w.Body.String())
+	}
+}
+
+func TestCreateOrderFromCartIdempotency(t *testing.T) {
+	s := &stubStore{InMemStore: store.NewInMemStore()}
+	h := NewHandler(s)
+	createCartForTest(t, h, `{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`)
+
+	first := checkoutForTest(t, h, 1, "key-5")
+	if first.Code != http.StatusCreated {
+		t.Fatalf("first checkout status = %d, want %d; body: %s", first.Code, http.StatusCreated, first.Body.String())
+	}
+
+	second := checkoutForTest(t, h, 1, "key-5")
+	if second.Code != http.StatusCreated {
+		t.Fatalf("replayed checkout status = %d, want %d; body: %s", second.Code, http.StatusCreated, second.Body.String())
+	}
+	if second.Body.String() != first.Body.String() {
+		t.Errorf("replayed response differs: %s vs %s", second.Body.String(), first.Body.String())
+	}
+	if s.createOrderCalls != 1 {
+		t.Errorf("CreateOrder calls = %d, want 1", s.createOrderCalls)
+	}
+}
+
+func TestSignUpStoreConflict(t *testing.T) {
+	s := &stubStore{InMemStore: store.NewInMemStore(), createUserErr: store.ErrUsernameTaken}
+	h := NewHandler(s)
+
+	req := httptest.NewRequest(http.MethodPost, "/signup", strings.NewReader(`{"username":"alice","password":"secret"}`))
+	w := httptest.NewRecorder()
+	h.SignUp(w, req)
+	if w.Code != http.StatusConflict {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusConflict, w.Body.String())
 	}
 }

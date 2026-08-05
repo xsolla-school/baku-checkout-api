@@ -3,7 +3,6 @@ package store
 import (
 	"checkout-api/models"
 	"context"
-	"fmt"
 )
 
 // InMemStore is an in-memory store for items and orders.
@@ -63,6 +62,9 @@ func (s *InMemStore) CreateOrder(ctx context.Context, userID int, items []models
 }
 
 func (s *InMemStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
+	if _, ok := s.carts[cart.UserID]; ok {
+		return ErrCartExists
+	}
 	s.carts[cart.UserID] = cart
 	return nil
 }
@@ -113,7 +115,7 @@ func (s *InMemStore) RemoveCartItem(ctx context.Context, userID int, itemID int)
 
 func (s *InMemStore) CreateUser(ctx context.Context, username string, password string) (*models.User, error) {
 	if s.users[username] != nil {
-		return nil, fmt.Errorf("username already taken")
+		return nil, ErrUsernameTaken
 	}
 	user := &models.User{
 		ID:       s.nextUserID,

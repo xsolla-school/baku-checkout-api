@@ -9,24 +9,25 @@ import (
 	"checkout-api/handlers"
 	"checkout-api/store"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	pool, err := pgxpool.New(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
 	if err != nil {
 		panic(err)
 	}
+	defer pool.Close()
 
-	err = conn.Ping(ctx)
+	err = pool.Ping(ctx)
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println("successfully connected to db")
 
 	// s := store.NewInMemStore()
-	postgresStore := store.NewPostgresStore(conn)
+	postgresStore := store.NewPostgresStore(pool)
 	h := handlers.NewHandler(postgresStore)
 
 	http.HandleFunc("/user/cart/items/",
