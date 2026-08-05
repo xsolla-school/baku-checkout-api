@@ -18,9 +18,11 @@ type UpdateCartItemRequest struct {
 	UserID   int `json:"user_id"`
 	Quantity int `json:"quantity"`
 }
-type SignUpRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
+type SignupRequest struct {
+	Username  string `json:"username"`
+	Password  string `json:"password"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
 }
 type UserResponse struct {
 	ID       int    `json:"id"`

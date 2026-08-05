@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -14,64 +13,71 @@ import (
 	"path"
 	"sort"
 	"strconv"
-	"sync"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
-// Implement HTTP handlers:
-// - NewHandler(s *store.Store) — constructor
-// - GetItems: GET /items → return all items as JSON
-// - CreateOrder: POST /orders → decode request, validate items, calculate total, mock payment, create order
-
+// ItemStore is everything a Handler needs from persistence. PostgresStore
+// implements this once all the TODOs are filled in (homework #1).
 type ItemStore interface {
 	GetItems() []*models.Item
 	GetItemById(id int) *models.Item
+	GetItemsByCategory(category string) []*models.Item
 	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
 	GetOrdersByUserId(id int) []*models.Order
-	GetItemsByCategory(category string) []*models.Item
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
-	UpdateCartItemQuantity(userID int, cartID int, quantity int) *models.Cart
-	RemoveCartItem(userID int, cartID int) *models.Cart
+	UpdateCartItemQuantity(userID int, itemID int, quantity int) *models.Cart
+	RemoveCartItem(userID int, itemID int) *models.Cart
 	DeleteUserCart(userID int)
+	GetIdempotencyRecord(key string) *models.IdempotencyRecord
+	SaveIdempotencyRecord(rec *models.IdempotencyRecord)
+	GetUserByUsername(username string) *models.User
+	CreateUser(username, hashedPassword, firstName, lastName string) *models.User
 }
 
 type Handler struct {
-	itemStore     ItemStore
-	idempotencyMu sync.Mutex
-	idempotency   map[string]IdempotencyRecord
+	itemStore ItemStore
 }
 
 func NewHandler(itemStore ItemStore) *Handler {
-	return &Handler{
-		itemStore:   itemStore,
-		idempotency: make(map[string]IdempotencyRecord),
-	}
+	return &Handler{itemStore: itemStore}
 }
+
 func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != "GET" {
+		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+
 	query := request.URL.Query()
 	category := query.Get("category")
 	sortBy := query.Get("sort")
+
 	var items []*models.Item
-	items = handler.itemStore.GetItems()
 	if category != "" {
 		items = handler.itemStore.GetItemsByCategory(category)
+	} else {
+		items = handler.itemStore.GetItems()
 	}
+
 	if sortBy == "price" {
 		sort.Slice(items, func(i, j int) bool {
 			return items[i].Price > items[j].Price
 		})
 	}
 
-	if request.Method != "GET" {
-		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
-			http.StatusMethodNotAllowed)
-		return
-	}
 	writer.Header().Set("Cache-Control", "public, max-age=60")
 	writeJson(writer, http.StatusOK, items)
 }
+
 func (handler *Handler) GetItemById(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != "GET" {
+		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+
 	idStr := path.Base(request.URL.Path)
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
@@ -84,11 +90,6 @@ func (handler *Handler) GetItemById(writer http.ResponseWriter, request *http.Re
 		writeJson(writer, http.StatusNotFound, map[string]string{"error": "item not found"})
 		return
 	}
-	if request.Method != "GET" {
-		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
-			http.StatusMethodNotAllowed)
-		return
-	}
 
 	writeJson(writer, http.StatusOK, item)
 }
@@ -99,34 +100,9 @@ func writeJson(writer http.ResponseWriter, statusCode int, data any) {
 	json.NewEncoder(writer).Encode(data)
 }
 
-type IdempotencyRecord struct {
-	StatusCode int
-	Body       []byte
-	BodyHash   string
-	ExpiresAt  time.Time
-}
-
 func hashBody(body []byte) string {
 	hash := sha256.Sum256(body)
 	return hex.EncodeToString(hash[:])
-}
-
-// helper for saving idempotency response
-func (handler *Handler) saveIdempotencyResponse(
-	key string,
-	statusCode int,
-	body []byte,
-	bodyHash string,
-) {
-	handler.idempotencyMu.Lock()
-	defer handler.idempotencyMu.Unlock()
-
-	handler.idempotency[key] = IdempotencyRecord{
-		StatusCode: statusCode,
-		Body:       body,
-		BodyHash:   bodyHash,
-		ExpiresAt:  time.Now().Add(24 * time.Hour),
-	}
 }
 
 /*
@@ -136,16 +112,10 @@ func (handler *Handler) saveIdempotencyResponse(
 */
 func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Request) {
 	if request.Method != "POST" {
-		http.Error(
-			writer,
-			http.StatusText(http.StatusMethodNotAllowed),
-			http.StatusMethodNotAllowed,
-		)
+		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
 
-	//TODO: check userID and add getUserbyId method
-	//implementation of idempotency keys
 	idempotencyKey := request.Header.Get("Idempotency-Key")
 	if idempotencyKey == "" {
 		writeJson(writer, http.StatusBadRequest, map[string]string{
@@ -161,31 +131,24 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		})
 		return
 	}
-
 	bodyHash := hashBody(bodyBytes)
-	handler.idempotencyMu.Lock()
-	record, exists := handler.idempotency[idempotencyKey]
 
-	if exists {
+	// idempotency now lives in the DB
+	if record := handler.itemStore.GetIdempotencyRecord(idempotencyKey); record != nil {
 		if time.Now().Before(record.ExpiresAt) {
-			handler.idempotencyMu.Unlock()
-
 			if record.BodyHash != bodyHash {
 				writeJson(writer, http.StatusConflict, map[string]string{
 					"error": "idempotency key was already used with a different request body",
 				})
 				return
 			}
-
 			writer.WriteHeader(record.StatusCode)
 			writer.Write(record.Body)
 			return
 		}
-
-		delete(handler.idempotency, idempotencyKey)
+		//if expired, treat this as a fresh request
 	}
 
-	handler.idempotencyMu.Unlock()
 	var req dtos.CreateOrderRequest
 	if err := json.Unmarshal(bodyBytes, &req); err != nil {
 		writeJson(writer, http.StatusBadRequest, map[string]string{
@@ -237,32 +200,33 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	}
 
 	err = ProcessPaymentWithRetry()
-
 	if err != nil {
 		body, _ := json.Marshal(map[string]string{
 			"error": err.Error(),
 		})
 
-		handler.saveIdempotencyResponse(
-			idempotencyKey,
-			http.StatusPaymentRequired,
-			body,
-			bodyHash,
-		)
+		handler.itemStore.SaveIdempotencyRecord(&models.IdempotencyRecord{
+			Key:        idempotencyKey,
+			StatusCode: http.StatusPaymentRequired,
+			Body:       body,
+			BodyHash:   bodyHash,
+			ExpiresAt:  time.Now().Add(24 * time.Hour),
+		})
 
 		writer.WriteHeader(http.StatusPaymentRequired)
 		writer.Write(body)
 		return
 	}
 
-	status := "paid"
-
-	newOrder := handler.itemStore.CreateOrder(
-		req.UserId,
-		lineItems,
-		total,
-		status,
-	)
+     //homework #4.
+	// It returns nil if any item no longer has enough stock.
+	newOrder := handler.itemStore.CreateOrder(req.UserId, lineItems, total, "paid")
+	if newOrder == nil {
+		writeJson(writer, http.StatusConflict, map[string]string{
+			"error": "one or more items went out of stock, order not placed",
+		})
+		return
+	}
 
 	handler.itemStore.DeleteUserCart(req.UserId)
 
@@ -276,32 +240,34 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	handler.saveIdempotencyResponse(
-		idempotencyKey,
-		http.StatusCreated,
-		body,
-		bodyHash,
-	)
+	handler.itemStore.SaveIdempotencyRecord(&models.IdempotencyRecord{
+		Key:        idempotencyKey,
+		StatusCode: http.StatusCreated,
+		Body:       body,
+		BodyHash:   bodyHash,
+		ExpiresAt:  time.Now().Add(24 * time.Hour),
+	})
 
 	writer.WriteHeader(http.StatusCreated)
 	writer.Write(body)
 }
+
 func (handler *Handler) GetOrdersByUserId(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != "GET" {
+		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+
 	idStr := request.PathValue("id")
-
 	id, err := strconv.Atoi(idStr)
-
 	if err != nil {
 		writeJson(writer, http.StatusBadRequest, map[string]string{"error": "invalid ID format, must be an integer"})
 		return
 	}
+
 	orders := handler.itemStore.GetOrdersByUserId(id)
 	if orders == nil {
 		writeJson(writer, http.StatusNotFound, map[string]string{"error": "orders not found"})
-		return
-	}
-	if request.Method != "GET" {
-		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
 	writeJson(writer, http.StatusOK, orders)
@@ -311,8 +277,9 @@ func ProcessPaymentWithRetry() error {
 	delay := time.Millisecond * 100
 	var err error
 	for i := range 3 {
+		err = nil
 		if rand.Intn(100) > 50 {
-			err = errors.New("payment failed")
+			err = fmt.Errorf("payment failed")
 		}
 		if err == nil {
 			return nil
@@ -321,7 +288,6 @@ func ProcessPaymentWithRetry() error {
 			time.Sleep(delay)
 			delay *= 2
 		}
-
 	}
 	return err
 }
@@ -377,7 +343,6 @@ func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http
 	writeJson(w, http.StatusCreated, userCart)
 }
 
-// TODO:Write addItem to the cart logic
 func (handler *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -477,7 +442,6 @@ func (handler *Handler) DeleteUserCartItem(w http.ResponseWriter, r *http.Reques
 	}
 
 	var req dtos.DeleteCartItemRequest
-
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
@@ -488,8 +452,8 @@ func (handler *Handler) DeleteUserCartItem(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "cart not found", http.StatusNotFound)
 		return
 	}
-	itemExists := false
 
+	itemExists := false
 	for _, item := range cart.Items {
 		if item.ItemID == itemID {
 			itemExists = true
@@ -505,4 +469,45 @@ func (handler *Handler) DeleteUserCartItem(w http.ResponseWriter, r *http.Reques
 	handler.itemStore.RemoveCartItem(req.UserID, itemID)
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// Signup Homework2 asks for username + password (text, but passwords are always bcrypt-hashed)
+//or the database — nothing plaintext is ever persisted or logged.
+func (handler *Handler) Signup(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req dtos.SignupRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJson(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	if req.Username == "" || req.Password == "" {
+		writeJson(w, http.StatusBadRequest, map[string]string{"error": "username and password are required"})
+		return
+	}
+
+	if handler.itemStore.GetUserByUsername(req.Username) != nil {
+		writeJson(w, http.StatusConflict, map[string]string{"error": "username already taken"})
+		return
+	}
+
+	hashed, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		writeJson(w, http.StatusInternalServerError, map[string]string{"error": "failed to hash password"})
+		return
+	}
+
+	user := handler.itemStore.CreateUser(req.Username, string(hashed), req.FirstName, req.LastName)
+	if user == nil {
+		writeJson(w, http.StatusInternalServerError, map[string]string{"error": "failed to create user"})
+		return
+	}
+
+	// user.Password is tagged `json:"-"` in the model, so the hash never
+	// gets serialized back to the client.
+	writeJson(w, http.StatusCreated, user)
 }
