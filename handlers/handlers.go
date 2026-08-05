@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type ItemStore interface {
@@ -23,6 +26,8 @@ type ItemStore interface {
 	GetOrders(userID int) []*models.Order
 	GetIdempotencyRecord(key string) *models.IdempotencyRecord
 	SaveIdempotencyRecord(key string, statusCode int, body []byte)
+	CreateUser(username, email, password string) (*models.User, error)
+	GetUserByEmail(email string) (*models.User, error)
 }
 
 type Handler struct {
@@ -349,6 +354,87 @@ func (handler *Handler) History(w http.ResponseWriter, request *http.Request) {
 	}
 
 	writeJson(w, http.StatusOK, orders)
+}
+
+var jwtSecret = []byte("your-super-secret-key") // Replace with env variable in production
+
+func generateJWT(userID int) (string, error) {
+	claims := jwt.MapClaims{
+		"user_id": userID,
+		"exp":     time.Now().Add(24 * time.Hour).Unix(),
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString(jwtSecret)
+}
+
+func (handler *Handler) Register(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req models.RegisterRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Username == "" || req.Email == "" || req.Password == "" {
+		http.Error(w, "Username, email, and password are required", http.StatusBadRequest)
+		return
+	}
+
+	user, err := handler.itemStore.CreateUser(req.Username, req.Email, req.Password)
+	if err != nil {
+		http.Error(w, "Failed to create user (username or email may already exist)", http.StatusBadRequest)
+		return
+	}
+
+	token, err := generateJWT(user.ID)
+	if err != nil {
+		http.Error(w, "Failed to generate token", http.StatusInternalServerError)
+		return
+	}
+
+	writeJson(w, http.StatusCreated, models.AuthResponse{
+		Token: token,
+		User:  *user,
+	})
+}
+
+func (handler *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req models.LoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
+		return
+	}
+
+	user, err := handler.itemStore.GetUserByEmail(req.Email)
+	if err != nil {
+		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
+		return
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
+		http.Error(w, "Invalid email or password", http.StatusUnauthorized)
+		return
+	}
+
+	token, err := generateJWT(user.ID)
+	if err != nil {
+		http.Error(w, "Failed to generate token", http.StatusInternalServerError)
+		return
+	}
+
+	writeJson(w, http.StatusOK, models.AuthResponse{
+		Token: token,
+		User:  *user,
+	})
 }
 
 func writeJson(writer http.ResponseWriter, statusCode int, data any) {

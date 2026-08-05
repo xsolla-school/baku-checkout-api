@@ -54,6 +54,8 @@ func main() {
 	mux.HandleFunc("/orders", handler.CreateOrder)
 	mux.HandleFunc("/user/orders", handler.PlaceUserOrder)
 	mux.HandleFunc("/users/", handler.History)
+	mux.HandleFunc("/register", handler.Register)
+	mux.HandleFunc("/login", handler.Login)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "index.html")
 	})
