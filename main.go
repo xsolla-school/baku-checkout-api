@@ -38,12 +38,12 @@ func main() {
 	h := handlers.NewHandler(postgresStore)
 
 	// cart
-	http.HandleFunc("GET /user/cart", h.GetUserCart)
-	http.HandleFunc("PATCH /user/cart/items/{item_id}", h.UpsertCartItem)
-	http.HandleFunc("DELETE /user/cart/items/{item_id}", h.RemoveCartItem)
+	http.HandleFunc("GET /user/cart", handlers.AuthMiddleware(h.GetUserCart))
+	http.HandleFunc("PATCH /user/cart/items/{item_id}", handlers.AuthMiddleware(h.UpsertCartItem))
+	http.HandleFunc("DELETE /user/cart/items/{item_id}", handlers.AuthMiddleware(h.RemoveCartItem))
 
 	// orders
-	http.HandleFunc("POST /orders", h.CreateOrder)
+	http.HandleFunc("POST /orders", handlers.AuthMiddleware(h.CreateOrder))
 
 	// items
 	http.HandleFunc("GET /items", h.GetItems)
