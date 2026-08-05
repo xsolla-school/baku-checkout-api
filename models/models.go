@@ -8,12 +8,13 @@ import "time"
 // - Order: ID (int), UserID (int), Items ([]LineItem), Total (int), Status (string)
 
 type Item struct {
-	ID          int    `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Price       int    `json:"price"`
-	StockSize   int    `json:"stock_size"`
-	Category    string `json:"category"`
+	ID          int       `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Price       int       `json:"price"`
+	StockSize   int       `json:"stock_size"`
+	Category    string    `json:"category"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 type LineItem struct {
 	ItemID   int    `json:"item_id"`

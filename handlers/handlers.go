@@ -3,6 +3,7 @@ package handlers
 import (
 	"checkout-api/models"
 	"checkout-api/store"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,16 +20,16 @@ import (
 // - CreateOrder: POST /orders → decode request, validate items, calculate total, mock payment, create order
 
 type ItemStore interface {
-	GetItems(sort, category string) []*models.Item
-	GetItem(id int) *models.Item
-	CreateOrder(userID int, items []models.LineItem, status string) (*models.Order, error)
-	GetOrderHistory(userId int) []*models.Order
-	CreateUserCart(cart *models.Cart)
-	UpdateCartItemQuantity(userId int, itemId int, newQuantity int) (*models.Cart, error)
-	DeleteCartItem(userID int, itemID int) error
-	GetIdempotencyRecord(key string) (*store.IdempotencyRecord, bool)
-	SaveIdempotencyRecord(key string, rec *store.IdempotencyRecord)
-	GetUserCart(userID int) (*models.Cart, error)
+	GetItems(ctx context.Context, sort, category string) []*models.Item
+	GetItem(ctx context.Context, id int) *models.Item
+	CreateOrder(ctx context.Context, userID int, items []models.LineItem, status string) (*models.Order, error)
+	GetOrderHistory(ctx context.Context, userId int) []*models.Order
+	CreateUserCart(ctx context.Context, cart *models.Cart)
+	UpdateCartItemQuantity(ctx context.Context, userId int, itemId int, newQuantity int) (*models.Cart, error)
+	DeleteCartItem(ctx context.Context, userID int, itemID int) error
+	GetIdempotencyRecord(ctx context.Context, key string) (*store.IdempotencyRecord, bool)
+	SaveIdempotencyRecord(ctx context.Context, key string, rec *store.IdempotencyRecord)
+	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 }
 
 type Handler struct {
@@ -68,33 +69,33 @@ type DeleteCartItemRequest struct {
 	UserID int `json:"user_id"`
 }
 
-func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+func (handler *Handler) CreateUserCartAndAddItems(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
 
 	var req CreateUserCartRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+		http.Error(writer, "invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	if cart, _ := handler.itemStore.GetUserCart(req.UserID); cart != nil {
-		http.Error(w, "cart already exists", http.StatusConflict)
+	if cart, _ := handler.itemStore.GetUserCart(request.Context(), req.UserID); cart != nil {
+		http.Error(writer, "cart already exists", http.StatusConflict)
 		return
 	}
 
 	if len(req.Items) == 0 {
-		http.Error(w, "can't create empty cart", http.StatusBadRequest)
+		http.Error(writer, "can't create empty cart", http.StatusBadRequest)
 		return
 	}
 
 	orderItems := make([]models.LineItem, 0, len(req.Items))
 	for _, item := range req.Items {
-		storeItem := handler.itemStore.GetItem(item.ItemID)
+		storeItem := handler.itemStore.GetItem(request.Context(), item.ItemID)
 		if storeItem == nil {
-			http.Error(w, fmt.Sprintf("item %d not found", item.ItemID), http.StatusBadRequest)
+			http.Error(writer, fmt.Sprintf("item %d not found", item.ItemID), http.StatusBadRequest)
 			return
 		}
 		orderItems = append(orderItems, models.LineItem{
@@ -110,8 +111,8 @@ func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http
 		Items:  orderItems,
 	}
 
-	handler.itemStore.CreateUserCart(userCart)
-	writeJson(w, http.StatusCreated, userCart)
+	handler.itemStore.CreateUserCart(request.Context(), userCart)
+	writeJson(writer, http.StatusCreated, userCart)
 }
 
 func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
@@ -129,7 +130,7 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 	sortBy := request.URL.Query().Get("sort")
 	category := request.URL.Query().Get("category")
 
-	items := handler.itemStore.GetItems(category, sortBy)
+	items := handler.itemStore.GetItems(request.Context(), category, sortBy)
 	writeJson(writer, http.StatusOK, items)
 }
 
@@ -151,7 +152,7 @@ func (handler *Handler) GetItemById(writer http.ResponseWriter, request *http.Re
 		return
 
 	}
-	item := handler.itemStore.GetItem(id)
+	item := handler.itemStore.GetItem(request.Context(), id)
 	if item == nil {
 		http.Error(writer, "item not found", http.StatusNotFound)
 	}
@@ -175,7 +176,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		http.Error(writer, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	if record, exists := handler.itemStore.GetIdempotencyRecord(idempotencyKey); exists {
+	if record, exists := handler.itemStore.GetIdempotencyRecord(request.Context(), idempotencyKey); exists {
 		if record.RequestBody != string(bodyBytes) {
 			http.Error(writer, "idempotency-key payload conflict", http.StatusConflict)
 			return
@@ -202,7 +203,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	}
 
 	status := "paid"
-	createdOrder, err := handler.itemStore.CreateOrder(req.UserID, orderItems, status)
+	createdOrder, err := handler.itemStore.CreateOrder(request.Context(), req.UserID, orderItems, status)
 
 	var statusCode int
 	var responseBytes []byte
@@ -218,7 +219,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		statusCode = http.StatusCreated
 		responseBytes, _ = json.Marshal(createdOrder)
 	}
-	handler.itemStore.SaveIdempotencyRecord(idempotencyKey, &store.IdempotencyRecord{
+	handler.itemStore.SaveIdempotencyRecord(request.Context(), idempotencyKey, &store.IdempotencyRecord{
 		RequestBody:  string(bodyBytes),
 		StatusCode:   statusCode,
 		ResponseBody: responseBytes,
@@ -248,16 +249,16 @@ func (handler *Handler) GetOrderHistory(writer http.ResponseWriter, request *htt
 		http.Error(writer, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
 		return
 	}
-	orders := handler.itemStore.GetOrderHistory(idStr)
+	orders := handler.itemStore.GetOrderHistory(request.Context(), idStr)
 	writeJson(writer, http.StatusOK, orders)
 }
-func (handler *Handler) GetUserCart(writer http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
+func (handler *Handler) GetUserCart(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodGet {
 		http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	userIDStr := r.Header.Get("X-User-ID")
+	userIDStr := request.Header.Get("X-User-ID")
 	if userIDStr == "" {
 		http.Error(writer, "missing X-User-ID header", http.StatusBadRequest)
 		return
@@ -269,7 +270,7 @@ func (handler *Handler) GetUserCart(writer http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	cart, err := handler.itemStore.GetUserCart(userID)
+	cart, err := handler.itemStore.GetUserCart(request.Context(), userID)
 	if err != nil {
 		http.Error(writer, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 		return
@@ -306,7 +307,7 @@ func (handler *Handler) UpdateCartItem(writer http.ResponseWriter, request *http
 		http.Error(writer, "quantity must be greater than 0", http.StatusBadRequest)
 		return
 	}
-	updatedCart, err := handler.itemStore.UpdateCartItemQuantity(req.UserID, itemId, req.Quantity)
+	updatedCart, err := handler.itemStore.UpdateCartItemQuantity(request.Context(), req.UserID, itemId, req.Quantity)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
@@ -326,7 +327,7 @@ func (handler *Handler) DeleteCartItem(writer http.ResponseWriter, request *http
 		http.Error(writer, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	err = handler.itemStore.DeleteCartItem(req.UserID, itemID)
+	err = handler.itemStore.DeleteCartItem(request.Context(), req.UserID, itemID)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
