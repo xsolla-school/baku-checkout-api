@@ -47,6 +47,8 @@ func main() {
 				h.GetUserCart(w, r)
 			case http.MethodPost:
 				h.CreateUserCartAndAddItems(w, r)
+			case http.MethodDelete:
+				h.DeleteUserCart(w, r)
 			default:
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			}

@@ -49,8 +49,7 @@ type CreateOrderRequest struct {
 }
 
 type CreateUserCartRequest struct {
-	UserID int `json:"user_id"`
-	Items  []struct {
+	Items []struct {
 		ItemID   int `json:"item_id"`
 		Quantity int `json:"quantity"`
 	} `json:"items"`
@@ -64,7 +63,6 @@ type AddItemToCartRequest struct {
 }
 
 type UpdateCartItemRequest struct {
-	UserID   int `json:"user_id"`
 	Quantity int `json:"quantity"`
 }
 
@@ -108,7 +106,17 @@ func mockProcessPayment(amount int) PaymentResult {
 }
 
 func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {
+	userIDStr := r.Header.Get("X-User-ID")
+	if userIDStr == "" {
+		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
+		return
+	}
 
+	userID, err := strconv.Atoi(userIDStr)
+	if err != nil {
+		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -120,7 +128,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if h.store.GetUserCart(req.UserID) != nil {
+	if h.store.GetUserCart(userID) != nil {
 		http.Error(w, "cart already exists", http.StatusConflict)
 		return
 	}
@@ -145,7 +153,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 	}
 
 	userCart := &models.Cart{
-		UserID: req.UserID,
+		UserID: userID,
 		Items:  orderItems,
 	}
 
@@ -155,6 +163,21 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	userIDStr := r.Header.Get("X-User-ID")
+	if userIDStr == "" {
+		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
+		return
+	}
+
+	userID, err := strconv.Atoi(userIDStr)
+	if err != nil {
+		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+		return
+	}
 	pathParts := strings.Split(r.URL.Path, "/")
 	if len(pathParts) < 5 {
 		http.Error(w, "invalid path", http.StatusBadRequest)
@@ -178,12 +201,12 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.store.UpdateCartItem(req.UserID, itemID, req.Quantity) {
+	if !h.store.UpdateCartItem(userID, itemID, req.Quantity) {
 		writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
 		return
 	}
 
-	cart := h.store.GetUserCart(req.UserID)
+	cart := h.store.GetUserCart(userID)
 	writeJSON(w, http.StatusOK, cart)
 }
 
@@ -424,6 +447,31 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			"payment": paymentResult,
 		})
 	}
+}
+
+func (h *Handler) DeleteUserCart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	userIDStr := r.Header.Get("X-User-ID")
+	if userIDStr == "" {
+		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
+		return
+	}
+
+	userID, err := strconv.Atoi(userIDStr)
+	if err != nil {
+		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+		return
+	}
+
+	h.store.DeleteUserCart(userID)
+
+	writeJSON(w, http.StatusOK, map[string]string{
+		"message": "cart deleted successfully",
+	})
 }
 
 // writeJSON encodes v as JSON and writes it to the response.

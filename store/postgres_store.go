@@ -146,7 +146,9 @@ func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
 
 	rows, err := s.conn.Query(
 		ctx,
-		"select item_id, quantity from cart_items "+
+		"select cart_items.item_id, cart_items.quantity, items.price "+
+			"from cart_items join items "+
+			"on cart_items.item_id = items.id "+
 			"where cart_id=$1", cartID)
 	if err != nil {
 		return nil
@@ -157,7 +159,7 @@ func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
 
 	for rows.Next() {
 		var item models.LineItem
-		err := rows.Scan(&item.ItemID, &item.Quantity)
+		err := rows.Scan(&item.ItemID, &item.Quantity, &item.Price)
 		if err != nil {
 			return nil
 		}
