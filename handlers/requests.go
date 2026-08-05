@@ -9,6 +9,16 @@ type SignUpRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 }
+
+func (r SignUpRequest) Validate() error {
+	if r.Username == "" {
+		return errors.New("username is required")
+	}
+	if r.Password == "" {
+		return errors.New("password is required")
+	}
+	return nil
+}
 type ItemRequest struct {
 	ItemID   int `json:"item_id"`
 	Quantity int `json:"quantity"`

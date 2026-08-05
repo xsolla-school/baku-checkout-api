@@ -37,25 +37,51 @@ func (s *Store) CreateOrder(ctx context.Context, userID int, items []models.Line
 		return nil, fmt.Errorf("%w: failed to insert order", err)
 	}
 
+	lockQuery := `
+		SELECT stock, price
+		FROM items
+		WHERE id = $1
+		FOR UPDATE
+	`
+
+	stockQuery := `
+		UPDATE items
+		SET stock = stock - $2
+		WHERE id = $1
+	`
+
 	lineQuery := `
 		INSERT INTO order_items (order_id, item_id, price, quantity)
-		SELECT $1, id, price, $3
-		FROM items
-		WHERE id = $2
+		VALUES ($1, $2, $3, $4)
 		RETURNING item_id, price, quantity
 	`
 
 	order.Items = make([]models.LineItem, 0, len(items))
 	for _, item := range items {
-		var lineItem models.LineItem
-		err := tx.QueryRow(ctx, lineQuery, order.ID, item.ItemID, item.Quantity).
-			Scan(&lineItem.ItemID,
-				&lineItem.Price,
-				&lineItem.Quantity)
+		var stock, price int
+		err := tx.QueryRow(ctx, lockQuery, item.ItemID).Scan(&stock, &price)
 
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("item %d not found", item.ItemID)
 		}
+		if err != nil {
+			return nil, fmt.Errorf("%w: failed to lock item %d", err, item.ItemID)
+		}
+
+		if stock < item.Quantity {
+			return nil, fmt.Errorf("item %d has only %d left", item.ItemID, stock)
+		}
+
+		if _, err := tx.Exec(ctx, stockQuery, item.ItemID, item.Quantity); err != nil {
+			return nil, fmt.Errorf("%w: failed to update stock for item %d", err, item.ItemID)
+		}
+
+		var lineItem models.LineItem
+		err = tx.QueryRow(ctx, lineQuery, order.ID, item.ItemID, price, item.Quantity).
+			Scan(&lineItem.ItemID,
+				&lineItem.Price,
+				&lineItem.Quantity)
+
 		if err != nil {
 			return nil, fmt.Errorf("%w: failed to insert order item %d", err, item.ItemID)
 		}

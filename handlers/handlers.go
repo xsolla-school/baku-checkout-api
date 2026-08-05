@@ -21,6 +21,7 @@ type ItemStore interface {
 	DeleteCart(ctx context.Context, userID int) error
 	GetIdempotentOrder(ctx context.Context, userID int, key string) (*models.Order, bool, error)
 	SaveIdempotentOrder(ctx context.Context, userID int, key string, order *models.Order) error
+	SignUp(ctx context.Context, username string, password string) error
 }
 
 type Handler struct {

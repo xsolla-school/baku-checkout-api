@@ -27,4 +27,6 @@ vendor/
 Thumbs.db
 
 #Files
-schema.md
+Schema.drawio.svg
+checkout-api.postman_collection.json
+analyze_query.sql
