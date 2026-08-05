@@ -186,9 +186,9 @@ func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) boo
 	_, err := s.conn.Exec(
 		ctx,
 		"update cart_items set quantity=$1 "+
-			"from carts where cart_items.cart_id = carts.id " +
+			"from carts where cart_items.cart_id = carts.id "+
 			"and carts.user_id=$2 and cart_items.item_id=$3",
-			quantity, userID, itemID)
+		quantity, userID, itemID)
 	if err != nil {
 		return false
 	}
@@ -196,6 +196,15 @@ func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) boo
 }
 
 func (s *PostgresStore) RemoveCartItem(userID int, itemID int) bool {
-	// TODO: implement
-	return false
+	ctx := context.Background()
+	_, err := s.conn.Exec(
+		ctx,
+		"delete from cart_items using carts "+
+			"where cart_items.cart_id = carts.id "+
+			"and carts.user_id=$1 and cart_items.item_id = $2",
+		userID, itemID)
+	if err != nil {
+		return false
+	}
+	return true
 }
