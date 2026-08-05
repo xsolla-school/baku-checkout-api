@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 
@@ -13,8 +12,6 @@ import (
 type contextKey string
 
 const UserIDKey contextKey = "userID"
-
-var jwtSecret = []byte(os.Getenv("JWT_SECRET"))
 
 func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

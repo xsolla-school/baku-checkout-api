@@ -2,6 +2,7 @@ package store
 
 import (
 	"checkout-api/models"
+	"errors"
 )
 
 // Store is an in-memory store for items and orders.
@@ -11,6 +12,10 @@ type Store struct {
 	nextOrderID int
 	carts       map[int]*models.Cart
 }
+
+var ErrInvalidRefreshToken = errors.New("invalid or expired refresh token")
+var ErrRefreshTokenReused = errors.New("refresh token was reused")
+var ErrRefreshTokenRevoked = errors.New("refresh token was revoked")
 
 // NewStore creates a Store pre-loaded with seed data.
 func NewStore() *Store {

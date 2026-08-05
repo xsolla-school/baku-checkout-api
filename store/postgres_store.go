@@ -2,9 +2,11 @@ package store
 
 import (
 	"checkout-api/models"
+	"checkout-api/util"
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -176,4 +178,43 @@ func (s *PostgresStore) FindUserByEmail(ctx context.Context, email string) (mode
 func (s *PostgresStore) SaveUser(ctx context.Context, email string, hash []byte) error {
 	_, err := s.DB().InsertUser(ctx, email, hash)
 	return err
+}
+
+func (s *PostgresStore) RotateRefreshToken(ctx context.Context, token string, tokenTTL time.Duration) (newToken string, userID int, err error) {
+	refreshToken := models.RefreshToken{
+		TokenHash: util.HashToken(token),
+	}
+
+	err = s.DB().GetRefreshTokenState(ctx, refreshToken.TokenHash).Scan(&refreshToken.UsedAt, &refreshToken.RevokedAt,
+		&refreshToken.ExpiresAt, &refreshToken.FamilyID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", 0, ErrInvalidRefreshToken
+		}
+		return "", 0, err
+	}
+	switch {
+	case refreshToken.UsedAt != time.Time{}:
+		_, err := s.DB().RevokeRefreshTokens(ctx, refreshToken.FamilyID)
+		if err != nil {
+			return "", 0, err
+		}
+		return "", 0, ErrRefreshTokenReused
+	case refreshToken.RevokedAt != time.Time{}:
+		return "", 0, ErrRefreshTokenRevoked
+	}
+
+	s.DB().UseRefreshToken(ctx, refreshToken.TokenHash)
+
+	newToken, newHash, err := util.GenerateRefreshToken()
+	if err != nil {
+		return "", 0, err
+	}
+
+	_, err = s.DB().CreateRefreshToken(ctx, newHash, refreshToken.FamilyID, userID, time.Now().Add(tokenTTL))
+	if err != nil {
+		return "", 0, err
+	}
+
+	return newToken, userID, nil
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/mail"
+	"os"
 	"strconv"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 
 	"checkout-api/models"
 )
+
+var jwtSecret = []byte(os.Getenv("JWT_SECRET"))
 
 // ItemStore defines the data operations the handler needs.
 type ItemStore interface {
@@ -29,9 +32,8 @@ type ItemStore interface {
 	RemoveCartItem(ctx context.Context, userID int, itemID int) error
 	SaveUser(ctx context.Context, email string, hash []byte) error
 	FindUserByEmail(ctx context.Context, email string) (models.User, error)
+	RotateRefreshToken(ctx context.Context, token string, tokenTTL time.Duration) (newToken string, userID int, err error)
 }
-
-var SigningSecret string = "5298365169"
 
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
@@ -321,7 +323,7 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 		IssuedAt:  jwt.NewNumericDate(time.Now()),
 	})
 
-	signedString, err := token.SignedString([]byte(SigningSecret))
+	signedString, err := token.SignedString(jwtSecret)
 	if err != nil {
 		fmt.Printf("cannot generate signed string %q", err.Error())
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
