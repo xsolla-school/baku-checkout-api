@@ -210,3 +210,15 @@ func (s *PostgresStore) RemoveCartItem(userID int, itemID int) bool {
 	}
 	return true
 }
+
+func (s *PostgresStore) CreateUser(username, password string) {
+	ctx := context.Background()
+	_, err := s.conn.Exec(
+		ctx,
+		"insert into users (username, password) "+
+			"values ($1, $2)",
+		username, password)
+	if err != nil {
+		return
+	}
+}
