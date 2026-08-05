@@ -47,18 +47,12 @@ type User struct {
 }
 
 type Cart struct {
-	ID             string     `json:"id"`
+	ID             int        `json:"id"`
 	UserID         int        `json:"user_id"`
 	Items          []LineItem `json:"items"`
 	LastActivityAt time.Time  `json:"-"`
 }
 
-type SignupRequest struct {
-	Username  string `json:"username"`
-	Password  string `json:"password"`
-	FirstName string `json:"first_name"`
-	LastName  string `json:"last_name"`
-}
 type RefreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }

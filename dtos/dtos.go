@@ -3,14 +3,15 @@ package dtos
 type CreateOrderRequest struct {
 	UserId int `json:"user_id"`
 }
-type CreateUserCartRequest struct {
-	UserID int `json:"user_id"`
-	Items  []struct {
-		ItemID   int `json:"item_id"`
-		Quantity int `json:"quantity"`
-	} `json:"items"`
+type CartItemRequest struct {
+	ItemID   int `json:"item_id"`
+	Quantity int `json:"quantity"`
 }
 
+type CreateUserCartRequest struct {
+	UserID int               `json:"user_id"`
+	Items  []CartItemRequest `json:"items"`
+}
 type DeleteCartItemRequest struct {
 	UserID int `json:"user_id"`
 }

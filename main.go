@@ -40,7 +40,7 @@ func main() {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			}
 		})
-
+	http.HandleFunc("/signup", handler.Signup)
 	http.HandleFunc("/items", handler.GetItems)
 	http.HandleFunc("/items/", handler.GetItemById)
 	http.HandleFunc("/user/orders", handler.CreateOrder)

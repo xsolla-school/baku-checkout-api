@@ -218,7 +218,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-     //homework #4.
+	//homework #4.
 	// It returns nil if any item no longer has enough stock.
 	newOrder := handler.itemStore.CreateOrder(req.UserId, lineItems, total, "paid")
 	if newOrder == nil {
@@ -333,7 +333,6 @@ func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http
 	}
 
 	userCart := &models.Cart{
-		ID:             fmt.Sprintf("cart_%d", time.Now().UnixNano()),
 		UserID:         req.UserID,
 		Items:          orderItems,
 		LastActivityAt: time.Now(),
@@ -364,7 +363,6 @@ func (handler *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	cart := handler.itemStore.GetUserCart(userID)
 	if cart == nil {
 		emptyCart := &models.Cart{
-			ID:     "",
 			UserID: userID,
 			Items:  []models.LineItem{},
 		}
@@ -472,7 +470,7 @@ func (handler *Handler) DeleteUserCartItem(w http.ResponseWriter, r *http.Reques
 }
 
 // Signup Homework2 asks for username + password (text, but passwords are always bcrypt-hashed)
-//or the database — nothing plaintext is ever persisted or logged.
+// or the database — nothing plaintext is ever persisted or logged.
 func (handler *Handler) Signup(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)

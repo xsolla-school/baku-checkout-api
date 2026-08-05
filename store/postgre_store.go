@@ -3,7 +3,6 @@ package store
 import (
 	"checkout-api/models"
 	"context"
-	"encoding/json"
 	"errors"
 	"log"
 	"time"
@@ -231,33 +230,44 @@ func (s *PostgresStore) GetOrdersByUserId(id int) []*models.Order {
 // carts
 func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
 	ctx := context.Background()
-
-	itemsJSON, err := json.Marshal(cart.Items)
+	tx, err := s.conn.Begin(ctx)
 	if err != nil {
-		log.Printf("CreateUserCart: marshal items: %v", err)
+		log.Printf("CreateUserCart: begin tx: %v", err)
+		return
+	}
+	defer tx.Rollback(ctx)
+
+	err = tx.QueryRow(ctx, `
+		INSERT INTO carts (user_id, last_activity_at)
+		VALUES ($1, $2) RETURNING id`,
+		cart.UserID, cart.LastActivityAt,
+	).Scan(&cart.ID)
+	if err != nil {
+		log.Printf("CreateUserCart: insert cart: %v", err)
 		return
 	}
 
-	_, err = s.conn.Exec(ctx, `
-		INSERT INTO carts (id, user_id, items, last_activity_at)
-		VALUES ($1, $2, $3, $4)`,
-		cart.ID, cart.UserID, itemsJSON, cart.LastActivityAt,
-	)
-	if err != nil {
-		log.Printf("CreateUserCart: %v", err)
+	for _, li := range cart.Items {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO cart_items (cart_id, item_id, quantity)
+			VALUES ($1, $2, $3)`,
+			cart.ID, li.ItemID, li.Quantity,
+		); err != nil {
+			log.Printf("CreateUserCart: insert cart_item: %v", err)
+			return
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		log.Printf("CreateUserCart: commit: %v", err)
 	}
 }
 
 func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
 	ctx := context.Background()
-
 	var cart models.Cart
-	var itemsJSON []byte
 	err := s.conn.QueryRow(ctx, `
-		SELECT id, user_id, items, last_activity_at
-		FROM carts WHERE user_id = $1`, userID,
-	).Scan(&cart.ID, &cart.UserID, &itemsJSON, &cart.LastActivityAt)
-
+		SELECT id, user_id, last_activity_at FROM carts WHERE user_id = $1`, userID,
+	).Scan(&cart.ID, &cart.UserID, &cart.LastActivityAt)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			log.Printf("GetUserCart(%d): %v", userID, err)
@@ -265,95 +275,62 @@ func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
 		return nil
 	}
 
-	if err := json.Unmarshal(itemsJSON, &cart.Items); err != nil {
-		log.Printf("GetUserCart: unmarshal items: %v", err)
-		return nil
+	rows, err := s.conn.Query(ctx, `
+		SELECT ci.item_id, ci.quantity, i.price
+		FROM cart_items ci JOIN items i ON i.id = ci.item_id
+		WHERE ci.cart_id = $1`, cart.ID)
+	if err != nil {
+		log.Printf("GetUserCart: query items: %v", err)
+		return &cart
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var li models.LineItem
+		if err := rows.Scan(&li.ItemID, &li.Quantity, &li.Price); err == nil {
+			cart.Items = append(cart.Items, li)
+		}
 	}
 	return &cart
 }
 
-func (s *PostgresStore) DeleteUserCart(userID int) {
+func (s *PostgresStore) UpdateCartItemQuantity(userID, itemID, quantity int) *models.Cart {
 	ctx := context.Background()
-	_, err := s.conn.Exec(ctx, `DELETE FROM carts WHERE user_id = $1`, userID)
-	if err != nil {
-		log.Printf("DeleteUserCart(%d): %v", userID, err)
-	}
-}
-
-func (s *PostgresStore) UpdateCartItemQuantity(userID int, itemID int, quantity int) *models.Cart {
-	ctx := context.Background()
-
 	cart := s.GetUserCart(userID)
 	if cart == nil {
 		return nil
 	}
-
-	found := false
-	for i := range cart.Items {
-		if cart.Items[i].ItemID == itemID {
-			cart.Items[i].Quantity = quantity
-			found = true
-			break
-		}
-	}
-	if !found {
-		return nil
-	}
-
-	itemsJSON, err := json.Marshal(cart.Items)
-	if err != nil {
-		log.Printf("UpdateCartItemQuantity: marshal: %v", err)
-		return nil
-	}
-
-	now := time.Now()
-	_, err = s.conn.Exec(ctx, `
-		UPDATE carts SET items = $1, last_activity_at = $2
-		WHERE user_id = $3`,
-		itemsJSON, now, userID,
-	)
-	if err != nil {
+	tag, err := s.conn.Exec(ctx, `
+		UPDATE cart_items SET quantity = $1 WHERE cart_id = $2 AND item_id = $3`,
+		quantity, cart.ID, itemID)
+	if err != nil || tag.RowsAffected() == 0 {
 		log.Printf("UpdateCartItemQuantity: %v", err)
 		return nil
 	}
-	cart.LastActivityAt = now
-	return cart
+	s.conn.Exec(ctx, `UPDATE carts SET last_activity_at = $1 WHERE id = $2`, time.Now(), cart.ID)
+	return s.GetUserCart(userID)
 }
 
-func (s *PostgresStore) RemoveCartItem(userID int, itemID int) *models.Cart {
+func (s *PostgresStore) RemoveCartItem(userID, itemID int) *models.Cart {
 	ctx := context.Background()
-
 	cart := s.GetUserCart(userID)
 	if cart == nil {
 		return nil
 	}
-
-	newItems := make([]models.LineItem, 0, len(cart.Items))
-	for _, li := range cart.Items {
-		if li.ItemID != itemID {
-			newItems = append(newItems, li)
-		}
-	}
-	cart.Items = newItems
-
-	itemsJSON, err := json.Marshal(cart.Items)
-	if err != nil {
-		log.Printf("RemoveCartItem: marshal: %v", err)
-		return nil
-	}
-
-	now := time.Now()
-	_, err = s.conn.Exec(ctx, `
-		UPDATE carts SET items = $1, last_activity_at = $2
-		WHERE user_id = $3`,
-		itemsJSON, now, userID,
-	)
-	if err != nil {
+	if _, err := s.conn.Exec(ctx, `
+		DELETE FROM cart_items WHERE cart_id = $1 AND item_id = $2`, cart.ID, itemID); err != nil {
 		log.Printf("RemoveCartItem: %v", err)
 		return nil
 	}
-	cart.LastActivityAt = now
-	return cart
+	s.conn.Exec(ctx, `UPDATE carts SET last_activity_at = $1 WHERE id = $2`, time.Now(), cart.ID)
+	return s.GetUserCart(userID)
+}
+
+func (s *PostgresStore) DeleteUserCart(userID int) {
+	ctx := context.Background()
+	// cart_items rows vanish automatically via ON DELETE CASCADE
+	if _, err := s.conn.Exec(ctx, `DELETE FROM carts WHERE user_id = $1`, userID); err != nil {
+		log.Printf("DeleteUserCart(%d): %v", userID, err)
+	}
 }
 
 //idempotency
