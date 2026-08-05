@@ -14,7 +14,7 @@ import (
 
 func main() {
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5433/postgres")
+	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5433 	/postgres")
 	if err != nil {
 		panic(err)
 	}
@@ -52,6 +52,7 @@ func main() {
 			}
 		})
 	http.HandleFunc("/user/orders", h.CreateOrderFromCart)
+	http.HandleFunc("/signup", h.SignUp)
 
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)

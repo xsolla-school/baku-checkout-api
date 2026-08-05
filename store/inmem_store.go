@@ -10,7 +10,9 @@ type InMemStore struct {
 	items       map[int]*models.Item
 	orders      map[int]*models.Order
 	carts       map[int]*models.Cart
+	users       map[string]*models.User
 	nextOrderID int
+	nextUserID  int
 }
 
 // NewInMemStore creates a Store pre-loaded with seed data.
@@ -19,7 +21,9 @@ func NewInMemStore() *InMemStore {
 		items:       make(map[int]*models.Item),
 		orders:      make(map[int]*models.Order),
 		carts:       make(map[int]*models.Cart),
+		users:       make(map[string]*models.User),
 		nextOrderID: 1,
+		nextUserID:  1,
 	}
 
 	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
@@ -109,4 +113,25 @@ func (s *InMemStore) RemoveCartItem(_ context.Context, userID int, itemID int) (
 	}
 
 	return false, nil
+}
+
+func (s *InMemStore) GetUserByUsername(_ context.Context, username string) (*models.User, error) {
+	user := s.users[username]
+	if user == nil {
+		return nil, nil
+	}
+
+	return user, nil
+}
+
+func (s *InMemStore) CreateUser(_ context.Context, username string, password string) (*models.User, error) {
+	user := &models.User{
+		ID:       s.nextUserID,
+		Username: username,
+		Password: password,
+	}
+	s.users[username] = user
+	s.nextUserID++
+
+	return user, nil
 }

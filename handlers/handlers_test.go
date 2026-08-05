@@ -238,3 +238,55 @@ func TestCreateOrder(t *testing.T) {
 		})
 	}
 }
+
+func TestSignUp(t *testing.T) {
+	tests := []struct {
+		name       string
+		method     string
+		body       string
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "valid signup",
+			method:     http.MethodPost,
+			body:       `{"username":"safiyar","password":"secret"}`,
+			wantStatus: http.StatusCreated,
+			wantBody:   `"username":"safiyar"`,
+		},
+		{
+			name:       "duplicate username",
+			method:     http.MethodPost,
+			body:       `{"username":"safiyar","password":"secret"}`,
+			wantStatus: http.StatusConflict,
+			wantBody:   "username already exists",
+		},
+		{
+			name:       "missing username",
+			method:     http.MethodPost,
+			body:       `{"username":"","password":"secret"}`,
+			wantStatus: http.StatusBadRequest,
+			wantBody:   "username is required",
+		},
+	}
+
+	s := store.NewInMemStore()
+	h := NewHandler(s)
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, "/signup", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+
+			h.SignUp(w, req)
+
+			if w.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
+			}
+			if tt.wantBody != "" && !strings.Contains(w.Body.String(), tt.wantBody) {
+				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
+			}
+		})
+	}
+}

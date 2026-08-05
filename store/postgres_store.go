@@ -235,3 +235,35 @@ func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID i
 
 	return true, nil
 }
+
+func (s *PostgresStore) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
+	row := s.conn.QueryRow(ctx, "select id, username, password, created_at from users where username = $1", username)
+
+	var user models.User
+	err := row.Scan(&user.ID, &user.Username, &user.Password, &user.CreatedAt)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get user by username: %w", err)
+	}
+
+	return &user, nil
+}
+
+func (s *PostgresStore) CreateUser(ctx context.Context, username string, password string) (*models.User, error) {
+	row := s.conn.QueryRow(
+		ctx,
+		"insert into users (username, password) values ($1, $2) returning id, username, password, created_at",
+		username,
+		password,
+	)
+
+	var user models.User
+	err := row.Scan(&user.ID, &user.Username, &user.Password, &user.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create user: %w", err)
+	}
+
+	return &user, nil
+}
