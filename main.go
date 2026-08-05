@@ -3,8 +3,11 @@ package main
 import (
 	"checkout-api/handlers"
 	"checkout-api/store"
+	"database/sql"
 	"log"
 	"net/http"
+
+	_ "github.com/lib/pq"
 )
 
 func corsMiddleware(next http.Handler) http.Handler {
@@ -23,6 +26,21 @@ func corsMiddleware(next http.Handler) http.Handler {
 }
 
 func main() {
+
+	connStr := "host=localhost port=5432 user=postgres password=Ismayil123 dbname=Go sslmode=disable"
+
+	db, err := sql.Open("postgres", connStr)
+	if err != nil {
+		log.Fatalf("Failed to open DB: %v", err)
+	}
+	defer db.Close()
+
+	err = db.Ping()
+	if err != nil {
+		log.Fatalf("Failed to connect to PostgreSQL: %v", err)
+	}
+
+	log.Println("Connected to PostgreSQL successfully!")
 	itemStore := store.NewStore()
 	handler := handlers.NewHandler(itemStore)
 
