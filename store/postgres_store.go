@@ -59,7 +59,7 @@ func (s *PostgresStore) GetItem(ctx context.Context, id int) *models.Item {
 	return &item
 }
 
-func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
+func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) *models.Order {
 	// TODO: create an order in a transaction
 	// Use a context.Context passed as the first argument from your method
 	// Use transaction with conn.Begin(), conn.Exec()
@@ -75,8 +75,14 @@ func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
 	return nil
 }
 
-func (s *PostgresStore) DeleteUserCart(userID int) {
+func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) (bool, error) {
 	// TODO: implement
+	query := "DELETE FROM carts WHERE userID=$1"
+	result, err := s.conn.Exec(ctx, query, userID)
+	if err != nil {
+		return false, err
+	}
+	return result.RowsAffected() > 0, nil
 }
 
 func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
@@ -84,7 +90,13 @@ func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) boo
 	return false
 }
 
-func (s *PostgresStore) RemoveCartItem(userID int, itemID int) bool {
+func (s *PostgresStore) DeleteCartItem(ctx context.Context, userID int, itemID int) bool {
 	// TODO: implement
-	return false
+	query := "DELETE FROM carts WHERE userID=$1 AND itemID=$2"
+	result, err := s.conn.Exec(ctx, query, userID, itemID)
+	if err != nil {
+		return false
+	}
+
+	return result.RowsAffected() > 0
 }

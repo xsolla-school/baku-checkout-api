@@ -30,6 +30,7 @@ type ItemStore interface {
 	GetIdempotencyRecord(ctx context.Context, key string) (*store.IdempotencyRecord, bool)
 	SaveIdempotencyRecord(ctx context.Context, key string, rec *store.IdempotencyRecord)
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
+	DeleteUserCart(ctx context.Context, userID int) (bool, error)
 }
 
 type Handler struct {
