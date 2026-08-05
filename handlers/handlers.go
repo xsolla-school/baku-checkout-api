@@ -514,7 +514,11 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(req.Username) <= 3 {
-		http.Error(w, "username should be more than 3", http.StatusBadRequest)
+		http.Error(w, "username should be more than 3 characters", http.StatusBadRequest)
+		return
+	}
+	if len(req.Username) > 50 {
+		http.Error(w, "username should not exceed 50 characters", http.StatusBadRequest)
 		return
 	}
 	if len(req.Password) <= 5 {
@@ -621,6 +625,31 @@ func (h *Handler) CreateReview(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
+
+	if review.UserID <= 0 {
+		http.Error(w, "Invalid user ID", http.StatusBadRequest)
+		return
+	}
+	if review.Rating < 1 || review.Rating > 5 {
+		http.Error(w, "Rating must be between 1 and 5", http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(review.Text) == "" {
+		http.Error(w, "Review text cannot be empty", http.StatusBadRequest)
+		return
+	}
+
+	// Verify that the item actually exists in Postgres
+	item, err := h.store.GetItem(r.Context(), itemID)
+	if err != nil {
+		http.Error(w, "Database error while verifying item", http.StatusInternalServerError)
+		return
+	}
+	if item == nil {
+		http.Error(w, "Item does not exist", http.StatusNotFound)
+		return
+	}
+
 	review.ItemID = itemID
 
 	if err := h.reviewStore.CreateReview(r.Context(), &review); err != nil {
