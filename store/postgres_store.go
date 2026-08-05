@@ -70,9 +70,15 @@ func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
 	// TODO: implement
 }
 
-func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
+func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) *models.Cart {
 	// TODO: implement
-	return nil
+	var cart models.Cart
+	query := "SELECT id, userID, Items,LasActivity FROM carts WHERE userID=$1"
+	err := s.conn.QueryRow(ctx, query, userID)
+	if err != nil {
+		return nil
+	}
+	return &cart
 }
 
 func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) (bool, error) {
@@ -85,9 +91,17 @@ func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) (bool, e
 	return result.RowsAffected() > 0, nil
 }
 
-func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
+func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) bool {
 	// TODO: implement
-	return false
+	if quantity < 0 {
+		return false
+	}
+	query := "UPDATE cart_items SET quantity=$3 WHERE user_id=$1 AND item_id=$2"
+	result, err := s.conn.Exec(ctx, query, userID, itemID, quantity)
+	if err != nil {
+		return false
+	}
+	return result.RowsAffected() == 0
 }
 
 func (s *PostgresStore) DeleteCartItem(ctx context.Context, userID int, itemID int) bool {
