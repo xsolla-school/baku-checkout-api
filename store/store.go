@@ -114,99 +114,133 @@ func (store *Store) GetItem(id int) *models.Item {
 	return item
 }
 func (store *Store) UpdateCartItem(userID int, itemID int, quantity int) (*models.Cart, int, error) {
-	store.mu.Lock()
-	defer store.mu.Unlock()
-
-	if store.Carts == nil {
-		store.Carts = make(map[int]*models.Cart)
-	}
-
-	item, exists := store.Items[itemID]
-	if !exists {
+	var itemPrice, stockSize int
+	err := store.db.QueryRow(`SELECT price, stock_size FROM items WHERE id = $1`, itemID).Scan(&itemPrice, &stockSize)
+	if err == sql.ErrNoRows {
 		return nil, 404, fmt.Errorf("item not found")
+	} else if err != nil {
+		return nil, 500, fmt.Errorf("database error: %v", err)
 	}
-	if item.StockSize < quantity {
+
+	if stockSize < quantity {
 		return nil, 400, fmt.Errorf("insufficient stock")
 	}
 
-	cart, exists := store.Carts[userID]
-
-	if exists && time.Since(cart.UpdatedAt) > 30*time.Minute {
-		cart = nil
-		delete(store.Carts, userID)
+	tx, err := store.db.Begin()
+	if err != nil {
+		return nil, 500, fmt.Errorf("failed to start transaction: %v", err)
 	}
+	defer tx.Rollback()
 
-	if cart == nil {
-		cart = &models.Cart{
-			UserID:    userID,
-			Items:     make([]models.LineItem, 0),
-			UpdatedAt: time.Now(),
+	var updatedAt time.Time
+	err = tx.QueryRow(`SELECT updated_at FROM carts WHERE user_id = $1`, userID).Scan(&updatedAt)
+
+	if err == nil {
+		if time.Since(updatedAt) > 30*time.Minute {
+			_, _ = tx.Exec(`DELETE FROM cart_items WHERE user_id = $1`, userID)
+			_, _ = tx.Exec(`UPDATE carts SET updated_at = NOW() WHERE user_id = $1`, userID)
+		} else {
+			_, _ = tx.Exec(`UPDATE carts SET updated_at = NOW() WHERE user_id = $1`, userID)
 		}
-		store.Carts[userID] = cart
+	} else if err == sql.ErrNoRows {
+		_, err = tx.Exec(`INSERT INTO carts (user_id, updated_at) VALUES ($1, NOW())`, userID)
+		if err != nil {
+			return nil, 500, fmt.Errorf("failed to create cart: %v", err)
+		}
+	} else {
+		return nil, 500, fmt.Errorf("failed to fetch cart: %v", err)
 	}
 
-	itemUpdated := false
-	for i, line := range cart.Items {
-		if line.ItemID == itemID {
-			cart.Items[i].Quantity = quantity
-			cart.Items[i].Price = item.Price
-			itemUpdated = true
-			break
+	if quantity <= 0 {
+		_, err = tx.Exec(`DELETE FROM cart_items WHERE user_id = $1 AND item_id = $2`, userID, itemID)
+	} else {
+		upsertQuery := `
+          INSERT INTO cart_items (user_id, item_id, quantity)
+          VALUES ($1, $2, $3)
+          ON CONFLICT (user_id, item_id) 
+          DO UPDATE SET quantity = EXCLUDED.quantity`
+		_, err = tx.Exec(upsertQuery, userID, itemID, quantity)
+	}
+	if err != nil {
+		return nil, 500, fmt.Errorf("failed to update cart item: %v", err)
+	}
+
+	rows, err := tx.Query(`
+       SELECT ci.item_id, ci.quantity, i.price 
+       FROM cart_items ci
+       JOIN items i ON ci.item_id = i.id
+       WHERE ci.user_id = $1`, userID)
+	if err != nil {
+		return nil, 500, fmt.Errorf("failed to fetch updated cart: %v", err)
+	}
+	defer rows.Close()
+
+	cartItems := make([]models.LineItem, 0)
+	for rows.Next() {
+		var line models.LineItem
+		if err := rows.Scan(&line.ItemID, &line.Quantity, &line.Price); err == nil {
+			cartItems = append(cartItems, line)
 		}
 	}
 
-	if !itemUpdated {
-		cart.Items = append(cart.Items, models.LineItem{
-			ItemID:   itemID,
-			Quantity: quantity,
-			Price:    item.Price,
-		})
+	if err := tx.Commit(); err != nil {
+		return nil, 500, fmt.Errorf("failed to commit transaction: %v", err)
 	}
 
-	cart.UpdatedAt = time.Now()
-
-	cartCopy := *cart
-	cartCopy.Items = append([]models.LineItem(nil), cart.Items...)
-	return &cartCopy, 200, nil
+	return &models.Cart{
+		UserID:    userID,
+		Items:     cartItems,
+		UpdatedAt: time.Now(),
+	}, 200, nil
 }
 
 func (store *Store) RemoveCartItem(userID int, itemID int) (int, error) {
-	store.mu.Lock()
-	defer store.mu.Unlock()
+	tx, err := store.db.Begin()
+	if err != nil {
+		return 500, fmt.Errorf("failed to start transaction: %v", err)
+	}
+	defer tx.Rollback()
 
-	cart, exists := store.Carts[userID]
-	if !exists {
+	var updatedAt time.Time
+	err = tx.QueryRow(`SELECT updated_at FROM carts WHERE user_id = $1`, userID).Scan(&updatedAt)
+	if err == sql.ErrNoRows {
 		return 404, fmt.Errorf("cart not found")
+	} else if err != nil {
+		return 500, fmt.Errorf("failed to query cart: %v", err)
 	}
 
-	// Reset state and reject if inactive for more than 30 minutes
-	if time.Since(cart.UpdatedAt) > 30*time.Minute {
-		delete(store.Carts, userID)
+	if time.Since(updatedAt) > 30*time.Minute {
+		_, _ = tx.Exec(`DELETE FROM carts WHERE user_id = $1`, userID)
+		_ = tx.Commit()
 		return 404, fmt.Errorf("cart expired due to inactivity")
 	}
 
-	itemIndex := -1
-	for i, line := range cart.Items {
-		if line.ItemID == itemID {
-			itemIndex = i
-			break
-		}
+	res, err := tx.Exec(`DELETE FROM cart_items WHERE user_id = $1 AND item_id = $2`, userID, itemID)
+	if err != nil {
+		return 500, fmt.Errorf("failed to remove item: %v", err)
 	}
 
-	if itemIndex == -1 {
+	rowsAffected, _ := res.RowsAffected()
+	if rowsAffected == 0 {
 		return 404, fmt.Errorf("item not found in cart")
 	}
 
-	cart.Items = append(cart.Items[:itemIndex], cart.Items[itemIndex+1:]...)
+	var remainingCount int
+	_ = tx.QueryRow(`SELECT COUNT(*) FROM cart_items WHERE user_id = $1`, userID).Scan(&remainingCount)
 
-	if len(cart.Items) == 0 {
-		delete(store.Carts, userID)
+	if remainingCount == 0 {
+		_, _ = tx.Exec(`DELETE FROM carts WHERE user_id = $1`, userID)
 	} else {
-		cart.UpdatedAt = time.Now()
+		_, _ = tx.Exec(`UPDATE carts SET updated_at = NOW() WHERE user_id = $1`, userID)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 500, fmt.Errorf("failed to commit transaction: %v", err)
 	}
 
 	return 204, nil
 }
+
 func (store *Store) PlaceUserOrder(userID int) (*models.Order, int, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()

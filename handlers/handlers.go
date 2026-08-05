@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"checkout-api/middleware"
 	"checkout-api/models"
 	"encoding/json"
 	"errors"
@@ -41,7 +42,6 @@ func NewHandler(itemStore ItemStore) *Handler {
 }
 
 type UpdateCartItemRequest struct {
-	UserID   int `json:"user_id"`
 	Quantity int `json:"quantity"`
 }
 
@@ -132,16 +132,17 @@ func (handler *Handler) CartItems(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
 }
-
 func (handler *Handler) handleUpdateCartItem(w http.ResponseWriter, r *http.Request, itemID int) {
-	var req UpdateCartItemRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
+	// Extract authenticated userID from context set by AuthMiddleware
+	userID, ok := middleware.GetUserIDFromContext(r.Context())
+	if !ok {
+		http.Error(w, "Unauthorized: User context missing", http.StatusUnauthorized)
 		return
 	}
 
-	if req.UserID <= 0 {
-		http.Error(w, "Invalid user ID", http.StatusBadRequest)
+	var req UpdateCartItemRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
 		return
 	}
 
@@ -150,28 +151,26 @@ func (handler *Handler) handleUpdateCartItem(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	updatedCart, statusCode, err := handler.itemStore.UpdateCartItem(req.UserID, itemID, req.Quantity)
+	// Call store using the JWT user ID instead of req.UserID
+	updatedCart, statusCode, err := handler.itemStore.UpdateCartItem(userID, itemID, req.Quantity)
 	if err != nil {
 		http.Error(w, err.Error(), statusCode)
 		return
 	}
 
-	writeJson(w, http.StatusOK, updatedCart)
+	writeJson(w, statusCode, updatedCart)
 }
 
 func (handler *Handler) handleDeleteCartItem(w http.ResponseWriter, r *http.Request, itemID int) {
-	var req DeleteCartItemRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
+	// Extract authenticated userID from context set by AuthMiddleware
+	userID, ok := middleware.GetUserIDFromContext(r.Context())
+	if !ok {
+		http.Error(w, "Unauthorized: User context missing", http.StatusUnauthorized)
 		return
 	}
 
-	if req.UserID <= 0 {
-		http.Error(w, "Invalid user ID", http.StatusBadRequest)
-		return
-	}
-
-	statusCode, err := handler.itemStore.RemoveCartItem(req.UserID, itemID)
+	// Call store using the JWT user ID
+	statusCode, err := handler.itemStore.RemoveCartItem(userID, itemID)
 	if err != nil {
 		http.Error(w, err.Error(), statusCode)
 		return
@@ -179,7 +178,6 @@ func (handler *Handler) handleDeleteCartItem(w http.ResponseWriter, r *http.Requ
 
 	w.WriteHeader(http.StatusNoContent)
 }
-
 func (handler *Handler) PlaceUserOrder(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)

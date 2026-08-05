@@ -2,6 +2,7 @@ package main
 
 import (
 	"checkout-api/handlers"
+	"checkout-api/middleware"
 	"checkout-api/store"
 	"database/sql"
 	"log"
@@ -13,8 +14,9 @@ import (
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
+		// FIX A: Added "Authorization" to allowed headers so browser/CORS allows JWT tokens!
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, Authorization")
 
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusOK)
@@ -26,7 +28,6 @@ func corsMiddleware(next http.Handler) http.Handler {
 }
 
 func main() {
-
 	connStr := "host=localhost port=5432 user=postgres password=Ismayil123 dbname=Go sslmode=disable"
 
 	db, err := sql.Open("postgres", connStr)
@@ -46,16 +47,18 @@ func main() {
 
 	mux := http.NewServeMux()
 
+	// Public endpoints
 	mux.HandleFunc("/items", handler.GetItems)
 	mux.HandleFunc("/items/", handler.GetItemById)
-
-	mux.HandleFunc("/user/cart/items/", handler.CartItems)
-
-	mux.HandleFunc("/orders", handler.CreateOrder)
-	mux.HandleFunc("/user/orders", handler.PlaceUserOrder)
-	mux.HandleFunc("/users/", handler.History)
 	mux.HandleFunc("/register", handler.Register)
 	mux.HandleFunc("/login", handler.Login)
+
+	// FIX B: Protected endpoints wrapped with middleware.AuthMiddleware
+	mux.HandleFunc("/user/cart/items/", middleware.AuthMiddleware(handler.CartItems))
+	mux.HandleFunc("/user/orders", middleware.AuthMiddleware(handler.PlaceUserOrder))
+	mux.HandleFunc("/orders", middleware.AuthMiddleware(handler.CreateOrder))
+	mux.HandleFunc("/users/", middleware.AuthMiddleware(handler.History))
+
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "index.html")
 	})
