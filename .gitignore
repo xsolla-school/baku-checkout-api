@@ -22,6 +22,9 @@ vendor/
 *.swo
 *~
 
+# Redis
+dump.rdb
+
 # OS
 .DS_Store
 Thumbs.db
