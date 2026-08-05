@@ -1,7 +1,8 @@
-package handler
+package test
 
 import (
-	"checkout-api/internal/repository/memory"
+	"checkout-api/internal/storage/memory"
+	"checkout-api/internal/transport/http/handler"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,10 +16,10 @@ func newCartTestMux() *http.ServeMux {
 	s.CreateItem("Mechanical Keyboard", "electronics", 79.99, 50)
 	s.CreateItem("USB-C Cable", "electronics", 9.99, 200)
 	
-	h := NewCartHandler(s)
+	h := handler.NewCartHandler(s)
 	
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /user/cart/items", h.AddItem)
+	mux.HandleFunc("POST /user/cart/items", h.AddCartItem)
 	mux.HandleFunc("GET /user/cart", h.GetCart)
 	mux.HandleFunc("PATCH /user/cart/items/{id}", h.PatchItem)
 	mux.HandleFunc("DELETE /user/cart/items/{id}", h.DeleteItem)

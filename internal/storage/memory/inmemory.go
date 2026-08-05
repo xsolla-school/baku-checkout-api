@@ -1,20 +1,13 @@
 package memory
 
 import (
-	"checkout-api/internal/model"
-	"errors"
+	"checkout-api/internal/models"
+	"checkout-api/internal/services"
 	"fmt"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-)
-
-var (
-	ErrNotFound        = errors.New("not found")
-	ErrCartEmpty       = errors.New("cart is empty")
-	ErrInsufficientQty = errors.New("insufficient stock")
-	ErrInvalidQty      = errors.New("quantity must be greater than zero")
 )
 
 const CartTTL = 30 * time.Minute
@@ -27,34 +20,34 @@ type ItemPatch struct {
 }
 
 type Store struct {
-	mu sync.Mutex
-	items   map[string]*model.Item
+	mu      sync.Mutex
+	items   map[string]*models.Item
 	itemSeq int
 	
-	carts map[int]*model.Cart
+	carts map[int]*models.Cart
 	
-	orders     map[string]*model.Order
+	orders     map[string]*models.Order
 	orderSeq   int
 	userOrders map[int][]string
 	
-	idempotency map[string]*model.Order
+	idempotency map[string]*models.Order
 }
 
 func New() *Store {
 	return &Store{
-		items:       make(map[string]*model.Item),
-		carts:       make(map[int]*model.Cart),
-		orders:      make(map[string]*model.Order),
+		items:       make(map[string]*models.Item),
+		carts:       make(map[int]*models.Cart),
+		orders:      make(map[string]*models.Order),
 		userOrders:  make(map[int][]string),
-		idempotency: make(map[string]*model.Order),
+		idempotency: make(map[string]*models.Order),
 	}
 }
 
-func (s *Store) CreateItem(name, category string, price float64, stock int) *model.Item { //error
+func (s *Store) CreateItem(name, category string, price float64, stock int) *models.Item { //error
 	
 	s.itemSeq++
 	now := time.Now().UTC()
-	item := &model.Item{
+	item := &models.Item{
 		ID:        fmt.Sprintf("item-%d", s.itemSeq),
 		Name:      name,
 		Category:  category,
@@ -69,19 +62,19 @@ func (s *Store) CreateItem(name, category string, price float64, stock int) *mod
 	return &cp
 }
 
-func (s *Store) GetItem(id string) (*model.Item, error) {
+func (s *Store) GetItem(id string) (*models.Item, error) {
 	item, ok := s.items[id]
 	if !ok {
-		return nil, ErrNotFound
+		return nil, services.ErrNotFound
 	}
 	cp := *item
 	return &cp, nil
 }
 
-func (s *Store) ReplaceItem(id string, name, category string, price float64, stock int) (*model.Item, error) {
+func (s *Store) ReplaceItem(id string, name, category string, price float64, stock int) (*models.Item, error) {
 	existing, ok := s.items[id]
 	if !ok {
-		return nil, ErrNotFound
+		return nil, services.ErrNotFound
 	}
 	
 	existing.Name = name
@@ -94,11 +87,11 @@ func (s *Store) ReplaceItem(id string, name, category string, price float64, sto
 	return &cp, nil
 }
 
-func (s *Store) PatchItem(id string, patch ItemPatch) (*model.Item, error) {
+func (s *Store) PatchItem(id string, patch ItemPatch) (*models.Item, error) {
 	
 	existing, ok := s.items[id]
 	if !ok {
-		return nil, ErrNotFound
+		return nil, services.ErrNotFound
 	}
 	
 	if patch.Name != nil {
@@ -121,14 +114,14 @@ func (s *Store) PatchItem(id string, patch ItemPatch) (*model.Item, error) {
 
 func (s *Store) DeleteItem(id string) error {
 	if _, ok := s.items[id]; !ok {
-		return ErrNotFound
+		return services.ErrNotFound
 	}
 	delete(s.items, id)
 	return nil
 }
 
-func (s *Store) ListItems(category, sortBy string) []*model.Item {
-	out := make([]*model.Item, 0, len(s.items))
+func (s *Store) ListItems(category, sortBy string) []*models.Item {
+	out := make([]*models.Item, 0, len(s.items))
 	for _, item := range s.items {
 		if category != "" && !strings.EqualFold(item.Category, category) {
 			continue
@@ -149,17 +142,17 @@ func (s *Store) ListItems(category, sortBy string) []*model.Item {
 	return out
 }
 
-func (s *Store) cartFor(userID int) *model.Cart {
+func (s *Store) cartFor(userID int) *models.Cart {
 	cart, ok := s.carts[userID]
 	if ok && CartTTL > 0 && time.Since(cart.UpdatedAt) > CartTTL {
 		delete(s.carts, userID)
 		ok = false
 	}
 	if !ok {
-		cart = &model.Cart{
+		cart = &models.Cart{
 			ID:        fmt.Sprintf("cart-%d", userID),
 			UserID:    userID,
-			Items:     []model.LineItem{},
+			Items:     []models.LineItem{},
 			UpdatedAt: time.Now().UTC(),
 		}
 		s.carts[userID] = cart
@@ -167,22 +160,22 @@ func (s *Store) cartFor(userID int) *model.Cart {
 	return cart
 }
 
-func (s *Store) GetCart(userID int) *model.Cart {
+func (s *Store) GetCart(userID int) *models.Cart {
 	
 	cart := s.cartFor(userID)
 	cp := *cart
-	cp.Items = append([]model.LineItem(nil), cart.Items...)
+	cp.Items = append([]models.LineItem(nil), cart.Items...)
 	return &cp
 }
 
-func (s *Store) AddCartItem(userID int, itemID string, quantity int) (*model.Cart, error) {
+func (s *Store) AddCartItem(userID int, itemID string, quantity int) (*models.Cart, error) {
 	if quantity <= 0 {
-		return nil, ErrInvalidQty
+		return nil, services.ErrNotFound
 	}
 	
 	item, ok := s.items[itemID]
 	if !ok {
-		return nil, ErrNotFound
+		return nil, services.ErrNotFound
 	}
 	
 	userCart := s.cartFor(userID)
@@ -199,22 +192,22 @@ func (s *Store) AddCartItem(userID int, itemID string, quantity int) (*model.Car
 	
 	if currentQuantity+quantity > item.Stock {
 		
-		return nil, ErrInsufficientQty
+		return nil, services.ErrNotFound
 	}
 	
 	if itemIndex >= 0 {
 		userCart.Items[itemIndex].Quantity += quantity
 	} else {
-		userCart.Items = append(userCart.Items, model.LineItem{ItemID: itemID, Quantity: quantity})
+		userCart.Items = append(userCart.Items, models.LineItem{ItemID: itemID, Quantity: quantity})
 	}
 	userCart.UpdatedAt = time.Now().UTC()
 	
 	cp := *userCart
-	cp.Items = append([]model.LineItem(nil), userCart.Items...)
+	cp.Items = append([]models.LineItem(nil), userCart.Items...)
 	return &cp, nil
 }
 
-func (s *Store) UpdateCartItemQty(userID int, itemID string, quantity int) (*model.Cart, error) {
+func (s *Store) UpdateCartItemQty(userID int, itemID string, quantity int) (*models.Cart, error) {
 	
 	cart := s.cartFor(userID)
 	
@@ -226,25 +219,25 @@ func (s *Store) UpdateCartItemQty(userID int, itemID string, quantity int) (*mod
 		}
 	}
 	if idx < 0 {
-		return nil, ErrNotFound
+		return nil, services.ErrNotFound
 	}
 	
 	if quantity <= 0 {
 		cart.Items = append(cart.Items[:idx], cart.Items[idx+1:]...)
 	} else {
 		if item, ok := s.items[itemID]; ok && quantity > item.Stock {
-			return nil, ErrInsufficientQty
+			return nil, services.ErrInsufficientQty
 		}
 		cart.Items[idx].Quantity = quantity
 	}
 	cart.UpdatedAt = time.Now().UTC()
 	
 	cp := *cart
-	cp.Items = append([]model.LineItem(nil), cart.Items...)
+	cp.Items = append([]models.LineItem(nil), cart.Items...)
 	return &cp, nil
 }
 
-func (s *Store) RemoveCartItem(userID int, itemID string) (*model.Cart, error) {
+func (s *Store) RemoveCartItem(userID int, itemID string) (*models.Cart, error) {
 	
 	cart := s.cartFor(userID)
 	idx := -1
@@ -255,13 +248,13 @@ func (s *Store) RemoveCartItem(userID int, itemID string) (*model.Cart, error) {
 		}
 	}
 	if idx < 0 {
-		return nil, ErrNotFound
+		return nil, services.ErrNotFound
 	}
 	cart.Items = append(cart.Items[:idx], cart.Items[idx+1:]...)
 	cart.UpdatedAt = time.Now().UTC()
 	
 	cp := *cart
-	cp.Items = append([]model.LineItem(nil), cart.Items...)
+	cp.Items = append([]models.LineItem(nil), cart.Items...)
 	return &cp, nil
 }
 
@@ -269,7 +262,7 @@ func (s *Store) ClearCart(userID int) {
 	delete(s.carts, userID)
 }
 
-func (s *Store) FindIdempotentOrder(key string) (*model.Order, bool) {
+func (s *Store) FindIdempotentOrder(key string) (*models.Order, bool) {
 	if key == "" {
 		return nil, false
 	}
@@ -277,7 +270,7 @@ func (s *Store) FindIdempotentOrder(key string) (*model.Order, bool) {
 	return order, ok
 }
 
-func (s *Store) CheckoutCart(userID int, idempotencyKey string, pay func(float64) error) (*model.Order, error) {
+func (s *Store) CheckoutCart(userID int, idempotencyKey string, pay func(float64) error) (*models.Order, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	
@@ -289,31 +282,31 @@ func (s *Store) CheckoutCart(userID int, idempotencyKey string, pay func(float64
 	
 	cart, ok := s.carts[userID]
 	if !ok || len(cart.Items) == 0 {
-		return nil, ErrCartEmpty
+		return nil, services.ErrCartEmpty
 	}
 	
 	if CartTTL > 0 && time.Since(cart.UpdatedAt) > CartTTL {
 		delete(s.carts, userID)
-		return nil, ErrCartEmpty
+		return nil, services.ErrCartEmpty
 	}
 	
-	orderItems := make([]model.OrderItem, 0, len(cart.Items))
+	orderItems := make([]models.OrderItem, 0, len(cart.Items))
 	var total float64
 	
 	for _, li := range cart.Items {
 		item, ok := s.items[li.ItemID]
 		if !ok {
-			return nil, fmt.Errorf("%w: item %s", ErrNotFound, li.ItemID)
+			return nil, fmt.Errorf("%w: item %s", services.ErrNotFound, li.ItemID)
 		}
 		
 		if item.Stock < li.Quantity {
-			return nil, fmt.Errorf("%w: item %s", ErrInsufficientQty, li.ItemID)
+			return nil, fmt.Errorf("%w: item %s", services.ErrInsufficientQty, li.ItemID)
 		}
 		
 		subtotal := item.Price * float64(li.Quantity)
 		total += subtotal
 		
-		orderItems = append(orderItems, model.OrderItem{
+		orderItems = append(orderItems, models.OrderItem{
 			ItemID:    item.ID,
 			Name:      item.Name,
 			Quantity:  li.Quantity,
@@ -336,12 +329,12 @@ func (s *Store) CheckoutCart(userID int, idempotencyKey string, pay func(float64
 	
 	s.orderSeq++
 	
-	order := &model.Order{
+	order := &models.Order{
 		ID:        fmt.Sprintf("order-%d", s.orderSeq),
 		UserID:    userID,
 		Items:     orderItems,
 		Total:     total,
-		Status:    model.OrderStatusPaid,
+		Status:    models.OrderStatusPaid,
 		CreatedAt: time.Now().UTC(),
 	}
 	
@@ -357,18 +350,18 @@ func (s *Store) CheckoutCart(userID int, idempotencyKey string, pay func(float64
 	return order, nil
 }
 
-func (s *Store) GetOrder(id string) (*model.Order, error) {
+func (s *Store) GetOrder(id string) (*models.Order, error) {
 	order, ok := s.orders[id]
 	if !ok {
-		return nil, ErrNotFound
+		return nil, services.ErrNotFound
 	}
 	cp := *order
 	return &cp, nil
 }
 
-func (s *Store) GetUserOrders(userID int) []*model.Order {
+func (s *Store) GetUserOrders(userID int) []*models.Order {
 	ids := s.userOrders[userID]
-	out := make([]*model.Order, 0, len(ids))
+	out := make([]*models.Order, 0, len(ids))
 	for i := len(ids) - 1; i >= 0; i-- {
 		if order, ok := s.orders[ids[i]]; ok {
 			cp := *order
@@ -378,13 +371,13 @@ func (s *Store) GetUserOrders(userID int) []*model.Order {
 	return out
 }
 
-func (s *Store) CancelOrder(id string) (*model.Order, error) {
+func (s *Store) CancelOrder(id string) (*models.Order, error) {
 	
 	order, ok := s.orders[id]
 	if !ok {
-		return nil, ErrNotFound
+		return nil, services.ErrNotFound
 	}
-	if order.Status == model.OrderStatusCancelled {
+	if order.Status == models.OrderStatusCancelled {
 		cp := *order
 		return &cp, nil
 	}
@@ -395,7 +388,7 @@ func (s *Store) CancelOrder(id string) (*model.Order, error) {
 			item.UpdatedAt = time.Now().UTC()
 		}
 	}
-	order.Status = model.OrderStatusCancelled
+	order.Status = models.OrderStatusCancelled
 	
 	cp := *order
 	return &cp, nil
