@@ -28,19 +28,19 @@ type ItemStore interface {
 	UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (bool, error)
 	RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error)
 	SignUp(ctx context.Context, username string, password string) error
+	GetIdempotencyRecord(ctx context.Context, key string) (*models.IdempotencyRecord, error)
+	SaveIdempotencyRecord(ctx context.Context, key string, rec *models.IdempotencyRecord) error
 }
 
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
-	store            ItemStore
-	idempotencyCache map[string]*IdempotencyRecord
+	store ItemStore
 }
 
 // NewHandler creates a Handler with the given store.
 func NewHandler(s ItemStore) *Handler {
 	return &Handler{
-		store:            s,
-		idempotencyCache: make(map[string]*IdempotencyRecord),
+		store: s,
 	}
 }
 
@@ -88,12 +88,6 @@ type CreateOrderFromCartRequest struct {
 type SignUpRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
-}
-
-type IdempotencyRecord struct {
-	Response   []byte
-	StatusCode int
-	Expiry     time.Time
 }
 
 // PaymentResult represents a response from the payment provider.
@@ -298,20 +292,22 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Idempotency-Key header is required", http.StatusBadRequest)
 		return
 	}
-
-	if record, exists := h.idempotencyCache[idempotencyKey]; exists {
-		if time.Now().Before(record.Expiry) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(record.StatusCode)
-			w.Write(record.Response)
-			return
-		}
-		delete(h.idempotencyCache, idempotencyKey)
-	}
-
 	var req CreateOrderFromCartRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	compositeKey := fmt.Sprintf("%d:%s", req.UserID, idempotencyKey)
+
+	record, err := h.store.GetIdempotencyRecord(r.Context(), compositeKey)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	if record != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(record.StatusCode)
+		w.Write(record.Response)
 		return
 	}
 
@@ -320,51 +316,47 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"message": "no cart exists for this user"})
 		return
 	}
-
 	if len(cart.Items) == 0 {
 		http.Error(w, "cart is empty", http.StatusBadRequest)
 		return
 	}
-
 	total := 0
 	for _, item := range cart.Items {
 		total += item.Price * item.Quantity
 	}
-
 	paymentResult := mockProcessPayment(total)
-
 	status := "paid"
 	if !paymentResult.Success {
 		status = "failed"
 	}
-
 	order, err := h.store.CreateOrder(r.Context(), req.UserID, cart.Items, total, status)
-
 	if err != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, "internal server errorer", http.StatusInternalServerError)
 		return
 	}
 	if paymentResult.Success {
-		h.store.DeleteUserCart(r.Context(), req.UserID)
+		err := h.store.DeleteUserCart(r.Context(), req.UserID)
+		if err != nil {
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	responseData := map[string]any{
 		"order":   order,
 		"payment": paymentResult,
 	}
-
 	responseBody, _ := json.Marshal(responseData)
-
 	statusCode := http.StatusCreated
 	if !paymentResult.Success {
 		statusCode = http.StatusPaymentRequired
 	}
-
-	h.idempotencyCache[idempotencyKey] = &IdempotencyRecord{
+	idempotencyRecord := &models.IdempotencyRecord{
 		Response:   responseBody,
 		StatusCode: statusCode,
 		Expiry:     time.Now().Add(24 * time.Hour),
 	}
+	_ = h.store.SaveIdempotencyRecord(r.Context(), compositeKey, idempotencyRecord)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
@@ -380,12 +372,10 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 
 	items, err := h.store.GetItems(r.Context())
 	if err != nil {
-		// return 500 to the client
 		writeJSON(w, http.StatusInternalServerError, nil)
 		return
 	}
 
-	// return  200 to client
 	writeJSON(w, http.StatusOK, items)
 	return
 }
@@ -423,14 +413,11 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
 	var req CreateOrderRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
-
-	// Validate and calculate total
 	total := 0
 	orderItems := make([]models.LineItem, 0, len(req.Items))
 	for _, item := range req.Items {
@@ -451,15 +438,12 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			Price:    storeItem.Price,
 		})
 	}
-
-	// Process payment (mock)
 	paymentResult := mockProcessPayment(total)
 
 	status := "paid"
 	if !paymentResult.Success {
 		status = "failed"
 	}
-
 	order, err := h.store.CreateOrder(r.Context(), req.UserID, orderItems, total, status)
 	if err != nil {
 		http.Error(w, "internal server error", http.StatusInternalServerError)

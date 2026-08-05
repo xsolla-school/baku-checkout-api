@@ -3,11 +3,13 @@ package store
 import (
 	"checkout-api/models"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // PostgresStore is an in-memory store for items and orders.
@@ -71,9 +73,6 @@ func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, erro
 }
 
 func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
-	// TODO: create an order in a transaction
-	// Use a context.Context passed as the first argument from your method
-	// Use transaction with conn.Begin(), conn.Exec()
 	tx, err := s.conn.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
@@ -83,7 +82,7 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []mod
 	err = tx.QueryRow(ctx,
 		`insert into orders (user_id, total, status)
 			  values ($1, $2, $3)
-			  returning id, user_id, total, status, created_at`, userID, total, status).Scan(&order.ID, &order.UserID, &order.Total, &order.Status)
+			  returning id, user_id, total, status`, userID, total, status).Scan(&order.ID, &order.UserID, &order.Total, &order.Status)
 	if err != nil {
 		return nil, fmt.Errorf("failed to insert order: %w", err)
 	}
@@ -215,12 +214,10 @@ func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID i
 		return false, fmt.Errorf("get user cart: %w", err)
 	}
 
-	result, err := s.conn.Exec(ctx, `
-		UPDATE line_items 
+	result, err := s.conn.Exec(ctx,
+		`UPDATE line_items 
 		SET quantity = $1 
-		WHERE cart_id = $2 AND item_id = $3`,
-		quantity, cartID, itemID,
-	)
+		WHERE cart_id = $2 AND item_id = $3`, quantity, cartID, itemID)
 	if err != nil {
 		return false, fmt.Errorf("update line item quantity: %w", err)
 	}
@@ -249,14 +246,11 @@ func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID i
 		return false, fmt.Errorf("get user cart: %w", err)
 	}
 	var newQuantity int
-	err = s.conn.QueryRow(ctx, `
-		UPDATE line_items 
+	err = s.conn.QueryRow(ctx,
+		`UPDATE line_items 
 		SET quantity = quantity - 1 
 		WHERE cart_id = $1 AND item_id = $2 
-		RETURNING quantity`,
-		cartID, itemID,
-	).Scan(&newQuantity)
-
+		RETURNING quantity`, cartID, itemID).Scan(&newQuantity)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return false, ErrItemNotFound
@@ -286,7 +280,11 @@ func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID i
 }
 
 func (s *PostgresStore) SignUp(ctx context.Context, username string, password string) error {
-	_, err := s.conn.Exec(ctx, `INSERT INTO users(username, password) values ($1, $2)`, username, password)
+	hashedPassword, err := hashPassword(password)
+	if err != nil {
+		fmt.Errorf("error occurred during hashing the password")
+	}
+	_, err = s.conn.Exec(ctx, `INSERT INTO users(username, password) values ($1, $2)`, username, hashedPassword)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -296,4 +294,41 @@ func (s *PostgresStore) SignUp(ctx context.Context, username string, password st
 		return fmt.Errorf("insert new user: %w", err)
 	}
 	return nil
+}
+
+func (s *PostgresStore) GetIdempotencyRecord(ctx context.Context, key string) (*models.IdempotencyRecord, error) {
+	var rec models.IdempotencyRecord
+	err := s.conn.QueryRow(ctx,
+		`SELECT response, status_code, expiry 
+         FROM idempotency_records 
+         WHERE idempotency_key = $1 AND expiry > NOW()`, key).Scan(&rec.Response, &rec.StatusCode, &rec.Expiry)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("get idempotency record: %w", err)
+	}
+
+	return &rec, nil
+}
+
+func (s *PostgresStore) SaveIdempotencyRecord(ctx context.Context, key string, rec *models.IdempotencyRecord) error {
+	query :=
+		`INSERT INTO idempotency_records (idempotency_key, response, status_code, expiry)
+        VALUES ($1, $2, $3, $4)
+        ON CONFLICT (idempotency_key) 
+        DO UPDATE SET response = EXCLUDED.response, status_code = EXCLUDED.status_code, expiry = EXCLUDED.expiry;`
+	_, err := s.conn.Exec(ctx, query, key, rec.Response, rec.StatusCode, rec.Expiry)
+	if err != nil {
+		return fmt.Errorf("save idempotency record: %w", err)
+	}
+	return nil
+}
+
+func hashPassword(password string) (string, error) {
+	bytes, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	return string(bytes), nil
 }

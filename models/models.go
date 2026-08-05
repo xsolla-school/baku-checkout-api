@@ -33,3 +33,9 @@ type Cart struct {
 	UserID int        `json:"user_id"`
 	Items  []LineItem `json:"items"`
 }
+
+type IdempotencyRecord struct {
+	Response   []byte
+	StatusCode int
+	Expiry     time.Time
+}

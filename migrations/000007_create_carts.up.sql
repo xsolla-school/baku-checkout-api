@@ -1,0 +1,9 @@
+BEGIN;
+
+CREATE TABLE carts
+(
+    id      TEXT    NOT NULL PRIMARY KEY,
+    user_id INTEGER NOT NULL UNIQUE REFERENCES users
+);
+
+COMMIT;
