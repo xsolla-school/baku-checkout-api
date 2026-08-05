@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"checkout-api/models"
+	"checkout-api/store"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -31,15 +32,15 @@ type ItemStore interface {
 	UpdateStock(ctx context.Context, itemID, numberToAdd int) error
 }
 
-// Handler holds dependencies for HTTP handlers.
 type Handler struct {
-	store ItemStore
+	store       ItemStore
+	reviewStore store.ReviewStore
 }
 
-// NewHandler creates a Handler with the given store.
-func NewHandler(s ItemStore) *Handler {
+func NewHandler(s ItemStore, rs store.ReviewStore) *Handler {
 	return &Handler{
-		store: s,
+		store:       s,
+		reviewStore: rs,
 	}
 }
 
@@ -599,4 +600,125 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
+}
+
+func (h *Handler) CreateReview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	itemIDStr := strings.TrimPrefix(r.URL.Path, "/items/")
+	itemIDStr = strings.TrimSuffix(itemIDStr, "/reviews")
+	itemID, err := strconv.Atoi(itemIDStr)
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	var review models.Review
+	if err := json.NewDecoder(r.Body).Decode(&review); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+	review.ItemID = itemID
+
+	if err := h.reviewStore.CreateReview(r.Context(), &review); err != nil {
+		http.Error(w, "Failed to create review", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, review)
+}
+
+func (h *Handler) GetItemReviews(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	itemIDStr := strings.TrimPrefix(r.URL.Path, "/items/")
+	itemIDStr = strings.TrimSuffix(itemIDStr, "/reviews")
+	itemID, err := strconv.Atoi(itemIDStr)
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	reviews, err := h.reviewStore.GetReviewsByItem(r.Context(), itemID)
+	if err != nil {
+		http.Error(w, "Failed to fetch reviews", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, reviews)
+}
+
+func (h *Handler) GetReview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	reviewID := strings.TrimPrefix(r.URL.Path, "/reviews/")
+
+	review, err := h.reviewStore.GetReviewByID(r.Context(), reviewID)
+	if err != nil {
+		http.Error(w, "Failed to fetch review", http.StatusInternalServerError)
+		return
+	}
+	if review == nil {
+		http.Error(w, "Review not found", http.StatusNotFound)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, review)
+}
+
+func (h *Handler) UpdateReview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPut {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	reviewID := strings.TrimPrefix(r.URL.Path, "/reviews/")
+
+	var update models.Review
+	if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	err := h.reviewStore.UpdateReview(r.Context(), reviewID, &update)
+	if err != nil {
+		if err.Error() == "review not found" {
+			http.Error(w, "Review not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "Failed to update review", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) DeleteReview(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	reviewID := strings.TrimPrefix(r.URL.Path, "/reviews/")
+
+	err := h.reviewStore.DeleteReview(r.Context(), reviewID)
+	if err != nil {
+		if err.Error() == "review not found" {
+			http.Error(w, "Review not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "Failed to delete review", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"go.mongodb.org/mongo-driver/bson/primitive"
+)
 
 // Item represents a product available for purchase.
 type Item struct {
@@ -46,4 +50,16 @@ type User struct {
 	Username  string    `json:"username"`
 	Password  string    `json:"password"`
 	CreatedAt time.Time `json:"created_at"`
+}
+
+type Review struct {
+	ID        primitive.ObjectID `bson:"_id,omitempty" json:"id"`
+	ItemID    int                `bson:"item_id" json:"item_id"`
+	UserID    int                `bson:"user_id" json:"user_id"`
+	Rating    int                `bson:"rating" json:"rating"`
+	Text      string             `bson:"text" json:"text"`
+	Pros      []string           `bson:"pros,omitempty" json:"pros,omitempty"`
+	Cons      []string           `bson:"cons,omitempty" json:"cons,omitempty"`
+	CreatedAt time.Time          `bson:"created_at" json:"created_at"`
+	UpdatedAt time.Time          `bson:"updated_at" json:"updated_at"`
 }
