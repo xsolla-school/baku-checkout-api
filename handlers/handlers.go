@@ -145,7 +145,6 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 	}
 
 	userCart := &models.Cart{
-		ID:     fmt.Sprintf("cart_%d", time.Now().UnixNano()),
 		UserID: req.UserID,
 		Items:  orderItems,
 	}
@@ -241,7 +240,6 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	cart := h.store.GetUserCart(userID)
 	if cart == nil {
 		emptyCart := &models.Cart{
-			ID:     "",
 			UserID: userID,
 			Items:  []models.LineItem{},
 		}
