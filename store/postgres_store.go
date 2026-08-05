@@ -33,7 +33,7 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 	var items []*models.Item
 	for rows.Next() {
 		var item models.Item
-		err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
+		err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt, &item.UpdatedAt)
 		if err != nil {
 			fmt.Printf("unable to scan row: %v", err)
 			return nil, fmt.Errorf("unable to scan row: %w", err)
@@ -49,10 +49,10 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 
 func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
 	row := s.db.QueryRow(ctx,
-		"SELECT id, name, description, price, stock, created_at FROM items WHERE id = $1", id)
+		"SELECT id, name, description, price, stock, created_at, updated_at FROM items WHERE id = $1", id)
 
 	var item models.Item
-	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
+	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt, &item.UpdatedAt)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
@@ -61,6 +61,27 @@ func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, erro
 	}
 
 	return &item, nil
+}
+
+func (s *PostgresStore) ItemInStock(ctx context.Context, itemID, needed int) (bool, error) {
+	var inStock bool
+	err := s.db.QueryRow(ctx,
+		"SELECT item_in_stock($1, $2)", itemID, needed).
+		Scan(&inStock)
+	if err != nil {
+		return false, fmt.Errorf("failed to check stock: %w", err)
+	}
+
+	return inStock, nil
+}
+
+func (s *PostgresStore) IncreaseStock(ctx context.Context, itemID, amount int) error {
+	_, err := s.db.Exec(ctx, "CALL increase_stock($1, $2)", itemID, amount)
+	if err != nil {
+		return fmt.Errorf("failed to increase stock: %w", err)
+	}
+
+	return nil
 }
 
 func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {

@@ -27,6 +27,16 @@ func (s *RedisStore) GetItem(ctx context.Context, id int) (*models.Item, error) 
 	return nil, nil
 }
 
+func (s *RedisStore) ItemInStock(ctx context.Context, itemID, needed int) (bool, error) {
+	// TODO: implement
+	return false, nil
+}
+
+func (s *RedisStore) IncreaseStock(ctx context.Context, itemID, amount int) error {
+	// TODO: implement
+	return nil
+}
+
 func (s *RedisStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
 	// TODO: implement
 	return nil, nil

@@ -48,6 +48,23 @@ func (s *InMemStore) GetItem(_ context.Context, id int) (*models.Item, error) {
 	return s.items[id], nil
 }
 
+func (s *InMemStore) ItemInStock(_ context.Context, itemID, needed int) (bool, error) {
+	item, ok := s.items[itemID]
+	if !ok {
+		return false, nil
+	}
+	return item.Stock >= needed, nil
+}
+
+func (s *InMemStore) IncreaseStock(_ context.Context, itemID, amount int) error {
+	item, ok := s.items[itemID]
+	if !ok {
+		return nil
+	}
+	item.Stock += amount
+	return nil
+}
+
 func (s *InMemStore) CreateOrder(_ context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
 	order := &models.Order{
 		ID:     s.nextOrderID,
