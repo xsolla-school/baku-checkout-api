@@ -55,7 +55,7 @@ func (s *PostgresStore) GetItem(id int) *models.Item {
 	var item models.Item
 	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
 	if err != nil {
-		return nil // fmt.Errorf("%w: failed to scan row", err)
+		return nil
 	}
 	return &item
 }
@@ -64,7 +64,37 @@ func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total i
 	// TODO: create an order in a transaction
 	// Use a context.Context passed as the first argument from your method
 	// Use transaction with conn.Begin(), conn.Exec()
-	return nil
+	ctx := context.Background()
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return nil
+	}
+	defer tx.Rollback(ctx)
+
+	var orderID int
+	err = tx.QueryRow(ctx, "insert into orders (user_id, total, status) values ($1, $2, $3) returning id;", userID, total, status).Scan(&orderID)
+	if err != nil {
+		return nil
+	}
+
+	for _, lineItem := range items {
+		_, err = tx.Exec(ctx, "insert into order_items (order_id, item_id, price, quantity) values ($1, $2, $3, $4);", orderID, lineItem.ItemID, lineItem.Price, lineItem.Quantity)
+		if err != nil {
+			return nil
+		}
+	}
+
+	err = tx.Commit(ctx)
+	if err != nil {
+		return nil
+	}
+	return &models.Order{
+		ID:     orderID,
+		UserID: userID,
+		Items:  items,
+		Total:  total,
+		Status: status,
+	}
 }
 
 func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
