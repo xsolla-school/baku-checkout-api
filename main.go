@@ -1,13 +1,16 @@
 package main
 
 import (
-	"checkout-api/handlers"
-	"checkout-api/middleware"
-	"checkout-api/store"
 	"database/sql"
 	"log"
 	"net/http"
+	"os"
 
+	"checkout-api/handlers"
+	"checkout-api/middleware"
+	"checkout-api/store"
+
+	"github.com/joho/godotenv"
 	_ "github.com/lib/pq"
 )
 
@@ -15,7 +18,6 @@ func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
-		// FIX A: Added "Authorization" to allowed headers so browser/CORS allows JWT tokens!
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, Authorization")
 
 		if r.Method == http.MethodOptions {
@@ -28,32 +30,41 @@ func corsMiddleware(next http.Handler) http.Handler {
 }
 
 func main() {
-	connStr := "host=localhost port=5432 user=postgres password=Ismayil123 dbname=Go sslmode=disable"
+	if err := godotenv.Load(); err != nil {
+		log.Println("Notice: No .env file found; reading system environment variables directly")
+	}
+
+	connStr := os.Getenv("DB_CONN")
+	if connStr == "" {
+		log.Fatal("Fatal: DB_CONN environment variable is required but missing")
+	}
+
+	if os.Getenv("JWT_SECRET") == "" {
+		log.Fatal("Fatal: JWT_SECRET environment variable is required but missing")
+	}
 
 	db, err := sql.Open("postgres", connStr)
 	if err != nil {
-		log.Fatalf("Failed to open DB: %v", err)
+		log.Fatalf("Failed to open database connection: %v", err)
 	}
 	defer db.Close()
 
-	err = db.Ping()
-	if err != nil {
-		log.Fatalf("Failed to connect to PostgreSQL: %v", err)
+	if err := db.Ping(); err != nil {
+		log.Fatalf("Failed to establish PostgreSQL connection: %v", err)
 	}
 
 	log.Println("Connected to PostgreSQL successfully!")
+
 	itemStore := store.NewStore(db)
 	handler := handlers.NewHandler(itemStore)
 
 	mux := http.NewServeMux()
 
-	// Public endpoints
 	mux.HandleFunc("/items", handler.GetItems)
 	mux.HandleFunc("/items/", handler.GetItemById)
 	mux.HandleFunc("/register", handler.Register)
 	mux.HandleFunc("/login", handler.Login)
 
-	// FIX B: Protected endpoints wrapped with middleware.AuthMiddleware
 	mux.HandleFunc("/user/cart/items/", middleware.AuthMiddleware(handler.CartItems))
 	mux.HandleFunc("/user/orders", middleware.AuthMiddleware(handler.PlaceUserOrder))
 	mux.HandleFunc("/orders", middleware.AuthMiddleware(handler.CreateOrder))
@@ -63,5 +74,11 @@ func main() {
 		http.ServeFile(w, r, "index.html")
 	})
 
-	log.Fatal(http.ListenAndServe(":8080", corsMiddleware(mux)))
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+
+	log.Printf("Server listening on port :%s...", port)
+	log.Fatal(http.ListenAndServe(":"+port, corsMiddleware(mux)))
 }
