@@ -72,23 +72,61 @@ func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
 	// TODO: implement
 }
 
-func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
+func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
 	// TODO: implement
+	var userCart models.Cart
+	var lineItems []models.LineItem
+
+	rows, err := s.conn.Query(ctx, "SELECT i.id, c.id, c.userID, i.price, ci.quantity FROM carts c JOIN cart_items ci on c.id = ci.cart_id JOIN items i on ci.item_id = i.id WHERE c.userid = $1", userID)
+	if err != nil {
+		return nil, fmt.Errorf("%w Error occured", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var lineItem models.LineItem
+
+		err := rows.Scan(&lineItem.ItemID, &userCart.ID, &userCart.UserID, &lineItem.Price, &lineItem.Quantity)
+		if err != nil {
+			return nil, fmt.Errorf(err.Error())
+		}
+
+		lineItems = append(lineItems, lineItem)
+	}
+
+	userCart.Items = lineItems
+
+	return &userCart, nil
+}
+
+func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) error {
+	// TODO: implement
+	_, err := s.conn.Exec(ctx, "DELETE FROM carts WHERE userID = $1", userID)
+	if err != nil {
+		return fmt.Errorf(err.Error())
+	}
+
 	return nil
+
 }
 
-func (s *PostgresStore) DeleteUserCart(userID int) {
+func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) bool {
 	// TODO: implement
+	_, err := s.conn.Exec(ctx, "UPDATE cart_items ci SET quantity = $1 FROM carts c WHERE ci.cart_id = c.id AND ci.item_id = $2 AND c.userid = $3", quantity, itemID, userID)
+	if err != nil {
+		return false
+	}
+
+	return true
 }
 
-func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
+func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID int) bool {
 	// TODO: implement
-	return false
-}
-
-func (s *PostgresStore) RemoveCartItem(userID int, itemID int) bool {
-	// TODO: implement
-	return false
+	_, err := s.conn.Exec(ctx, "DELETE FROM cart_items ci USING carts c whAere c.id = ci.cart_id AND ci.item_id = $1 AND c.userID = $2", itemID)
+	if err != nil {
+		return false
+	}
+	return true
 }
 
 func (s *PostgresStore) SignUp(ctx context.Context, username string, password string) (*models.User, error) {

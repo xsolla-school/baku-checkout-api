@@ -19,10 +19,10 @@ type ItemStore interface {
 	GetItem(ctx context.Context, itemID int) (*models.Item, error)
 	CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) *models.Order
 	CreateUserCart(cart *models.Cart)
-	GetUserCart(userID int) *models.Cart
-	DeleteUserCart(userID int)
-	UpdateCartItem(userID int, itemID int, quantity int) bool
-	RemoveCartItem(userID int, itemID int) bool
+	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
+	DeleteUserCart(ctx context.Context, userID int) error
+	UpdateCartItem(ctx context.Context, int, itemID int, quantity int) bool
+	RemoveCartItem(ctx context.Context, userID int, itemID int) bool
 
 	SignUp(ctx context.Context, username string, password string) (*models.User, error)
 }
@@ -122,7 +122,8 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if h.store.GetUserCart(req.UserID) != nil {
+	_, err := h.store.GetUserCart(r.Context(), req.UserID)
+	if err != nil {
 		http.Error(w, "cart already exists", http.StatusConflict)
 		return
 	}
@@ -181,12 +182,15 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.store.UpdateCartItem(req.UserID, itemID, req.Quantity) {
+	if !h.store.UpdateCartItem(r.Context(), req.UserID, itemID, req.Quantity) {
 		writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
 		return
 	}
 
-	cart := h.store.GetUserCart(req.UserID)
+	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+	}
 	writeJSON(w, http.StatusOK, cart)
 }
 
@@ -209,14 +213,14 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.store.RemoveCartItem(req.UserID, itemID) {
+	if !h.store.RemoveCartItem(r.Context(), req.UserID, itemID) {
 		writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
 		return
 	}
 
-	cart := h.store.GetUserCart(req.UserID)
+	cart, _ := h.store.GetUserCart(r.Context(), req.UserID)
 	if cart != nil && len(cart.Items) == 0 {
-		h.store.DeleteUserCart(req.UserID)
+		h.store.DeleteUserCart(r.Context(), req.UserID)
 	}
 
 	w.WriteHeader(http.StatusNoContent)
@@ -240,7 +244,7 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(userID)
+	cart, _ := h.store.GetUserCart(r.Context(), userID)
 	if cart == nil {
 		emptyCart := &models.Cart{
 			ID:     "",
@@ -282,8 +286,8 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart := h.store.GetUserCart(req.UserID)
-	if cart == nil {
+	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
+	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]string{"message": "no cart exists for this user"})
 		return
 	}
@@ -308,7 +312,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 	order := h.store.CreateOrder(r.Context(), req.UserID, cart.Items, total, status)
 
 	if paymentResult.Success {
-		h.store.DeleteUserCart(req.UserID)
+		h.store.DeleteUserCart(r.Context(), req.UserID)
 	}
 
 	responseData := map[string]any{
