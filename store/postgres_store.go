@@ -5,22 +5,25 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"reflect"
 	"sort"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // PostgresStore is an in-memory store for items and orders.
 type PostgresStore struct {
-	conn *pgx.Conn
+	pool *pgxpool.Pool
 }
 
 // NewPostgresStore creates a Store preloaded with seed data.
-func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
+func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	s := &PostgresStore{
-		conn: conn,
+		pool: pool,
 	}
 	return s
 }
@@ -34,7 +37,7 @@ func (s *PostgresStore) CreateUser(ctx context.Context, username string, passwor
 		Username: username,
 		Password: password,
 	}
-	err := s.conn.QueryRow(ctx, query, username, password).Scan(&user.ID)
+	err := s.pool.QueryRow(ctx, query, username, password).Scan(&user.ID)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -47,7 +50,7 @@ func (s *PostgresStore) CreateUser(ctx context.Context, username string, passwor
 
 // GetItems returns all available items.
 func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
-	rows, err := s.conn.Query(ctx, "select * from items")
+	rows, err := s.pool.Query(ctx, "select * from items")
 	if err != nil {
 		return nil, fmt.Errorf("%w: failed to run query on GetItems", err)
 	}
@@ -75,7 +78,7 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
 	query := `SELECT id, name, description, price, stock, created_at FROM items WHERE id = $1`
 	var item models.Item
-	err := s.conn.QueryRow(ctx, query, id).Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
+	err := s.pool.QueryRow(ctx, query, id).Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
@@ -88,7 +91,7 @@ func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, erro
 func (s *PostgresStore) CreateOrder(ctx context.Context, idempotencyKey string, userID int, items []models.LineItem, total int, status string) (order *models.Order, existed bool, err error) {
 	existingOrderQuery := `SELECT id, user_id, total, status, created_at FROM orders WHERE idempotency_key = $1;`
 	var existingOrder models.Order
-	err = s.conn.QueryRow(ctx, existingOrderQuery, idempotencyKey).Scan(&existingOrder.ID, &existingOrder.UserID, &existingOrder.Total, &existingOrder.Status, &existingOrder.CreatedAt)
+	err = s.pool.QueryRow(ctx, existingOrderQuery, idempotencyKey).Scan(&existingOrder.ID, &existingOrder.UserID, &existingOrder.Total, &existingOrder.Status, &existingOrder.CreatedAt)
 	if err != nil {
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return nil, false, fmt.Errorf("failed to get order: %w", err)
@@ -97,7 +100,7 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, idempotencyKey string, 
 		// there is already a request with the same idempotency key; return it if it matches the parameters,
 		// otherwise 409 conflict
 		existingItemsQuery := `SELECT item_id, quantity, price FROM order_items WHERE order_id = $1 ORDER BY item_id;`
-		rows, err := s.conn.Query(ctx, existingItemsQuery, existingOrder.ID)
+		rows, err := s.pool.Query(ctx, existingItemsQuery, existingOrder.ID)
 		if err != nil {
 			return nil, true, fmt.Errorf("failed to get order items: %w", err)
 		}
@@ -144,7 +147,7 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, idempotencyKey string, 
 					VALUES ($1, $2, $3, $4)
                 	RETURNING id, created_at;`
 
-	tx, err := s.conn.Begin(ctx)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return nil, false, fmt.Errorf("failed to begin transaction: %w", err)
 	}
@@ -155,9 +158,36 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, idempotencyKey string, 
 		return nil, false, fmt.Errorf("failed to insert order: %w", err)
 	}
 
-	itemQuery := `INSERT INTO order_items (order_id, item_id, price, quantity) VALUES ($1, $2, $3, $4);`
+	// RACE CONDITION TEST START (SHOULD BE NORMALLY COMMENTED)
+	getStockQueryRace := `SELECT stock FROM items WHERE id = $1;`
+	decreaseStockQueryRace := `UPDATE items SET stock = $1 WHERE id = $2;`
+	// RACE CONDITION TEST END
+	//updateStockQuery := `UPDATE items SET stock = stock - $1 WHERE id = $2;`
+	orderItemQuery := `INSERT INTO order_items (order_id, item_id, price, quantity) VALUES ($1, $2, $3, $4);`
 	for _, lineItem := range order.Items {
-		_, err = tx.Exec(ctx, itemQuery, order.ID, lineItem.ItemID, lineItem.Price, lineItem.Quantity)
+
+		// RACE CONDITION TEST START (SHOULD BE NORMALLY COMMENTED)
+		var stock int
+		err = s.pool.QueryRow(ctx, getStockQueryRace, lineItem.ItemID).Scan(&stock)
+		if err != nil {
+			return nil, false, fmt.Errorf("failed to update stock: %w", err)
+		}
+		if stock < lineItem.Quantity {
+			log.Printf("not enough stock")
+			return nil, false, fmt.Errorf("not enough stock")
+		}
+		time.Sleep(100 * time.Millisecond) // just to make sure
+		_, err = s.pool.Exec(ctx, decreaseStockQueryRace, stock-lineItem.Quantity, lineItem.ItemID)
+		if err != nil {
+			return nil, false, fmt.Errorf("failed to decrease stock: %w", err)
+		}
+		// RACE CONDITION TEST END
+
+		//_, err = tx.Exec(ctx, updateStockQuery, lineItem.Quantity, lineItem.ItemID)
+		//if err != nil {
+		//	return nil, false, fmt.Errorf("failed to update stock: %w", err)
+		//}
+		_, err = tx.Exec(ctx, orderItemQuery, order.ID, lineItem.ItemID, lineItem.Price, lineItem.Quantity)
 		if err != nil {
 			return nil, false, fmt.Errorf("failed to insert line item %d: %w", lineItem.ItemID, err)
 		}
@@ -174,7 +204,7 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, idempotencyKey string, 
 func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
 	existsQuery := `SELECT EXISTS(SELECT 1 FROM cart_items WHERE user_id = $1)`
 	var exists bool
-	err := s.conn.QueryRow(ctx, existsQuery, cart.UserID).Scan(&exists)
+	err := s.pool.QueryRow(ctx, existsQuery, cart.UserID).Scan(&exists)
 	if err != nil {
 		return fmt.Errorf("failed to check if cart exists: %w", err)
 	}
@@ -182,7 +212,7 @@ func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) e
 		return fmt.Errorf("cart already exists")
 	}
 
-	tx, err := s.conn.Begin(ctx)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
@@ -210,7 +240,7 @@ func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Ca
 	}
 
 	itemQuery := `SELECT item_id, price, quantity FROM cart_items WHERE user_id = $1`
-	rows, err := s.conn.Query(ctx, itemQuery, userID)
+	rows, err := s.pool.Query(ctx, itemQuery, userID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get cart items for user %d: %w", userID, err)
 	}
@@ -230,7 +260,7 @@ func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Ca
 
 func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) error {
 	query := `DELETE FROM cart_items WHERE user_id = $1`
-	_, err := s.conn.Exec(ctx, query, userID)
+	_, err := s.pool.Exec(ctx, query, userID)
 	if err != nil {
 		return fmt.Errorf("failed to delete cart items for user %d: %w", userID, err)
 	}
@@ -239,7 +269,7 @@ func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) error {
 
 func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) error {
 	query := `UPDATE cart_items SET quantity = $1 WHERE user_id = $2 AND item_id = $3`
-	_, err := s.conn.Exec(ctx, query, quantity, userID, itemID)
+	_, err := s.pool.Exec(ctx, query, quantity, userID, itemID)
 	if err != nil {
 		return fmt.Errorf("failed to update cart item %d for user %d: %w", itemID, userID, err)
 	}
@@ -248,7 +278,7 @@ func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID i
 
 func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID int) error {
 	query := `DELETE FROM cart_items WHERE user_id = $1 AND item_id = $2`
-	_, err := s.conn.Exec(ctx, query, userID, itemID)
+	_, err := s.pool.Exec(ctx, query, userID, itemID)
 	if err != nil {
 		return fmt.Errorf("failed to remove cart item %d for user %d: %w", itemID, userID, err)
 	}

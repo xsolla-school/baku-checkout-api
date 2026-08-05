@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"checkout-api/models"
@@ -524,6 +525,48 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 			"payment": paymentResult,
 		})
 	}
+}
+
+func (h *Handler) TestRaceCondition(w http.ResponseWriter, r *http.Request) {
+	items := []models.LineItem{{
+		ItemID:   1,
+		Quantity: 120,
+		Price:    2500,
+	}}
+
+	orderCh := make(chan *models.Order, 2)
+	errCh := make(chan error, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
+
+	go func() {
+		defer wg.Done()
+		order, _, err := h.store.CreateOrder(r.Context(), "abc", 1, items, 2500*120, "paid")
+		errCh <- err
+		orderCh <- order
+	}()
+	go func() {
+		defer wg.Done()
+		order, _, err := h.store.CreateOrder(r.Context(), "def", 2, items, 2500*120, "paid")
+		errCh <- err
+		orderCh <- order
+	}()
+
+	wg.Wait()
+	close(errCh)
+	close(orderCh)
+
+	for err := range errCh {
+		if err != nil {
+			log.Println("order creation error:", err)
+		}
+	}
+
+	for order := range orderCh {
+		log.Println("order created:", order)
+	}
+
+	w.WriteHeader(http.StatusOK)
 }
 
 // writeJSON encodes v as JSON and writes it to the response.

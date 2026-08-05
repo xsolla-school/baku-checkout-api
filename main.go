@@ -9,24 +9,25 @@ import (
 	"checkout-api/handlers"
 	"checkout-api/store"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://checkout_api:xsolla@localhost:5432/xsolla_ecommerce")
+	pool, err := pgxpool.New(ctx, "postgresql://checkout_api:xsolla@localhost:5432/xsolla_ecommerce")
 	if err != nil {
 		panic(err)
 	}
+	defer pool.Close()
 
-	err = conn.Ping(ctx)
+	err = pool.Ping(ctx)
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println("successfully connected to db")
 
 	// s := store.NewInMemStore()
-	postgresStore := store.NewPostgresStore(conn)
+	postgresStore := store.NewPostgresStore(pool)
 	h := handlers.NewHandler(postgresStore)
 
 	http.HandleFunc("/signup", h.SignUp)
@@ -57,6 +58,7 @@ func main() {
 
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)
+	http.HandleFunc("/rc_test", h.TestRaceCondition)
 
 	fmt.Println("Server starting on :8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))
