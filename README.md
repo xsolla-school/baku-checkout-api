@@ -1,108 +1,104 @@
 # Checkout API
-
-Xsolla School training project — a simplified checkout API built with Go.
-
-Students build this service incrementally across lectures, starting from a basic HTTP server and evolving it into a production-ready system with persistence, authentication, observability, and more.
-
+Xsolla School training project — a simplified checkout API built with Go and PostgreSQL.
 ## Prerequisites
-
 - Go 1.21+
-- curl or Postman (for testing endpoints)
-- A code editor (VS Code, GoLand, etc.)
-
+- PostgreSQL
+- Redis (for NoSQL demo)
+- curl or Postman
 ## Quick Start
-
 ```bash
 go run main.go
-```
-
 The server starts on http://localhost:8080.
 
-## API Endpoints
+Project Structure
 
-### GET /items
 
-Returns all available items.
+checkout-api/
+├── main.go
+├── models/models.go
+├── store/
+│   ├── store.go
+│   ├── postgres_store.go
+│   └── inmem_store.go
+├── handlers/
+│   ├── handlers.go
+│   └── handlers_test.go
+├── nosql/
+│   └── redis_demo.go
+├── race_test.go
+│ 
+└── migrations/
+API Endpoints
+Items
+bash
 
-```bash
+
 curl http://localhost:8080/items
-```
+curl "http://localhost:8080/items?category=electronics&sort=price"
+curl http://localhost:8080/items/1
+Auth
+bash
 
-### POST /orders
 
-Creates an order with mock payment processing.
+curl -X POST http://localhost:8080/signup \
+  -H "Content-Type: application/json" \
+  -d '{"username": "alice", "password": "secret"}'
+Users
+bash
 
-```bash
-curl -X POST http://localhost:8080/orders \
+
+curl http://localhost:8080/users
+curl http://localhost:8080/users/1
+Cart
+bash
+
+
+curl -X POST http://localhost:8080/user/cart \
   -H "Content-Type: application/json" \
   -d '{"user_id": 1, "items": [{"item_id": 1, "quantity": 2}]}'
-```
+curl -H "X-User-ID: 1" http://localhost:8080/user/cart
+curl -X PATCH http://localhost:8080/user/cart/items/1 \
+  -H "Content-Type: application/json" \
+  -d '{"user_id": 1, "quantity": 3}'
+curl -X DELETE http://localhost:8080/user/cart/items/1 \
+  -H "Content-Type: application/json" \
+  -d '{"user_id": 1}'
+Orders
+bash
 
-## Running Tests
 
-```bash
+curl http://localhost:8080/orders
+curl http://localhost:8080/users/1/orders
+curl -X POST http://localhost:8080/user/orders \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: key-abc-123" \
+  -d '{"user_id": 1}'
+# Retry with same key — returns cached response
+curl -X POST http://localhost:8080/user/orders \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: key-abc-123" \
+  -d '{"user_id": 1}'
+# Missing Idempotency-Key → 400
+curl -X POST http://localhost:8080/user/orders \
+  -H "Content-Type: application/json" \
+  -d '{"user_id": 1}'
+Running Tests
+bash
+
+
 go test -v ./handlers/
-```
+Migrations
+bash
 
-## Branch Guide
 
-Each lecture has two branches:
+migrate -database "postgresql://postgres:12345@localhost:5432/Checkout_Api" -path migrations up
+migrate -database "postgresql://postgres:12345@localhost:5432/Checkout_Api" -path migrations down 1
+Race Condition Demo
+Sets stock to 1, fires two goroutines simultaneously. Only one should succeed.
 
-| Branch | Purpose |
-|--------|---------|
-| `week-XX/lecture-XX` | **Starter** — scaffold with TODOs and pre-written tests. Fork from here at the start of class. |
-| `week-XX/lecture-XX-final` | **Final** — completed code matching the lecture. Compare your work against this. |
+bash
 
-### Available Branches
 
-- `week-01/lecture-01` — Intro to HTTP and JSON APIs (starter)
-- `week-01/lecture-01-final` — Intro to HTTP and JSON APIs (completed)
-
-## Project Structure (Week 1)
-
-```
-checkout-api/
-├── main.go                  # HTTP server entry point
-├── models/models.go         # Domain models (Item, LineItem, Order)
-├── store/store.go           # In-memory data storage
-├── handlers/handlers.go     # HTTP route handlers
-└── handlers/handlers_test.go # Table-driven handler tests
-```
-
-## Useful Commands
-
-### Create a migration
-
-```bash
-migrate create -ext sql -dir db/migrations -seq create_items_table
-```
-
-### Run migrations
-
-```bash
-go install -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@latest
-
-migrate -database "$DATABASE_URL" -path db/migrations up
-```
-
-### Roll back one migration
-
-```bash
-migrate -database "$DATABASE_URL" -path db/migrations down 1
-```
-
-### Check PostgreSQL
-
-```bash
-psql -U postgres -d xsolla_ecommerce
-```
-
-### Seed Data to PostgreSQL
-
-```bash
-psql xsolla_ecommerce < db/seeds/items.sql
-```
-
-## License
-
+go run cmd/race/main.go
+License
 Internal — Xsolla School use only.

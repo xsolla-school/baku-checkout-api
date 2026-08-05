@@ -1,5 +1,4 @@
 BEGIN;
-
 INSERT INTO items (name, description, price, stock) VALUES
     ('Xsolla T-Shirt',     'Classic cotton tee with Xsolla logo. Unisex fit.',         2500,  120),
     ('Developer Hoodie',   'Heavyweight pullover hoodie. Perfect for late-night PRs.',  6000,   45),

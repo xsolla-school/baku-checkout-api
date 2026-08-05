@@ -1,45 +1,48 @@
 package handlers
 
 import (
-	"context"
+	"bytes"
+	"checkout-api/models"
+	"checkout-api/store"
+	"context" // Bunu əlavə etdik
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
-	"checkout-api/models"
+	"github.com/jackc/pgx/v5" // Bunu əlavə etdik
 )
 
-// ItemStore defines the data operations the handler needs.
 type ItemStore interface {
-	GetItems(ctx context.Context) ([]*models.Item, error)
-	// TODO: refactor all methods to receive an extra context.Context as the first argument and return a second value of error type
+	GetConn() *pgx.Conn
+	GetItems(ctx context.Context, category string, sortBy string) ([]*models.Item, error)
 	GetItem(id int) *models.Item
 	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
+	GetOrders() []*models.Order
+	GetOrdersByUserID(userID int) []*models.Order
+	GetUsers() []*models.User
+	GetUserByID(userID int) *models.User
 	CreateUserCart(cart *models.Cart)
 	GetUserCart(userID int) *models.Cart
 	DeleteUserCart(userID int)
 	UpdateCartItem(userID int, itemID int, quantity int) bool
 	RemoveCartItem(userID int, itemID int) bool
+	GetIdempotency(key string) (*store.IdempotencyRecord, bool)
+	SaveIdempotency(key string, statusCode int, responseBody []byte, requestBody []byte)
+	ProcessPaymentWithRetries() store.PaymentResult
 }
 
-// Handler holds dependencies for HTTP handlers.
 type Handler struct {
-	store            ItemStore
-	idempotencyCache map[string]*IdempotencyRecord
+	store ItemStore
 }
 
-// NewHandler creates a Handler with the given store.
 func NewHandler(s ItemStore) *Handler {
-	return &Handler{
-		store:            s,
-		idempotencyCache: make(map[string]*IdempotencyRecord),
-	}
+	return &Handler{store: s}
 }
 
-// CreateOrderRequest is the payload for POST /orders.
 type CreateOrderRequest struct {
 	UserID int `json:"user_id"`
 	Items  []struct {
@@ -86,14 +89,12 @@ type IdempotencyRecord struct {
 	Expiry     time.Time
 }
 
-// PaymentResult represents a response from the payment provider.
 type PaymentResult struct {
 	Success       bool   `json:"success"`
 	TransactionID string `json:"transaction_id,omitempty"`
 	Error         string `json:"error,omitempty"`
 }
 
-// mockProcessPayment simulates a payment provider call.
 func mockProcessPayment(amount int) PaymentResult {
 	if amount > 0 && amount < 1000000 {
 		return PaymentResult{
@@ -264,14 +265,21 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if record, exists := h.idempotencyCache[idempotencyKey]; exists {
-		if time.Now().Before(record.Expiry) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(record.StatusCode)
-			w.Write(record.Response)
+	bodyBytes, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+
+	pgStore := h.store.(*store.PostgresStore)
+
+	if record, exists := pgStore.GetIdempotency(idempotencyKey); exists {
+
+		if !bytes.Equal(record.RequestBody, bodyBytes) {
+			http.Error(w, "Idempotency key already used with different payload", http.StatusConflict)
 			return
 		}
-		delete(h.idempotencyCache, idempotencyKey)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(record.StatusCode)
+		w.Write(record.ResponseBody)
+		return
 	}
 
 	var req CreateOrderFromCartRequest
@@ -281,13 +289,8 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cart := h.store.GetUserCart(req.UserID)
-	if cart == nil {
-		writeJSON(w, http.StatusOK, map[string]string{"message": "no cart exists for this user"})
-		return
-	}
-
-	if len(cart.Items) == 0 {
-		http.Error(w, "cart is empty", http.StatusBadRequest)
+	if cart == nil || len(cart.Items) == 0 {
+		http.Error(w, "cart is empty or does not exist", http.StatusBadRequest)
 		return
 	}
 
@@ -296,7 +299,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		total += item.Price * item.Quantity
 	}
 
-	paymentResult := mockProcessPayment(total)
+	paymentResult := pgStore.ProcessPaymentWithRetries()
 
 	status := "paid"
 	if !paymentResult.Success {
@@ -315,43 +318,146 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	responseBody, _ := json.Marshal(responseData)
-
 	statusCode := http.StatusCreated
 	if !paymentResult.Success {
 		statusCode = http.StatusPaymentRequired
 	}
 
-	h.idempotencyCache[idempotencyKey] = &IdempotencyRecord{
-		Response:   responseBody,
-		StatusCode: statusCode,
-		Expiry:     time.Now().Add(24 * time.Hour),
-	}
+	pgStore.SaveIdempotency(idempotencyKey, statusCode, responseBody, bodyBytes)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 	w.Write(responseBody)
 }
 
-// GetItems handles GET /items — returns all available items.
 func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	queryParams := r.URL.Query()
+	allowedParams := map[string]bool{"category": true, "sort": true}
+	for param := range queryParams {
+		if !allowedParams[param] {
+			http.Error(w, fmt.Sprintf("Unknown query parameter: '%s'", param), http.StatusBadRequest)
+			return
+		}
+	}
+
+	categoryQuery := queryParams.Get("category")
+	sortQuery := queryParams.Get("sort")
+
+	validCategories := map[string]bool{"electronics": true, "mechanics": true}
+	if categoryQuery != "" && !validCategories[categoryQuery] {
+		http.Error(w, fmt.Sprintf("Invalid category parameter value: '%s'", categoryQuery), http.StatusBadRequest)
 		return
 	}
 
-	items, err := h.store.GetItems(r.Context())
+	pgStore := h.store.(*store.PostgresStore)
+	items, err := pgStore.GetItems(r.Context(), categoryQuery, sortQuery)
 	if err != nil {
-		// return 500 to the client
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
 	}
 
-	// return  200 to client
+	w.Header().Set("Cache-Control", "public, max-age=3600")
 	writeJSON(w, http.StatusOK, items)
-	return
 }
 
-// GetItemByID handles GET /items/{id} — returns a single item.
+func (h *Handler) GetUsers(w http.ResponseWriter, r *http.Request) {
+	pgStore := h.store.(*store.PostgresStore)
+	users := pgStore.GetUsers()
+	resp := make([]models.UserResponse, 0, len(users))
+	for _, user := range users {
+		resp = append(resp, models.UserResponse{ID: user.ID, Name: user.Name, Email: user.Email})
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (h *Handler) GetUserByID(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	id, err := strconv.Atoi(idStr)
+	if err != nil {
+		http.Error(w, "Invalid id", http.StatusBadRequest)
+		return
+	}
+
+	pgStore := h.store.(*store.PostgresStore)
+	user := pgStore.GetUserByID(id)
+	if user == nil {
+		http.Error(w, "User not found", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, models.UserResponse{ID: user.ID, Name: user.Name, Email: user.Email})
+}
+
+func (h *Handler) GetOrders(w http.ResponseWriter, r *http.Request) {
+	pgStore := h.store.(*store.PostgresStore)
+	writeJSON(w, http.StatusOK, pgStore.GetOrders())
+}
+
+func (h *Handler) GetOrdersByUserID(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	userID, err := strconv.Atoi(idStr)
+	if err != nil {
+		http.Error(w, "Invalid user ID", http.StatusBadRequest)
+		return
+	}
+
+	pgStore := h.store.(*store.PostgresStore)
+	writeJSON(w, http.StatusOK, pgStore.GetOrdersByUserID(userID))
+}
+
+func (h *Handler) UpdateQuantity(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	itemID, err := strconv.Atoi(idStr)
+	if err != nil {
+		http.Error(w, "Invalid ID path", http.StatusBadRequest)
+		return
+	}
+
+	var request struct {
+		UserID   int `json:"user_id"`
+		Quantity int `json:"quantity"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.Quantity <= 0 {
+		http.Error(w, "Invalid request body or quantity", http.StatusBadRequest)
+		return
+	}
+
+	pgStore := h.store.(*store.PostgresStore)
+	if success := pgStore.UpdateCartItem(request.UserID, itemID, request.Quantity); !success {
+		http.Error(w, "Item not found in cart", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, pgStore.GetUserCart(request.UserID))
+}
+
+func (h *Handler) DeleteItem(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	itemID, err := strconv.Atoi(idStr)
+	if err != nil {
+		http.Error(w, "Invalid ID path", http.StatusBadRequest)
+		return
+	}
+
+	var request struct {
+		UserID int `json:"user_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		http.Error(w, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	pgStore := h.store.(*store.PostgresStore)
+	if success := pgStore.RemoveCartItem(request.UserID, itemID); !success {
+		http.Error(w, "Item not found in cart", http.StatusNotFound)
+		return
+	}
+
+	cart := pgStore.GetUserCart(request.UserID)
+	if cart == nil || len(cart.Items) == 0 {
+		pgStore.DeleteUserCart(request.UserID)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -374,7 +480,6 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, item)
 }
 
-// CreateOrder handles POST /orders — creates an order with mock payment.
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -387,7 +492,6 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate and calculate total
 	total := 0
 	orderItems := make([]models.LineItem, 0, len(req.Items))
 	for _, item := range req.Items {
@@ -405,7 +509,6 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	// Process payment (mock)
 	paymentResult := mockProcessPayment(total)
 
 	status := "paid"
@@ -428,9 +531,45 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// writeJSON encodes v as JSON and writes it to the response.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
+}
+
+type SignUpRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req SignUpRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Username == "" || req.Password == "" {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	pgStore, ok := h.store.(*store.PostgresStore)
+	if !ok {
+		http.Error(w, "internal store error", http.StatusInternalServerError)
+		return
+	}
+
+	var userID int
+	err := pgStore.GetConn().QueryRow(r.Context(),
+		"INSERT INTO users (username, password) VALUES ($1, $2) RETURNING id",
+		req.Username, req.Password,
+	).Scan(&userID)
+
+	if err != nil {
+		http.Error(w, "username already exists or DB error", http.StatusConflict)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]any{"id": userID, "username": req.Username})
 }

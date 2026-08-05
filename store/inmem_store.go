@@ -5,7 +5,6 @@ import (
 	"context"
 )
 
-// InMemStore is an in-memory store for items and orders.
 type InMemStore struct {
 	items       map[int]*models.Item
 	orders      map[int]*models.Order
@@ -13,7 +12,6 @@ type InMemStore struct {
 	nextOrderID int
 }
 
-// NewInMemStore creates a Store pre-loaded with seed data.
 func NewInMemStore() *InMemStore {
 	s := &InMemStore{
 		items:       make(map[int]*models.Item),
@@ -28,8 +26,6 @@ func NewInMemStore() *InMemStore {
 
 	return s
 }
-
-// GetItems returns all available items.
 func (s *InMemStore) GetItems(_ context.Context) ([]*models.Item, error) {
 	items := make([]*models.Item, 0, len(s.items))
 	for _, item := range s.items {
@@ -38,12 +34,10 @@ func (s *InMemStore) GetItems(_ context.Context) ([]*models.Item, error) {
 	return items, nil
 }
 
-// GetItem returns a single item by ID, or nil if not found.
 func (s *InMemStore) GetItem(id int) *models.Item {
 	return s.items[id]
 }
 
-// CreateOrder creates a new order and returns it.
 func (s *InMemStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
 	order := &models.Order{
 		ID:     s.nextOrderID,

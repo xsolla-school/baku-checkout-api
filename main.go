@@ -14,48 +14,44 @@ import (
 
 func main() {
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
-	if err != nil {
-		panic(err)
-	}
 
-	err = conn.Ping(ctx)
-	if err != nil {
-		panic(err)
-	}
-	fmt.Println("successfully connected to db")
+	connStr := "postgresql://postgres:12345@localhost:5432/Checkout_Api"
 
-	// s := store.NewInMemStore()
+	conn, err := pgx.Connect(ctx, connStr)
+	if err != nil {
+		log.Fatalf("PostgreSQL-ə qoşulmaq mümkün olmadı: %v\n", err)
+	}
+	defer conn.Close(ctx)
+
+	if err = conn.Ping(ctx); err != nil {
+		log.Fatalf("Postgres ping xətası: %v\n", err)
+	}
+	fmt.Println("PostgreSQL bazasına uğurla qoşuldu")
+
 	postgresStore := store.NewPostgresStore(conn)
 	h := handlers.NewHandler(postgresStore)
 
-	http.HandleFunc("/user/cart/items/",
-		func(w http.ResponseWriter, r *http.Request) {
-			switch r.Method {
-			case http.MethodPatch:
-				h.UpdateCartItem(w, r)
-			case http.MethodDelete:
-				h.RemoveCartItem(w, r)
-			default:
-				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			}
-		})
-	http.HandleFunc("/user/cart",
-		func(w http.ResponseWriter, r *http.Request) {
-			switch r.Method {
-			case http.MethodGet:
-				h.GetUserCart(w, r)
-			case http.MethodPost:
-				h.CreateUserCartAndAddItems(w, r)
-			default:
-				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			}
-		})
-	http.HandleFunc("/user/orders", h.CreateOrderFromCart)
+	mux := http.NewServeMux()
 
-	http.HandleFunc("/items", h.GetItems)
-	http.HandleFunc("/items/", h.GetItemByID)
+	// Items
+	mux.HandleFunc("GET /items", h.GetItems)
+	mux.HandleFunc("GET /items/{id}", h.GetItemByID)
 
-	fmt.Println("Server starting on :8080")
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	// Users
+	mux.HandleFunc("GET /users", h.GetUsers)
+	mux.HandleFunc("GET /users/{id}", h.GetUserByID)
+	mux.HandleFunc("POST /signup", h.SignUp) // SignUp əvvəlki CreateUser əvəzinə
+
+	// Orders
+	mux.HandleFunc("GET /orders", h.GetOrders)
+	mux.HandleFunc("GET /users/{id}/orders", h.GetOrdersByUserID)
+	mux.HandleFunc("POST /user/orders", h.CreateOrderFromCart)
+
+	// Cart
+	mux.HandleFunc("POST /user/cart", h.CreateUserCartAndAddItems)
+	mux.HandleFunc("GET /user/cart", h.GetUserCart)
+	mux.HandleFunc("PATCH /user/cart/items/{id}", h.UpdateQuantity)
+	mux.HandleFunc("DELETE /user/cart/items/{id}", h.DeleteItem)
+
+	log.Fatal(http.ListenAndServe(":8080", mux))
 }
