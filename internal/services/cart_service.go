@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"checkout-api/models"
+	"checkout-api/internal/models"
 )
 
 type CartStore interface {

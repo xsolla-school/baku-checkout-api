@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"checkout-api/models"
-	"checkout-api/services"
+	"checkout-api/internal/models"
+	"checkout-api/internal/services"
 )
 
 func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {

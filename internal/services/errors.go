@@ -4,6 +4,7 @@ import "errors"
 
 var (
 	ErrItemNotFound      = errors.New("item not found")
+	ErrInsufficientStock = errors.New("insufficient stock")
 	ErrCartAlreadyExists = errors.New("cart already exists")
 	ErrCartNotFound      = errors.New("cart not found")
 	ErrCartEmpty         = errors.New("cart is empty")

@@ -3,7 +3,7 @@ package services
 import (
 	"context"
 
-	"checkout-api/models"
+	"checkout-api/internal/models"
 )
 
 type ItemStore interface {

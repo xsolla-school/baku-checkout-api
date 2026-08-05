@@ -6,15 +6,15 @@ import (
 	"log"
 	"net/http"
 
-	"checkout-api/handlers"
-	"checkout-api/store"
+	handlers "checkout-api/internal/transport"
+	store "checkout-api/internal/storage"
 
 	"github.com/jackc/pgx/v5"
 )
 
 func main() {
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5433 	/postgres")
+	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5433/postgres")
 	if err != nil {
 		panic(err)
 	}

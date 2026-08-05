@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"checkout-api/models"
+	"checkout-api/internal/models"
 )
 
 type UserStore interface {

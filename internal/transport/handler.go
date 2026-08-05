@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"checkout-api/services"
+	"checkout-api/internal/services"
 )
 
 type ServiceStore interface {

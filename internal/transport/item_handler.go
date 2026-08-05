@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"checkout-api/services"
+	"checkout-api/internal/services"
 )
 
 // GetItems handles GET /items and returns all available items.

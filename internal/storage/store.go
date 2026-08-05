@@ -1,7 +1,7 @@
 package store
 
 import (
-	"checkout-api/models"
+	"checkout-api/internal/models"
 )
 
 // Store is an in-memory store for items and orders.

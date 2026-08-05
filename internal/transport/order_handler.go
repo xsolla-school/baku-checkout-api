@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"checkout-api/models"
-	"checkout-api/services"
+	"checkout-api/internal/models"
+	"checkout-api/internal/services"
 )
 
 func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +45,8 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]string{"message": "no cart exists for this user"})
 		case errors.Is(err, services.ErrCartEmpty):
 			http.Error(w, "cart is empty", http.StatusBadRequest)
+		case errors.Is(err, services.ErrItemNotFound), errors.Is(err, services.ErrInsufficientStock):
+			http.Error(w, err.Error(), http.StatusBadRequest)
 		default:
 			http.Error(w, "internal server error", http.StatusInternalServerError)
 		}
@@ -98,7 +100,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	order, paymentResult, err := h.orderService.CreateOrder(r.Context(), req.UserID, items)
 	if err != nil {
 		switch {
-		case errors.Is(err, services.ErrItemNotFound), errors.Is(err, services.ErrNoItems):
+		case errors.Is(err, services.ErrItemNotFound), errors.Is(err, services.ErrNoItems), errors.Is(err, services.ErrInsufficientStock):
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		default:
 			http.Error(w, "internal server error", http.StatusInternalServerError)

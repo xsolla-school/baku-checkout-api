@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"checkout-api/store"
+	store "checkout-api/internal/storage"
 )
 
 func TestGetItems(t *testing.T) {

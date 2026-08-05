@@ -1,8 +1,9 @@
 package store
 
 import (
-	"checkout-api/models"
 	"context"
+
+	"checkout-api/internal/models"
 )
 
 // InMemStore is an in-memory store for items and orders.
@@ -53,6 +54,15 @@ func (s *InMemStore) GetItem(_ context.Context, id int) (*models.Item, error) {
 
 // CreateOrder creates a new order and returns it.
 func (s *InMemStore) CreateOrder(_ context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
+	if status == "paid" {
+		for _, item := range items {
+			storeItem := s.items[item.ItemID]
+			if storeItem != nil {
+				storeItem.Stock -= item.Quantity
+			}
+		}
+	}
+
 	order := &models.Order{
 		ID:     s.nextOrderID,
 		UserID: userID,

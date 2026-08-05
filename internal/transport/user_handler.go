@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"checkout-api/services"
+	"checkout-api/internal/services"
 )
 
 func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {

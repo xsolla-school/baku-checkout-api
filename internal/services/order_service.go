@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"checkout-api/models"
+	"checkout-api/internal/models"
 )
 
 type OrderStore interface {
@@ -57,6 +57,17 @@ func (s *OrderService) CreateOrderFromCart(ctx context.Context, userID int) (*mo
 
 	total := 0
 	for _, item := range cart.Items {
+		storeItem, err := s.store.GetItem(ctx, item.ItemID)
+		if err != nil {
+			return nil, PaymentResult{}, err
+		}
+		if storeItem == nil {
+			return nil, PaymentResult{}, fmt.Errorf("%w: %d", ErrItemNotFound, item.ItemID)
+		}
+		if storeItem.Stock < item.Quantity {
+			return nil, PaymentResult{}, fmt.Errorf("%w: item_id=%d", ErrInsufficientStock, item.ItemID)
+		}
+
 		total += item.Price * item.Quantity
 	}
 
@@ -96,6 +107,9 @@ func (s *OrderService) CreateOrder(ctx context.Context, userID int, items []mode
 		}
 		if storeItem == nil {
 			return nil, PaymentResult{}, fmt.Errorf("%w: %d", ErrItemNotFound, item.ItemID)
+		}
+		if storeItem.Stock < item.Quantity {
+			return nil, PaymentResult{}, fmt.Errorf("%w: item_id=%d", ErrInsufficientStock, item.ItemID)
 		}
 
 		lineItem := models.LineItem{

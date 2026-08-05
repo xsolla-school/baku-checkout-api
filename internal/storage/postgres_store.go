@@ -1,10 +1,10 @@
 package store
 
 import (
-	"checkout-api/models"
 	"context"
 	"fmt"
 
+	"checkout-api/internal/models"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -96,6 +96,23 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []mod
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to insert order item: %w", err)
+		}
+	}
+
+	if status == "paid" {
+		for _, item := range items {
+			result, err := tx.Exec(
+				ctx,
+				"update items set stock = stock - $1 where id = $2 and stock >= $1",
+				item.Quantity,
+				item.ItemID,
+			)
+			if err != nil {
+				return nil, fmt.Errorf("failed to update item stock: %w", err)
+			}
+			if result.RowsAffected() == 0 {
+				return nil, fmt.Errorf("failed to update item stock: item_id=%d", item.ItemID)
+			}
 		}
 	}
 
