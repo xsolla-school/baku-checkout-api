@@ -18,10 +18,10 @@ type ItemStore interface {
 	// TODO: refactor all methods to receive an extra context.Context as the first argument and return a second value of error type
 	GetItem(ctx context.Context, itemID int) (*models.Item, error)
 	CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) *models.Order
-	CreateUserCart(cart *models.Cart)
+	CreateUserCart(ctx context.Context, cart *models.Cart) error
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	DeleteUserCart(ctx context.Context, userID int) error
-	UpdateCartItem(ctx context.Context, int, itemID int, quantity int) bool
+	UpdateCartItem(ctx context.Context, int, itemID int, quantity int) error
 	RemoveCartItem(ctx context.Context, userID int, itemID int) bool
 
 	SignUp(ctx context.Context, username string, password string) (*models.User, error)
@@ -136,6 +136,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 	orderItems := make([]models.LineItem, 0, len(req.Items))
 	for _, item := range req.Items {
 		storeItem, err := h.store.GetItem(r.Context(), item.ItemID)
+
 		if err != nil {
 			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
 			return
@@ -148,14 +149,16 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 	}
 
 	userCart := &models.Cart{
-		ID:     fmt.Sprintf("cart_%d", time.Now().UnixNano()),
-		UserID: req.UserID,
-		Items:  orderItems,
+		UserID:     req.UserID,
+		Items:      orderItems,
+		UpdateTime: time.Now(),
 	}
 
-	h.store.CreateUserCart(userCart)
-	writeJSON(w, http.StatusCreated, userCart)
+	if err := h.store.CreateUserCart(r.Context(), userCart); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+	}
 
+	w.WriteHeader(http.StatusCreated)
 }
 
 func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
@@ -182,7 +185,7 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.store.UpdateCartItem(r.Context(), req.UserID, itemID, req.Quantity) {
+	if err := h.store.UpdateCartItem(r.Context(), req.UserID, itemID, req.Quantity); err != nil {
 		writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
 		return
 	}

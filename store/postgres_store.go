@@ -68,8 +68,24 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []mod
 	return nil
 }
 
-func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
+func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
 	// TODO: implement
+
+	res := s.conn.QueryRow(ctx, "INSERT INTO carts( userid, updatetime) values( $1, $2) RETURNING id", cart.UserID, cart.UpdateTime)
+	err := res.Scan(&cart.ID)
+	if err != nil {
+		return fmt.Errorf("Error occured scanning: " + err.Error())
+	}
+
+	for _, lineCart := range cart.Items {
+		_, err := s.conn.Exec(ctx, "INSERT INTO cart_items(cart_id, item_id, quantity) values($1, $2, $3)", cart.ID, lineCart.ItemID, lineCart.Quantity)
+		if err != nil {
+			return fmt.Errorf("Error occured in lineItem inserting" + err.Error())
+		}
+	}
+
+	return nil
+
 }
 
 func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
@@ -110,14 +126,18 @@ func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) error {
 
 }
 
-func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) bool {
+func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) error {
 	// TODO: implement
-	_, err := s.conn.Exec(ctx, "UPDATE cart_items ci SET quantity = $1 FROM carts c WHERE ci.cart_id = c.id AND ci.item_id = $2 AND c.userid = $3", quantity, itemID, userID)
+	result, err := s.conn.Exec(ctx, "UPDATE cart_items ci SET quantity = $1 FROM carts c WHERE ci.cart_id = c.id AND ci.item_id = $2 AND c.userid = $3", quantity, itemID, userID)
 	if err != nil {
-		return false
+		return fmt.Errorf(err.Error())
 	}
 
-	return true
+	if result.RowsAffected() == 0 {
+		return fmt.Errorf("item not found in cart")
+	}
+
+	return nil
 }
 
 func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID int) bool {
