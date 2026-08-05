@@ -5,29 +5,38 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 
 	"checkout-api/handlers"
 	"checkout-api/store"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
 )
 
 func main() {
+	if err := godotenv.Load(); err != nil {
+		panic("Error loading .env file")
+	}
+
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	jwtSecret := os.Getenv("JWT_SECRET")
+	databaseURL := os.Getenv("DATABASE_URL")
+	conn, err := pgx.Connect(ctx, databaseURL)
 	if err != nil {
 		panic(err)
 	}
+	defer conn.Close(ctx)
 
 	err = conn.Ping(ctx)
 	if err != nil {
 		panic(err)
 	}
-	fmt.Println("successfully connected to db")
+	fmt.Println("successfully connected to postgres")
 
 	// s := store.NewInMemStore()
 	postgresStore := store.NewPostgresStore(conn)
-	h := handlers.NewHandler(postgresStore)
+	h := handlers.NewHandler(postgresStore, jwtSecret)
 
 	// cart
 	http.HandleFunc("GET /user/cart", h.GetUserCart)
