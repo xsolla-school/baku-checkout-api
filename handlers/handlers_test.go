@@ -11,7 +11,7 @@ import (
 
 func TestGetItems(t *testing.T) {
 	s := store.NewInMemStore()
-	h := NewHandler(s, s)
+	h := NewHandler(s, nil)
 
 	tests := []struct {
 		name       string
@@ -51,7 +51,7 @@ func TestGetItems(t *testing.T) {
 
 func TestGetItemByID(t *testing.T) {
 	s := store.NewInMemStore()
-	h := NewHandler(s, s)
+	h := NewHandler(s, nil)
 
 	tests := []struct {
 		name       string
@@ -155,7 +155,7 @@ func TestGetUserCart(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := store.NewInMemStore()
-			h := NewHandler(s, s)
+			h := NewHandler(s, nil)
 
 			if tt.setupCart {
 				createReq := httptest.NewRequest(http.MethodPost, "/user/cart", strings.NewReader(`{"user_id":1,"items":[{"item_id":1,"quantity":2}]}`))
@@ -221,7 +221,7 @@ func TestCreateOrder(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := store.NewInMemStore()
-			h := NewHandler(s, s)
+			h := NewHandler(s, nil)
 
 			req := httptest.NewRequest(tt.method, "/orders", strings.NewReader(tt.body))
 			req.Header.Set("Content-Type", "application/json")

@@ -1,8 +1,12 @@
 package store
 
 import (
-	"checkout-api/models"
 	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"checkout-api/models"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -85,4 +89,96 @@ func (s *RedisStore) DeleteIdempotencyRecord(ctx context.Context, key string) er
 func (s *RedisStore) CreateUser(ctx context.Context, username, passwordHash string) (*models.User, error) {
 	// TODO: implement
 	return nil, nil
+}
+
+func itemCacheKey(id int) string {
+	return fmt.Sprintf("items:%d", id)
+}
+
+func cartCacheKey(userID int) string {
+	return fmt.Sprintf("cart:%d", userID)
+}
+
+func (s *RedisStore) GetCachedItems(ctx context.Context) ([]*models.Item, error) {
+	data, err := s.client.Get(ctx, "items:all").Bytes()
+	if err == redis.Nil {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var items []*models.Item
+	if err := json.Unmarshal(data, &items); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (s *RedisStore) GetCachedItem(ctx context.Context, id int) (*models.Item, error) {
+	data, err := s.client.Get(ctx, itemCacheKey(id)).Bytes()
+	if err == redis.Nil {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var item models.Item
+	if err := json.Unmarshal(data, &item); err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func (s *RedisStore) GetCachedCart(ctx context.Context, userID int) (*models.Cart, error) {
+	data, err := s.client.Get(ctx, cartCacheKey(userID)).Bytes()
+	if err == redis.Nil {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var cart models.Cart
+	if err := json.Unmarshal(data, &cart); err != nil {
+		return nil, err
+	}
+	return &cart, nil
+}
+
+func (s *RedisStore) CacheItems(ctx context.Context, items []*models.Item, ttl time.Duration) error {
+	data, err := json.Marshal(items)
+	if err != nil {
+		return err
+	}
+	return s.client.Set(ctx, "items:all", data, ttl).Err()
+}
+
+func (s *RedisStore) CacheItem(ctx context.Context, item *models.Item, ttl time.Duration) error {
+	data, err := json.Marshal(item)
+	if err != nil {
+		return err
+	}
+	return s.client.Set(ctx, itemCacheKey(item.ID), data, ttl).Err()
+}
+
+func (s *RedisStore) CacheCart(ctx context.Context, cart *models.Cart, ttl time.Duration) error {
+	data, err := json.Marshal(cart)
+	if err != nil {
+		return err
+	}
+	return s.client.Set(ctx, cartCacheKey(cart.UserID), data, ttl).Err()
+}
+
+func (s *RedisStore) InvalidateItems(ctx context.Context) error {
+	return s.client.Del(ctx, "items:all").Err()
+}
+
+func (s *RedisStore) InvalidateItem(ctx context.Context, id int) error {
+	return s.client.Del(ctx, itemCacheKey(id)).Err()
+}
+
+func (s *RedisStore) InvalidateCart(ctx context.Context, userID int) error {
+	return s.client.Del(ctx, cartCacheKey(userID)).Err()
 }

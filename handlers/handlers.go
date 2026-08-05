@@ -38,16 +38,18 @@ type ItemStore interface {
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
 	store      ItemStore
-	cacheStore ItemStore
+	cacheStore *store.RedisStore
 }
 
 // NewHandler creates a Handler with the given store.
-func NewHandler(s ItemStore, cacheStore ItemStore) *Handler {
+func NewHandler(s ItemStore, cacheStore *store.RedisStore) *Handler {
 	return &Handler{
 		store:      s,
 		cacheStore: cacheStore,
 	}
 }
+
+const cacheTTL = 60 * time.Second
 
 // PaymentResult represents a response from the payment provider.
 type PaymentResult struct {
@@ -83,6 +85,11 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if len(req.Items) == 0 {
+		http.Error(w, "can't create empty cart", http.StatusBadRequest)
+		return
+	}
+
 	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, nil)
@@ -90,11 +97,6 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 	}
 	if cart != nil {
 		http.Error(w, "cart already exists", http.StatusConflict)
-		return
-	}
-
-	if len(req.Items) == 0 {
-		http.Error(w, "can't create empty cart", http.StatusBadRequest)
 		return
 	}
 
@@ -126,8 +128,12 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusInternalServerError, nil)
 		return
 	}
+	if h.cacheStore != nil {
+		if err := h.cacheStore.InvalidateCart(r.Context(), req.UserID); err != nil {
+			fmt.Printf("failed to invalidate cart cache: %v", err)
+		}
+	}
 	writeJSON(w, http.StatusCreated, userCart)
-
 }
 
 func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
@@ -162,6 +168,12 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
 		return
+	}
+
+	if h.cacheStore != nil {
+		if err := h.cacheStore.InvalidateCart(r.Context(), req.UserID); err != nil {
+			fmt.Printf("failed to invalidate cart cache: %v", err)
+		}
 	}
 
 	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
@@ -201,6 +213,12 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.cacheStore != nil {
+		if err := h.cacheStore.InvalidateCart(r.Context(), req.UserID); err != nil {
+			fmt.Printf("failed to invalidate cart cache: %v", err)
+		}
+	}
+
 	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, nil)
@@ -234,6 +252,13 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.cacheStore != nil {
+		if cart, err := h.cacheStore.GetCachedCart(r.Context(), userID); err == nil && cart != nil {
+			writeJSON(w, http.StatusOK, cart)
+			return
+		}
+	}
+
 	cart, err := h.store.GetUserCart(r.Context(), userID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, nil)
@@ -247,6 +272,12 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, emptyCart)
 		return
+	}
+
+	if h.cacheStore != nil {
+		if err := h.cacheStore.CacheCart(r.Context(), cart, cacheTTL); err != nil {
+			fmt.Printf("failed to cache cart: %v", err)
+		}
 	}
 
 	writeJSON(w, http.StatusOK, cart)
@@ -326,6 +357,11 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, nil)
 			return
 		}
+		if h.cacheStore != nil {
+			if err := h.cacheStore.InvalidateCart(r.Context(), req.UserID); err != nil {
+				fmt.Printf("failed to invalidate cart cache: %v", err)
+			}
+		}
 	}
 
 	responseData := map[string]any{
@@ -361,11 +397,24 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.cacheStore != nil {
+		if items, err := h.cacheStore.GetCachedItems(r.Context()); err == nil && items != nil {
+			writeJSON(w, http.StatusOK, items)
+			return
+		}
+	}
+
 	items, err := h.store.GetItems(r.Context())
 	if err != nil {
 		// return 500 to the client
 		writeJSON(w, http.StatusInternalServerError, nil)
 		return
+	}
+
+	if h.cacheStore != nil {
+		if err := h.cacheStore.CacheItems(r.Context(), items, cacheTTL); err != nil {
+			fmt.Printf("failed to cache items: %v", err)
+		}
 	}
 
 	// return  200 to client
@@ -386,6 +435,13 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if h.cacheStore != nil {
+		if item, err := h.cacheStore.GetCachedItem(r.Context(), id); err == nil && item != nil {
+			writeJSON(w, http.StatusOK, item)
+			return
+		}
+	}
+
 	item, err := h.store.GetItem(r.Context(), id)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, nil)
@@ -394,6 +450,12 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 	if item == nil {
 		http.Error(w, "Item not found", http.StatusNotFound)
 		return
+	}
+
+	if h.cacheStore != nil {
+		if err := h.cacheStore.CacheItem(r.Context(), item, cacheTTL); err != nil {
+			fmt.Printf("failed to cache item: %v", err)
+		}
 	}
 
 	writeJSON(w, http.StatusOK, item)
