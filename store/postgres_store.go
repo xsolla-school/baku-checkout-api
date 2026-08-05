@@ -51,51 +51,269 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 
 // todo: implement this method for postgres store later
 func (s *PostgresStore) GetItem(id int) *models.Item {
-	return nil
+	ctx := context.Background()
+	var item models.Item
+	var createdAt time.Time
+
+	//here i used $1 as placeholder for the item id to prevent sql injection, as task requires
+	query := `SELECT id,name,description,price,stock,created_at FROM items WHERE id = $1`
+
+	err := s.pool.QueryRow(ctx, query, id).Scan(
+		&item.ID,
+		&item.Name,
+		&item.Description,
+		&item.Price,
+		&item.StockSize,
+		&createdAt,
+	)
+	if err != nil {
+		fmt.Printf("unable to scan row: %v\n", err)
+		return nil
+	}
+
+	return &item
 }
 
-// todo: implement this method for postgres store later
+// new item record into the items table
 func (s *PostgresStore) CreateItem(item *models.Item) {
+
+	ctx := context.Background()
+	query := `INSERT INTO items (name,description,price,stock) VALUES ($1,$2,$3,$4) RETURNING id `
+	//returning id just for it to give the serial
+	err := s.pool.QueryRow(ctx, query, item.Name, item.Description, item.Price, item.StockSize).Scan(&item.ID)
+	if err != nil {
+		fmt.Printf("Createitem error: %v\n", err)
+		return
+	}
 }
 
-// todo: implement this method for postgres store later
 func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
-	return nil
+
+	ctx := context.Background()
+
+	transaction, err := s.pool.Begin(ctx)
+
+	if err != nil {
+		fmt.Printf("createorder failed to begin transaction: %v\n", err)
+		return nil
+	}
+	//this is to make sure if func fails, transaction is undone
+	defer transaction.Rollback(ctx)
+
+	var orderID int
+	insertOrderQuery := `INSERT INTO orders (user_id,total_price,status) VALUES ($1,$2,$3) RETURNING id`
+
+	err = transaction.QueryRow(ctx, insertOrderQuery, userID, total, status).Scan(&orderID)
+	if err != nil {
+		fmt.Printf("createorder failed to insert order: %v\n", err)
+		return nil
+	}
+
+	insertItemQuery := `INSERT INTO order_items (order_id,item_id,quantity,price) VALUES ($1,$2,$3,$4) RETURNING id`
+
+	for _, item := range items {
+		_, err = transaction.Exec(ctx, insertItemQuery, orderID, item.ItemID, item.Quantity, item.Price).Scan(&orderItemID)
+		if err != nil {
+			fmt.Printf("createorder failed to insert LineItem %d: %v\n", item.ItemID, err)
+			return nil
+		}
+	}
+
+	err = transaction.Commit(ctx)
+	if err != nil {
+		fmt.Printf("createorder failed to commit transaction %d: %v\n", orderID, err)
+		return nil
+	}
+
+	return &models.Order{
+		ID:         orderID,
+		UserID:     userID,
+		Items:      items,
+		TotalPrice: total,
+		Status:     status,
+	}
+
 }
 
-// todo: implement this method for postgres store later
 func (s *PostgresStore) GetOrdersByUserID(userID int) []*models.Order {
-	return nil
+	ctx := context.Background()
+	query := `SELECT id, user_id, total_price, status FROM orders WHERE user_id = $1`
+
+	rows, err := s.pool.Query(ctx, query, userID)
+	if err != nil {
+		fmt.Printf("getordersbyuserid failed to run query: %v\n", err)
+		return nil
+	}
+	defer rows.Close()
+
+	var orders []*models.Order
+	for rows.Next() {
+		var order models.Order
+
+		err := rows.Scan(&order.ID, &order.UserID, &order.TotalPrice, &order.Status)
+		if err != nil {
+			fmt.Printf("getordersbyuserid scan error: %v\n", err)
+			continue
+		}
+
+		lineItemsQuery := `SELECT item_id,quantity,price FROM order_items WHERE order_id = $1`
+		itemRows, err := s.pool.Query(ctx, lineItemsQuery, order.ID)
+		if err == nil {
+
+			for itemRows.Next() {
+				var lineItem models.LineItem
+				if err := itemRows.Scan(&lineItem.ItemID, &lineItem.Quantity, &lineItem.Price); err == nil {
+					order.Items = append(order.Items, lineItem)
+				}
+			}
+			itemRows.Close()
+		}
+		orders = append(orders, &order)
+	}
+
+	return orders
 }
 
-// todo: implement this method for postgres store later
 func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
+	ctx := context.Background()
+	query := `INSERT INTO carts (user_id) VALUES ($1) ON CONFLICT (user_id) DO UPDATE SET updated_at = NOW() RETURNING id, updated_at`
+	err := s.pool.QueryRow(ctx, query, cart.UserID).Scan(&cart.ID, &cart.UpdatedAt)
+	if err != nil {
+		fmt.Printf("createusercart error: %v\n", err)
+		return
+	}
+
 }
 
-// todo: implement this method for postgres store later
 func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
-	return nil
+	ctx := context.Background()
+
+	var cart models.Cart
+
+	cartQuery := `SELECT id, user_id, updated_at FROM carts WHERE user_id = $1`
+	err := s.pool.QueryRow(ctx, cartQuery, userID).Scan(&cart.ID, &cart.UpdatedAt)
+	if err != nil {
+		fmt.Printf("getusercart failed to run query: %v\n", err)
+		return nil
+		//no cart found is not an error, rather a valid scenario
+
+	}
+
+	//now getting cart items
+	itemsQuery := `SELECT ci.item_id,ci.quantity,ci.price FROM cart_items ci JOIN items i ON ci.item_id = i.id WHERE ci.cart_id = $1`
+
+	rows, err := s.pool.Query(ctx, itemsQuery, cart.ID)
+
+	if err != nil {
+		return &cart
+	}
+
+	defer rows.Close()
+
+	for rows.Next() {
+		var lineItem models.LineItem
+		if err := rows.Scan(&lineItem.ItemID, &lineItem.Quantity, &lineItem.Price); err == nil {
+			cart.Items = append(cart.Items, lineItem)
+		}
+	}
+
+	return &cart
 }
 
 // todo: implement this method for postgres store later
 func (s *PostgresStore) UpdateCartItemQuantity(userID int, itemID int, quantity int) (*models.Cart, error) {
-	return nil, nil
+	ctx := context.Background()
+
+	//gotta ensure the cart exists first
+	cart := s.GetUserCart(userID)
+
+	if cart == nil {
+		cart = &models.Cart{UserID: userID}
+		s.CreateUserCart(cart)
+	}
+	upsertQuery := `INSERT INTO cart_items (cart_id,item_id,quantity) VALUES ($1,$2,$3) ON CONFLICT(cart_id,item_id) DO UPDATE SET quantity = EXCLUDED.quantity, updated_at = NOW() RETURNING cart_id, item_id, quantity`
+
+	_, err := s.pool.Exec(ctx, upsertQuery, cart.ID, itemID, quantity)
+	if err != nil {
+		fmt.Printf("failed to update cart item: %w", err)
+		return nil, err
+	}
+	return s.GetUserCart(userID), nil
 }
 
-// todo: implement this method for postgres store later
+// for deleting a specific cart item
 func (s *PostgresStore) DeleteCartItem(userID int, itemID int) (*models.Cart, bool, error) {
-	return nil, false, nil
+	ctx := context.Background()
+
+	cart := s.GetUserCart(userID)
+	if cart == nil {
+		return nil, false, nil
+	}
+
+	deleteQuery := `DELETE FROM cart_items WHERE cart_id = $1 AND item_id = $2`
+
+	result, err := s.pool.Exec(ctx, deleteQuery, cart.ID, itemID)
+	if err != nil {
+		fmt.Printf("failed to delete cart item: %w", err)
+		return nil, false, err
+	}
+	//this will let us know if an item was actually removed
+	rowsAffected := result.RowsAffected()
+	return s.GetUserCart(userID), rowsAffected > 0, nil
 }
 
-// todo: implement this method for postgres store later
 func (s *PostgresStore) DeleteUserCart(userID int) {
+	ctx := context.Background()
+
+	query := `DELETE FROM carts WHERE user_id = $1`
+
+	_, err := s.pool.Exec(ctx, query, userID)
+
+	if err != nil {
+		fmt.Printf("failed to delete user cart: %w", err)
+	}
 }
 
 // todo: implement this method for postgres store later
 func (s *PostgresStore) ReserveIdempotencyRecord(key string, requestBody []byte, idempotencyCacheDuration time.Duration) (*models.IdempotencyRecord, string) {
-	return nil, ""
+
+	ctx := context.Background()
+
+	insertQuery := `INSERT INTO idempotency_records (key, request_body, status_code, completed, created_at) VALUES ($1, $2, 0, false, NOW()) RETURNING id, key, request_body, status_code, response_body, completed, created_at`
+
+	_, err := s.pool.Exec(ctx, insertQuery, key, requestBody)
+
+	if err == nil {
+		return &models.IdempotencyRecord{
+			Key:         key,
+			RequestBody: requestBody,
+			Completed:   false,
+		}, models.IdempotencyReserved
+	}
+	var existingRecord models.IdempotencyRecord
+	selectQuery := `SELECT key, request_body, status_code, response_body, completed, created_at FROM idempotency_records WHERE key = $1`
+	err = s.pool.QueryRow(ctx, selectQuery, key).Scan(&existingRecord.Key, &existingRecord.RequestBody, &existingRecord.StatusCode, &existingRecord.ResponseBody, &existingRecord.Completed)
+
+	if err != nil {
+		return nil, models.IdempotencyConflict
+	}
+
+	if existingRecord.Completed {
+		return &existingRecord, models.IdempotencyCached
+	}
+	return &existingRecord, models.IdempotencyProcessing
+
 }
 
 // todo: implement this method for postgres store later
 func (s *PostgresStore) CompleteIdempotencyRecord(record *models.IdempotencyRecord, statusCode int, contentType string, responseBody []byte) {
+	ctx := context.Background()
+
+	updateQuery := `UPDATE idempotency_records SET status_code = $1, content_type = $2, response_body = $3, completed = true WHERE key = $4`
+
+	_, err := s.pool.Exec(ctx, updateQuery, statusCode, responseBody, record.Key)
+	if err != nil {
+		fmt.Printf("failed to complete idempotency record: %w", err)
+		return
+	}
 }
