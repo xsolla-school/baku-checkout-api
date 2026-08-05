@@ -91,15 +91,25 @@ func (store *Store) GetItems() []*models.Item {
 }
 
 func (store *Store) GetItem(id int) *models.Item {
-	store.mu.RLock()
-	defer store.mu.RUnlock()
+	query := `SELECT id, name, category, description, price, stock_size FROM items WHERE id = $1`
 
-	item, exists := store.Items[id]
-	if !exists {
+	item := &models.Item{}
+	err := store.db.QueryRow(query, id).Scan(
+		&item.ID,
+		&item.Name,
+		&item.Category,
+		&item.Description,
+		&item.Price,
+		&item.StockSize,
+	)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil
+		}
 		return nil
 	}
-	itemCopy := *item
-	return &itemCopy
+
+	return item
 }
 func (store *Store) UpdateCartItem(userID int, itemID int, quantity int) (*models.Cart, int, error) {
 	store.mu.Lock()
