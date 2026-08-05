@@ -41,7 +41,7 @@ func main() {
 	}
 
 	log.Println("Connected to PostgreSQL successfully!")
-	itemStore := store.NewStore()
+	itemStore := store.NewStore(db)
 	handler := handlers.NewHandler(itemStore)
 
 	mux := http.NewServeMux()

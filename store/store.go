@@ -2,12 +2,15 @@ package store
 
 import (
 	"checkout-api/models"
+	"database/sql"
 	"fmt"
+	"log"
 	"sync"
 	"time"
 )
 
 type Store struct {
+	db             *sql.DB
 	mu             sync.RWMutex
 	Items          map[int]*models.Item
 	Orders         map[int]*models.Order
@@ -16,18 +19,15 @@ type Store struct {
 	NextOrderId    int
 }
 
-func NewStore() *Store {
+func NewStore(db *sql.DB) *Store {
 	store := &Store{
+		db:             db,
 		Items:          make(map[int]*models.Item),
 		Orders:         make(map[int]*models.Order),
 		Carts:          make(map[int]*models.Cart),
 		IdempotencyMap: make(map[string]*models.IdempotencyRecord),
 		NextOrderId:    1,
 	}
-
-	store.Items[1] = &models.Item{ID: 1, Name: "Laptop", Category: "electronics", Description: "Laptop", Price: 120000, StockSize: 100}
-	store.Items[2] = &models.Item{ID: 2, Name: "Mouse", Category: "accessories", Description: "Mouse", Price: 2500, StockSize: 100}
-	store.Items[3] = &models.Item{ID: 3, Name: "Keyboard", Category: "accessories", Description: "Keyboard", Price: 8000, StockSize: 100}
 
 	return store
 }
@@ -65,13 +65,27 @@ func (store *Store) SaveIdempotencyRecord(key string, statusCode int, body []byt
 }
 
 func (store *Store) GetItems() []*models.Item {
-	store.mu.RLock()
-	defer store.mu.RUnlock()
-
+	query := `SELECT id, name, category, description, price, stock_size FROM items`
+	rows, err := store.db.Query(query)
+	if err != nil {
+		log.Fatalf("Failed to connect to PostgreSQL: %v", err)
+	}
+	defer rows.Close()
 	items := make([]*models.Item, 0, len(store.Items))
-	for _, item := range store.Items {
-		itemCopy := *item
-		items = append(items, &itemCopy)
+	for rows.Next() {
+		item := &models.Item{}
+		err := rows.Scan(
+			&item.ID,
+			&item.Name,
+			&item.Category,
+			&item.Description,
+			&item.Price,
+			&item.StockSize,
+		)
+		if err != nil {
+			continue
+		}
+		items = append(items, item)
 	}
 	return items
 }
