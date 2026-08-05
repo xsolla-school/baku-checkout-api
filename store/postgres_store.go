@@ -98,12 +98,77 @@ func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total i
 }
 
 func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
-	// TODO: implement
+	ctx := context.Background()
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback(ctx)
+	var cartID int
+	err = tx.QueryRow(
+		ctx,
+		"insert into carts (user_id) "+
+			"values ($1) returning id;",
+		cart.UserID).Scan(&cartID)
+	if err != nil {
+		return
+	}
+
+	for _, lineItem := range cart.Items {
+		_, err = tx.Exec(
+			ctx,
+			"insert into cart_items "+
+				"(cart_id, item_id, quantity) values ($1, $2, $3)",
+			cartID, lineItem.ItemID, lineItem.Quantity)
+		if err != nil {
+			return
+		}
+	}
+
+	err = tx.Commit(ctx)
+	if err != nil {
+		return
+	}
+
 }
 
 func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
-	// TODO: implement
-	return nil
+	ctx := context.Background()
+	var cartID int
+	err := s.conn.QueryRow(
+		ctx,
+		"select id from carts "+
+			"where user_id=$1",
+		userID).Scan(&cartID)
+	if err != nil {
+		return nil
+	}
+
+	rows, err := s.conn.Query(
+		ctx,
+		"select item_id, quantity from cart_items "+
+			"where cart_id=$1", cartID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+
+	var items []models.LineItem
+
+	for rows.Next() {
+		var item models.LineItem
+		err := rows.Scan(&item.ItemID, &item.Quantity)
+		if err != nil {
+			return nil
+		}
+		items = append(items, item)
+	}
+
+	return &models.Cart{
+		ID:     cartID,
+		UserID: userID,
+		Items:  items,
+	}
 }
 
 func (s *PostgresStore) DeleteUserCart(userID int) {

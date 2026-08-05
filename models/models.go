@@ -29,7 +29,7 @@ type Order struct {
 }
 
 type Cart struct {
-	ID     string     `json:"id"`
+	ID     int        `json:"id"`
 	UserID int        `json:"user_id"`
 	Items  []LineItem `json:"items"`
 }
