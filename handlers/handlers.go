@@ -15,6 +15,10 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+
 )
 
 // ItemStore defines the data operations the handler needs.
@@ -387,6 +391,7 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// validate email
 	_, err = mail.ParseAddress(req.Email)
 	if err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, ErrorMessageResponse{
@@ -396,6 +401,7 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pwlen := len(req.Password)
+	// validate password
 	if pwlen < 12 || pwlen > 25 {
 		writeJSON(w, http.StatusUnprocessableEntity, ErrorMessageResponse{
 			Message: "password is too short or too long",
@@ -419,31 +425,56 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) IssueJWT(w http.ResponseWriter, r *http.Request) {
+	// TODO: implement issueing of new JWT with refresh token
+	// check if refresh_token exists in the db and still active
+	// generate a new JWT
+	// generate a new random string (bonus: if you use a CSPRNG to generate a random sequence of bytes) as refresh_token
+	// save new refresh token in db
+	// deactivate old refresh token
 	oldRefreshToken := r.Header.Get("Refresh-Token")
 	if oldRefreshToken == "" {
-		http.Error(w, "Refresh-Token header is required", http.StatusUnauthorized)
+		http.Error(
+			w,
+			"Refresh-Token header is required",
+			http.StatusUnauthorized,
+		)
 		return
 	}
 
-	newRawToken, newTokenHash, err := generateRefreshToken()
+	newRefreshToken, err := generateRefreshToken()
 	if err != nil {
-		fmt.Printf("failed to generate refresh token: %v\n", err)
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		fmt.Printf(
+			"failed to generate refresh token: %v\n",
+			err,
+		)
+		http.Error(
+			w,
+			"Internal Server Error",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
 	oldTokenHash := hashRefreshToken(oldRefreshToken)
+	newTokenHash := hashRefreshToken(newRefreshToken)
 	newRefreshExpiresAt := time.Now().Add(30 * 24 * time.Hour)
 
 	userID, err := h.store.RotateRefreshToken(
 		r.Context(),
-		[]byte(oldTokenHash),
-		[]byte(newTokenHash),
+		oldTokenHash,
+		newTokenHash,
 		newRefreshExpiresAt,
 	)
 	if err != nil {
-		fmt.Printf("failed to rotate refresh token: %v\n", err)
-		http.Error(w, "Invalid or expired refresh token", http.StatusUnauthorized)
+		fmt.Printf(
+			"failed to rotate refresh token: %v\n",
+			err,
+		)
+		http.Error(
+			w,
+			"Invalid or expired refresh token",
+			http.StatusUnauthorized,
+		)
 		return
 	}
 
@@ -461,12 +492,34 @@ func (h *Handler) IssueJWT(w http.ResponseWriter, r *http.Request) {
 	signedJWT, err := token.SignedString(h.jwtSecret)
 	if err != nil {
 		fmt.Printf("failed to sign JWT: %v\n", err)
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		http.Error(
+			w,
+			"Internal Server Error",
+			http.StatusInternalServerError,
+		)
 		return
 	}
 
 	writeJSON(w, http.StatusOK, AuthResponse{
 		JWT:          signedJWT,
-		RefreshToken: newRawToken,
+		RefreshToken: newRefreshToken,
 	})
+
 }
+func generateRefreshToken() (string, error) {
+	randomBytes := make([]byte, 32)
+
+	if _, err := rand.Read(randomBytes); err != nil {
+		return "", fmt.Errorf(
+			"failed to generate refresh token: %w",
+			err,
+		)
+	}
+
+	return base64.RawURLEncoding.EncodeToString(randomBytes), nil
+}
+func hashRefreshToken(token string) []byte {
+	hash := sha256.Sum256([]byte(token))
+	return hash[:]
+}
+
