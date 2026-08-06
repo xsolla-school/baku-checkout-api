@@ -93,6 +93,10 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []mod
 		if err != nil {
 			return nil, fmt.Errorf("failed to insert line item for item %d: %w", item.ItemID, err)
 		}
+		_, err = tx.Exec(ctx, `update items set stock = stock - $1 where id=$2`, item.Quantity, item.ItemID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to update stock size for item %d: %w", item.ItemID, err)
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
