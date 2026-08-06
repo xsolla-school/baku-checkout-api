@@ -14,4 +14,10 @@ CREATE INDEX idx_orders_created_at ON orders (created_at DESC);
 
 CREATE INDEX idx_orders_userid_and_status ON orders (user_id, status);
 
+EXPLAIN ANALYZE
+SELECT *
+FROM orders
+WHERE user_id = 1
+  AND status = 'paid';
+
 COMMIT;
