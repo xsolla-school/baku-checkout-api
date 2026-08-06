@@ -3,7 +3,9 @@ package store
 import (
 	"checkout-api/models"
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -142,57 +144,280 @@ func (s *PostgresStore) CreateCart(ctx context.Context, userID int, cartItems []
 	return cart, nil
 }
 
-func (s *PostgresStore) DeleteCart(userID int) {
-	//TODO implement me
-	panic("implement me")
+func (s *PostgresStore) UpdateCartItems(ctx context.Context, userID int, itemID int, quantity int) ([]models.CartItem, error) {
+
+	cart, err := s.GetUserCart(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("get user cart: %w", err)
+	}
+
+	if quantity <= 0 {
+		deleteQuery := `DELETE FROM cart_items WHERE cart_id = $1 AND item_id = $2`
+		_, err := s.conn.Exec(ctx, deleteQuery, cart.ID, itemID)
+		if err != nil {
+			return nil, fmt.Errorf("delete cart item: %w", err)
+		}
+	} else {
+
+		upsertQuery := `
+            INSERT INTO cart_items (cart_id, item_id, quantity)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (cart_id, item_id) 
+            DO UPDATE SET quantity = EXCLUDED.quantity
+        `
+		_, err := s.conn.Exec(ctx, upsertQuery, cart.ID, itemID, quantity)
+		if err != nil {
+			return nil, fmt.Errorf("upsert cart item: %w", err)
+		}
+	}
+
+	return s.GetCartItems(ctx, cart.ID)
 }
 
-func (s *PostgresStore) UpdateCartItems(userID int, itemID int, quantity int) (*models.Cart, error) {
-	//TODO implement me
-	panic("implement me")
+func (s *PostgresStore) GetOrderByID(ctx context.Context, id int) (*models.Order, error) {
+
+	query := "SELECT id, user_id, total, status, created_at FROM orders WHERE id = $1"
+
+	row := s.conn.QueryRow(ctx, query, id)
+
+	var order models.Order
+
+	err := row.Scan(
+		&order.ID,
+		&order.UserID,
+		&order.Status,
+		&order.TotalPrice,
+		&order.Items)
+
+	if err != nil {
+		return nil, fmt.Errorf("scan order by id: %w", err)
+	}
+
+	return &order, nil
 }
 
-func (s *PostgresStore) GetOrderByID(id int) *models.Order {
-	//TODO implement me
-	panic("implement me")
+func (s *PostgresStore) GetUserOrders(ctx context.Context, userID int) ([]*models.Order, error) {
+
+	query := "SELECT id, user_id, total, status, created_at FROM orders where user_id = $1"
+
+	rows, err := s.conn.Query(ctx, query, userID)
+
+	if err != nil {
+		return nil, fmt.Errorf("query user orders: %w", err)
+	}
+
+	defer rows.Close()
+
+	var orders []*models.Order
+
+	for rows.Next() {
+		var order models.Order
+
+		if err := rows.Scan(
+			&order.ID,
+			&order.UserID,
+			&order.TotalPrice,
+			&order.Status,
+			&order.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan order by id: %w", err)
+		}
+
+		orders = append(orders, &order)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("scan user orders: %w", err)
+	}
+
+	for _, order := range orders {
+
+		lineItems, err := s.getOrderItems(ctx, order.ID)
+
+		if err != nil {
+			return nil, fmt.Errorf("get order items: %w", err)
+		}
+
+		order.Items = lineItems
+	}
+
+	return orders, nil
 }
 
-func (s *PostgresStore) GetUserOrders(userID int) []*models.Order {
-	//TODO implement me
-	panic("implement me")
+func (s *PostgresStore) getOrderItems(ctx context.Context, orderID int) ([]models.LineItem, error) {
+
+	query := "SELECT item_id, price, quantity from order_items where order_id = $1"
+
+	rows, err := s.conn.Query(ctx, query, orderID)
+	if err != nil {
+		return nil, fmt.Errorf("query order items: %w", err)
+	}
+	defer rows.Close()
+
+	var lineItems []models.LineItem
+
+	for rows.Next() {
+
+		var lineItem models.LineItem
+
+		if err := rows.Scan(
+			&lineItem.ItemID,
+			&lineItem.Price,
+			&lineItem.Quantity); err != nil {
+			return nil, fmt.Errorf("scan line item: %w", err)
+		}
+
+		lineItems = append(lineItems, lineItem)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("scan line items: %w", err)
+	}
+	return lineItems, nil
 }
 
-func (s *PostgresStore) CancelOrder(orderId int) error {
-	//TODO implement me
-	panic("implement me")
-}
+func (s *PostgresStore) CancelOrder(ctx context.Context, orderId int) error {
 
-func (s *PostgresStore) UpdateStock(id int, stock int) error {
-	//TODO implement me
-	panic("implement me")
-}
+	query := "UPDATE orders SET status = 'cancelled' WHERE id = $1"
 
-func (s *PostgresStore) CheckIdempotencyKey(key string) *models.Order {
-	//TODO implement me
-	panic("implement me")
-}
+	orderItems, err := s.getOrderItems(ctx, orderId)
 
-func (s *PostgresStore) AddIdempotencyKey(key string, order *models.Order) {
-	//TODO implement me
-	panic("implement me")
-}
+	if err != nil {
+		return fmt.Errorf("get order by id: %w", err)
+	}
 
-// GetItem returns a single item by ID, or nil if not found.
-func (s *PostgresStore) GetItem(id int) *models.Item {
-	// TODO: query a single item with conn.QueryRow()
+	_, err = s.conn.Exec(ctx, query, orderId)
+
+	if err != nil {
+		return fmt.Errorf("update order: %w", err)
+	}
+
+	for _, orderItem := range orderItems {
+
+		itm, err := s.GetItemByID(ctx, orderItem.ItemID)
+
+		if err != nil {
+			return fmt.Errorf("get item by id: %w", err)
+		}
+
+		err = s.UpdateStock(ctx, orderItem.ItemID, orderItem.Quantity+itm.Stock)
+
+		if err != nil {
+			return fmt.Errorf("update item: %w", err)
+		}
+	}
+
 	return nil
 }
 
-func (s *PostgresStore) CreateOrder(ctx context.Context, userID int) (*models.Order, error) {
-	// TODO: create an order in a transaction
-	// Use a context.Context passed as the first argument from your method
-	// Use transaction with conn.Begin(), conn.Exec()
-	return nil, nil
+func (s *PostgresStore) UpdateStock(ctx context.Context, id int, stock int) error {
+
+	query := "UPDATE items SET stock = $1 WHERE id = $2"
+
+	_, err := s.conn.Exec(ctx, query, stock, id)
+
+	if err != nil {
+		return fmt.Errorf("update stock: %w", err)
+	}
+
+	return nil
+}
+
+func (s *PostgresStore) CheckIdempotencyKey(ctx context.Context, userID int, key string) (int, []byte, error) {
+
+	query := "SELECT status_code, body FROM idempotency_records WHERE key = $1 AND user_id = $2"
+
+	var statusCode int
+	var body []byte
+
+	err := s.conn.QueryRow(ctx, query, key, userID).Scan(&statusCode, &body)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, nil, nil
+		}
+		return 0, nil, fmt.Errorf("check idempotency key: %w", err)
+	}
+
+	return statusCode, body, nil
+}
+
+func (s *PostgresStore) AddIdempotencyKey(ctx context.Context, userID int, key string, statusCode int, body []byte) error {
+	query := `
+        INSERT INTO idempotency_records (user_id, key, status_code, body, created_at) 
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (user_id, key) DO NOTHING
+    `
+
+	_, err := s.conn.Exec(
+		ctx,
+		query,
+		userID,
+		key,
+		statusCode,
+		body,
+		time.Now().UTC(),
+	)
+	if err != nil {
+		return fmt.Errorf("insert idempotency record: %w", err)
+	}
+
+	return nil
+}
+
+func (s *PostgresStore) CreateOrderTx(ctx context.Context, order *models.Order) error {
+
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+
+	defer func() {
+		if err := tx.Rollback(ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+			log.Printf("rolling back transaction: %v", err)
+		}
+	}()
+
+	insertOrderQuery := "INSERT INTO ORDERS (user_id, total, status, created_at) VALUES ($1, $2, $3, $4) RETURNING id"
+	insertOrderItemQuery := "INSERT INTO ORDER_ITEMS (order_id, item_id, price, quantity) VALUES ($1, $2, $3, $4)"
+
+	updateStockQuery := "UPDATE items SET stock = stock - $1 WHERE id = $2 AND stock >= $1"
+
+	err = tx.QueryRow(
+		ctx,
+		insertOrderQuery,
+		order.UserID,
+		order.TotalPrice,
+		order.Status,
+		time.Now()).Scan(&order.ID)
+
+	if err != nil {
+		return fmt.Errorf("insert order: %w", err)
+	}
+
+	for _, orderItem := range order.Items {
+
+		_, err := tx.Exec(
+			ctx,
+			insertOrderItemQuery,
+			order.ID,
+			orderItem.ItemID,
+			orderItem.Price,
+			orderItem.Quantity)
+
+		if err != nil {
+			return fmt.Errorf("insert order item: %w", err)
+		}
+
+		cmdTag, err := tx.Exec(ctx, updateStockQuery, orderItem.Quantity, orderItem.ItemID)
+		if err != nil {
+			return fmt.Errorf("update stock error: %w", err)
+		}
+
+		if cmdTag.RowsAffected() == 0 {
+			return fmt.Errorf("insufficient stock for item_id: %d", orderItem.ItemID)
+		}
+	}
+
+	return tx.Commit(ctx)
 }
 
 func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
@@ -257,16 +482,13 @@ func (s *PostgresStore) GetCartItems(ctx context.Context, cartID int) ([]models.
 	return items, nil
 }
 
-func (s *PostgresStore) DeleteUserCart(userID int) {
-	// TODO: implement
-}
+func (s *PostgresStore) DeleteCart(ctx context.Context, userID int) error {
 
-func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
-	// TODO: implement
-	return false
-}
+	query := "DELETE FROM carts WHERE user_id = $1"
 
-func (s *PostgresStore) RemoveCartItem(userID int, itemID int) bool {
-	// TODO: implement
-	return false
+	if _, err := s.conn.Exec(ctx, query, userID); err != nil {
+		return fmt.Errorf("delete user cart: %w", err)
+	}
+
+	return nil
 }

@@ -5,19 +5,74 @@ import (
 	"checkout-api/service"
 	"checkout-api/store"
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
 )
+
+type Config struct {
+	Port          string
+	DbURL         string
+	JWTSecret     string
+	RefreshSecret string
+}
+
+func loadConfig() (*Config, error) {
+
+	err := godotenv.Load(".env")
+
+	if err != nil {
+		log.Fatal("Error loading .env file")
+	}
+
+	port := os.Getenv("PORT")
+
+	if port == "" {
+		port = "8080"
+	}
+
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" {
+		return nil, errors.New("DATABASE_URL environment variable not set")
+	}
+
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		return nil, errors.New("JWT_SECRET environment variable not set")
+	}
+
+	refreshSecret := os.Getenv("REFRESH_SECRET")
+	if refreshSecret == "" {
+		return nil, errors.New("REFRESH_SECRET environment variable not set")
+	}
+
+	cfg := &Config{
+		Port:          port,
+		DbURL:         dbURL,
+		JWTSecret:     jwtSecret,
+		RefreshSecret: refreshSecret,
+	}
+
+	return cfg, nil
+}
 
 func main() {
 
 	fmt.Sprintln("Starting server on port 8080...")
 
+	cfg, err := loadConfig()
+
+	if err != nil {
+		log.Fatalf("Error loading config: %v", err)
+	}
+
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://dev:dev@localhost:5432/checkout")
+	conn, err := pgx.Connect(ctx, cfg.DbURL)
 	if err != nil {
 		panic(err)
 	}

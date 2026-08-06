@@ -22,6 +22,14 @@ type Order struct {
 	Items      []LineItem `json:"line_items"`
 	TotalPrice int        `json:"total_price"`
 	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"created_at"`
+}
+
+type OrderItem struct {
+	OrderID  int `json:"order_id"`
+	ItemID   int `json:"item_id"`
+	Quantity int `json:"quantity"`
+	Price    int `json:"price"`
 }
 
 type User struct {
