@@ -10,10 +10,11 @@ func (store *Store) GetItems() []*models.Item {
 	query := `SELECT id, name, category, description, price, stock_size FROM items`
 	rows, err := store.db.Query(query)
 	if err != nil {
-		log.Fatalf("Failed to connect to PostgreSQL: %v", err)
+		log.Fatalf("Failed to query items: %v", err)
 	}
 	defer rows.Close()
-	items := make([]*models.Item, 0, len(store.Items))
+
+	items := make([]*models.Item, 0)
 	for rows.Next() {
 		item := &models.Item{}
 		err := rows.Scan(

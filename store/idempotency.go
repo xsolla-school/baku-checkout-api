@@ -2,20 +2,25 @@ package store
 
 import (
 	"checkout-api/models"
+	"database/sql"
+	"log"
 	"time"
 )
 
 func (store *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord {
-	store.mu.Lock()
-	defer store.mu.Unlock()
+	query := `SELECT status_code, response_body, created_at FROM idempotency_records WHERE key = $1`
 
-	rec, exists := store.IdempotencyMap[key]
-	if !exists {
+	rec := &models.IdempotencyRecord{}
+	err := store.db.QueryRow(query, key).Scan(&rec.StatusCode, &rec.ResponseBody, &rec.CreatedAt)
+	if err != nil {
+		if err != sql.ErrNoRows {
+			log.Printf("Error fetching idempotency record: %v", err)
+		}
 		return nil
 	}
 
 	if time.Since(rec.CreatedAt) > 24*time.Hour {
-		delete(store.IdempotencyMap, key)
+		_, _ = store.db.Exec(`DELETE FROM idempotency_records WHERE key = $1`, key)
 		return nil
 	}
 
@@ -23,16 +28,16 @@ func (store *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord {
 }
 
 func (store *Store) SaveIdempotencyRecord(key string, statusCode int, body []byte) {
-	store.mu.Lock()
-	defer store.mu.Unlock()
+	query := `
+		INSERT INTO idempotency_records (key, status_code, response_body, created_at)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (key) DO UPDATE 
+		SET status_code = EXCLUDED.status_code, 
+		    response_body = EXCLUDED.response_body, 
+		    created_at = EXCLUDED.created_at`
 
-	if store.IdempotencyMap == nil {
-		store.IdempotencyMap = make(map[string]*models.IdempotencyRecord)
-	}
-
-	store.IdempotencyMap[key] = &models.IdempotencyRecord{
-		StatusCode:   statusCode,
-		ResponseBody: body,
-		CreatedAt:    time.Now(),
+	_, err := store.db.Exec(query, key, statusCode, body, time.Now())
+	if err != nil {
+		log.Printf("Failed to save idempotency record: %v", err)
 	}
 }
