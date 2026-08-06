@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -29,8 +30,8 @@ type ItemStore interface {
 	CreateUserCart(ctx context.Context, cart *models.Cart) error
 	UpdateCartItem(ctx context.Context, userId int, itemId int, newQuantity int) (*models.Cart, error)
 	DeleteCartItem(ctx context.Context, userID int, itemID int) error
-	GetIdempotencyRecord(ctx context.Context, key string) (*store.IdempotencyRecord, bool)
-	SaveIdempotencyRecord(ctx context.Context, key string, rec *store.IdempotencyRecord)
+	GetIdempotencyRecord(ctx context.Context, key string) (*store.IdempotencyRecord, error)
+	SaveIdempotencyRecord(ctx context.Context, key string, rec *store.IdempotencyRecord) error
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	DeleteUserCart(ctx context.Context, userID int) (bool, error)
 	CreateUser(ctx context.Context, req models.SignUpRequest) (*models.User, error)
@@ -182,7 +183,14 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		http.Error(writer, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	if record, exists := handler.itemStore.GetIdempotencyRecord(request.Context(), idempotencyKey); exists {
+	record, err := handler.itemStore.GetIdempotencyRecord(request.Context(), idempotencyKey)
+	if err != nil {
+		log.Println("Idempotency SQL error:", err) // 👈 Terminalda real xət
+		http.Error(writer, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	if record != nil {
 		if record.RequestBody != string(bodyBytes) {
 			http.Error(writer, "idempotency-key payload conflict", http.StatusConflict)
 			return

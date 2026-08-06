@@ -49,6 +49,8 @@ func main() {
 		}
 	})
 	http.HandleFunc("/user/signup", handler.SignUp)
+
+
 	log.Println("Server :8080 portunda işə düşdü...")
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
