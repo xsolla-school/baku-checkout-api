@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 
+	"checkout-api/auth"
 	"checkout-api/handlers"
 	"checkout-api/store"
 
@@ -19,6 +20,9 @@ func main() {
 	if err := godotenv.Load(); err != nil {
 		log.Fatal("error loading .env file")
 	}
+
+	// passes JWT_SECRET to the unexported global variable in package auth
+	auth.Init(os.Getenv("JWT_SECRET"))
 
 	ctx := context.Background()
 
@@ -44,10 +48,11 @@ func main() {
 	// s := store.NewInMemStore()
 	postgresStore := store.NewPostgresStore(pgdb)
 	redisStore := store.NewRedisStore(rdb)
-	h := handlers.NewHandler(postgresStore, redisStore)
+	h := handlers.NewHandler(postgresStore, redisStore) // inject postgres and redis
 
-	http.HandleFunc("/user/cart/items/",
-		func(w http.ResponseWriter, r *http.Request) {
+	// this is how middleware in go is used
+	http.Handle("/user/cart/items/",
+		auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodPatch:
 				h.UpdateCartItem(w, r)
@@ -56,10 +61,10 @@ func main() {
 			default:
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			}
-		})
+		})))
 
-	http.HandleFunc("/user/cart",
-		func(w http.ResponseWriter, r *http.Request) {
+	http.Handle("/user/cart",
+		auth.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodGet:
 				h.GetUserCart(w, r)
@@ -68,14 +73,17 @@ func main() {
 			default:
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			}
-		})
+		})))
 
-	http.HandleFunc("/user/orders", h.CreateOrderFromCart)
+	http.Handle("/user/orders",
+		auth.RequireAuth(http.HandlerFunc(h.CreateOrderFromCart)))
 
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)
 
 	http.HandleFunc("/signup", h.SignUp)
+	http.HandleFunc("/login", h.Login)
+	http.HandleFunc("/auth/refresh", h.Refresh)
 
 	log.Println("Server starting on :8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))

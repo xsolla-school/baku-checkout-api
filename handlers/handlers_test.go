@@ -6,8 +6,26 @@ import (
 	"strings"
 	"testing"
 
+	"checkout-api/auth"
 	"checkout-api/store"
 )
+
+func init() {
+	auth.Init("test-secret")
+}
+
+func authedRequest(method, path, body string, userID int) *http.Request {
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if userID > 0 {
+		token, err := auth.SignAccessToken(userID)
+		if err != nil {
+			panic(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return req
+}
 
 func TestGetItems(t *testing.T) {
 	s := store.NewInMemStore()
@@ -108,7 +126,7 @@ func TestGetUserCart(t *testing.T) {
 	tests := []struct {
 		name       string
 		method     string
-		userID     string
+		userID     int
 		setupCart  bool
 		wantStatus int
 		wantBody   string
@@ -116,7 +134,7 @@ func TestGetUserCart(t *testing.T) {
 		{
 			name:       "cart does not exist - returns empty cart",
 			method:     http.MethodGet,
-			userID:     "1",
+			userID:     1,
 			setupCart:  false,
 			wantStatus: http.StatusOK,
 			wantBody:   `"id":"","user_id":1,"items":[]`,
@@ -124,29 +142,22 @@ func TestGetUserCart(t *testing.T) {
 		{
 			name:       "cart exists - returns cart with items",
 			method:     http.MethodGet,
-			userID:     "1",
+			userID:     1,
 			setupCart:  true,
 			wantStatus: http.StatusOK,
 			wantBody:   `"user_id":1,"items":[{"item_id":1`,
 		},
 		{
-			name:       "missing user ID header",
+			name:       "missing bearer token",
 			method:     http.MethodGet,
-			userID:     "",
+			userID:     0,
 			setupCart:  false,
-			wantStatus: http.StatusBadRequest,
-		},
-		{
-			name:       "invalid user ID header",
-			method:     http.MethodGet,
-			userID:     "invalid",
-			setupCart:  false,
-			wantStatus: http.StatusBadRequest,
+			wantStatus: http.StatusUnauthorized,
 		},
 		{
 			name:       "wrong method",
 			method:     http.MethodPost,
-			userID:     "1",
+			userID:     1,
 			setupCart:  false,
 			wantStatus: http.StatusMethodNotAllowed,
 		},
@@ -158,19 +169,15 @@ func TestGetUserCart(t *testing.T) {
 			h := NewHandler(s, nil)
 
 			if tt.setupCart {
-				createReq := httptest.NewRequest(http.MethodPost, "/user/cart", strings.NewReader(`{"user_id":1,"items":[{"item_id":1,"quantity":2}]}`))
-				createReq.Header.Set("Content-Type", "application/json")
+				createReq := authedRequest(http.MethodPost, "/user/cart", `{"items":[{"item_id":1,"quantity":2}]}`, 1)
 				createW := httptest.NewRecorder()
-				h.CreateUserCartAndAddItems(createW, createReq)
+				auth.RequireAuth(http.HandlerFunc(h.CreateUserCartAndAddItems)).ServeHTTP(createW, createReq)
 			}
 
-			req := httptest.NewRequest(tt.method, "/user/cart", nil)
-			if tt.userID != "" {
-				req.Header.Set("X-User-ID", tt.userID)
-			}
+			req := authedRequest(tt.method, "/user/cart", "", tt.userID)
 			w := httptest.NewRecorder()
 
-			h.GetUserCart(w, req)
+			auth.RequireAuth(http.HandlerFunc(h.GetUserCart)).ServeHTTP(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
@@ -187,20 +194,23 @@ func TestCreateOrder(t *testing.T) {
 		name       string
 		method     string
 		body       string
+		userID     int
 		wantStatus int
 		wantBody   string
 	}{
 		{
 			name:       "valid order",
 			method:     http.MethodPost,
-			body:       `{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`,
+			body:       `{"items":[{"item_id":1,"quantity":1}]}`,
+			userID:     1,
 			wantStatus: http.StatusCreated,
 			wantBody:   `"status":"paid"`,
 		},
 		{
 			name:       "invalid item",
 			method:     http.MethodPost,
-			body:       `{"user_id":1,"items":[{"item_id":999,"quantity":1}]}`,
+			body:       `{"items":[{"item_id":999,"quantity":1}]}`,
+			userID:     1,
 			wantStatus: http.StatusBadRequest,
 			wantBody:   "not found",
 		},
@@ -208,12 +218,21 @@ func TestCreateOrder(t *testing.T) {
 			name:       "empty body",
 			method:     http.MethodPost,
 			body:       "",
+			userID:     1,
 			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "missing bearer token",
+			method:     http.MethodPost,
+			body:       `{"items":[{"item_id":1,"quantity":1}]}`,
+			userID:     0,
+			wantStatus: http.StatusUnauthorized,
 		},
 		{
 			name:       "wrong method",
 			method:     http.MethodGet,
 			body:       "",
+			userID:     1,
 			wantStatus: http.StatusMethodNotAllowed,
 		},
 	}
@@ -223,11 +242,10 @@ func TestCreateOrder(t *testing.T) {
 			s := store.NewInMemStore()
 			h := NewHandler(s, nil)
 
-			req := httptest.NewRequest(tt.method, "/orders", strings.NewReader(tt.body))
-			req.Header.Set("Content-Type", "application/json")
+			req := authedRequest(tt.method, "/orders", tt.body, tt.userID)
 			w := httptest.NewRecorder()
 
-			h.CreateOrder(w, req)
+			auth.RequireAuth(http.HandlerFunc(h.CreateOrder)).ServeHTTP(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)

@@ -1,9 +1,10 @@
 package store
 
 import (
-	"checkout-api/models"
 	"context"
 	"time"
+
+	"checkout-api/models"
 )
 
 // InMemStore is an in-memory store for items and orders.
@@ -156,4 +157,11 @@ func (s *InMemStore) CreateUser(_ context.Context, username, passwordHash string
 	s.users[username] = user
 	s.nextUserID++
 	return user, nil
+}
+
+func (s *InMemStore) GetUserByUsername(_ context.Context, username string) (*models.User, error) {
+	if user, ok := s.users[username]; ok {
+		return user, nil
+	}
+	return nil, ErrUserNotFound
 }

@@ -36,8 +36,9 @@ RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 BEGIN
+  -- can use = too, however = also means compare (==), therefore := is more popular to make it distinct
     NEW.updated_at := NOW();
-    RETURN NEW;
+    RETURN NEW; -- returns the modified row
 END;
 $$;
 

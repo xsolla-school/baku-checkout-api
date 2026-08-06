@@ -11,12 +11,12 @@ import (
 )
 
 //? what is going on under the hood
-// race: both transactions read stock = 1, both pass the stock >= 1 check, both run the UPDATE. 
-// The second UPDATE re-reads the row and computes stock - 1 off the committed 0 → -1. Two buyers, 
-// one item → oversold. Classic TOCTOU (Time of Check, Time of Use). 
+// race: both transactions read stock = 1, both pass the stock >= 1 check, both run the UPDATE.
+// The second UPDATE re-reads the row and computes stock - 1 off the committed 0 → -1. Two buyers,
+// one item → oversold. Classic TOCTOU (Time of Check, Time of Use).
 
-// locked: the first SELECT ... FOR UPDATE locks the row. The second one blocks until the first commits, 
-// then re-reads the row and sees stock = 0 → rejected. This is the fix: it serializes the read-check-update 
+// locked: the first SELECT ... FOR UPDATE locks the row. The second one blocks until the first commits,
+// then re-reads the row and sees stock = 0 → rejected. This is the fix: it serializes the read-check-update
 // so the second buyer sees the winner's effect.
 
 const (
@@ -25,17 +25,15 @@ const (
 	quantity = 1
 )
 
-// buy runs one buyer in its own transaction.
-// mode = "locked" uses SELECT ... FOR UPDATE, anything else uses a plain SELECT.
 func buy(ctx context.Context, pool *pgxpool.Pool, mode string, start <-chan struct{}, results chan<- string) {
-	<-start // barrier: both goroutines fire at the same moment
+	<-start //? released below using close(). Both goroutines start simultaneously (gives them proper headstart)
 
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		results <- fmt.Sprintf("begin error: %v", err)
 		return
 	}
-	defer tx.Rollback(ctx) // no-op after a successful Commit
+	defer tx.Rollback(ctx) // rollback doesn't change anything after a commit, therefore it's safe to defer it
 
 	var stock int
 	query := "SELECT stock FROM items WHERE id = $1"
@@ -47,8 +45,7 @@ func buy(ctx context.Context, pool *pgxpool.Pool, mode string, start <-chan stru
 		return
 	}
 
-	// Widen the race window so both transactions have read stock=1
-	// before either one decrements. Real workloads race here "for free".
+	// done so that a goroutine doesn't write to db before the other reads the stock, evens them out so to say
 	time.Sleep(50 * time.Millisecond)
 
 	if stock < quantity {
@@ -69,27 +66,28 @@ func buy(ctx context.Context, pool *pgxpool.Pool, mode string, start <-chan stru
 }
 
 func runDemo(ctx context.Context, pool *pgxpool.Pool, mode string) {
-	// Reset the item so every run starts from stock = 1.
+	// reset item stock back to 1
 	if _, err := pool.Exec(ctx, "UPDATE items SET stock = 1 WHERE id = $1", itemID); err != nil {
 		log.Fatal(err)
 	}
 
-	start := make(chan struct{})
-	results := make(chan string, 2)
+	start := make(chan struct{}) // empty struct, bc it serves as a signal (empty struct has literally no size)
+	results := make(chan string, 2) // an idiomatic way to return errors from a goroutine in Go
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() { defer wg.Done(); buy(ctx, pool, mode, start, results) }()
 	go func() { defer wg.Done(); buy(ctx, pool, mode, start, results) }()
 
 	close(start) // release both goroutines simultaneously
-	wg.Wait()
-	close(results)
+	wg.Wait() // wait until all waitgroups are done
+	close(results) // close results so that the loop underneath doesn't block the main goroutine forever
 
 	fmt.Printf("\n--- mode: %s ---\n", mode)
 	for r := range results {
 		fmt.Println(r)
 	}
 
+	// show the final stock after the sales
 	var final int
 	pool.QueryRow(ctx, "SELECT stock FROM items WHERE id = $1", itemID).Scan(&final)
 	fmt.Printf("final stock = %d (started at 1)\n", final)
@@ -104,5 +102,5 @@ func main() {
 	defer pool.Close()
 
 	runDemo(ctx, pool, "race")   // no lock  -> expect overselling
-	runDemo(ctx, pool, "locked") // FOR UPDATE -> expect exactly 1 sold
+	runDemo(ctx, pool, "locked") // a row-level FOR UPDATE pessimistic lock -> expect exactly 1 sold
 }

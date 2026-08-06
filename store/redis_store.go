@@ -3,13 +3,17 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"checkout-api/models"
 
 	"github.com/redis/go-redis/v9"
 )
+
+var ErrTokenNotFound = errors.New("refresh token not found")
 
 type RedisStore struct {
 	client *redis.Client
@@ -21,82 +25,40 @@ func NewRedisStore(client *redis.Client) *RedisStore {
 	}
 }
 
-func (s *RedisStore) GetItems(ctx context.Context) ([]*models.Item, error) {
-	// TODO: implement
-	return nil, nil
-}
-
-func (s *RedisStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
-	// TODO: implement
-	return nil, nil
-}
-
-func (s *RedisStore) ItemInStock(ctx context.Context, itemID, needed int) (bool, error) {
-	// TODO: implement
-	return false, nil
-}
-
-func (s *RedisStore) IncreaseStock(ctx context.Context, itemID, amount int) error {
-	// TODO: implement
-	return nil
-}
-
-func (s *RedisStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
-	// TODO: implement
-	return nil, nil
-}
-
-func (s *RedisStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
-	// TODO: implement
-	return nil
-}
-
-func (s *RedisStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
-	// TODO: implement
-	return nil, nil
-}
-
-func (s *RedisStore) DeleteUserCart(ctx context.Context, userID int) error {
-	// TODO: implement
-	return nil
-}
-
-func (s *RedisStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (bool, error) {
-	// TODO: implement
-	return false, nil
-}
-
-func (s *RedisStore) RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error) {
-	// TODO: implement
-	return false, nil
-}
-
-func (s *RedisStore) CreateIdempotencyRecord(ctx context.Context, key string, record *models.IdempotencyRecord) error {
-	// TODO: implement
-	return nil
-}
-
-func (s *RedisStore) GetIdempotencyRecord(ctx context.Context, key string) (*models.IdempotencyRecord, error) {
-	// TODO: implement
-	return nil, nil
-}
-
-func (s *RedisStore) DeleteIdempotencyRecord(ctx context.Context, key string) error {
-	// TODO: implement
-	return nil
-}
-
-func (s *RedisStore) CreateUser(ctx context.Context, username, passwordHash string) (*models.User, error) {
-	// TODO: implement
-	return nil, nil
-}
-
 func itemCacheKey(id int) string {
 	return fmt.Sprintf("items:%d", id)
 }
 
 func cartCacheKey(userID int) string {
 	return fmt.Sprintf("cart:%d", userID)
+}
+
+func refreshTokenKey(hash string) string {
+	return fmt.Sprintf("refresh:%s", hash)
+}
+
+func (s *RedisStore) SaveRefreshToken(ctx context.Context, userID int, hash string, ttl time.Duration) error {
+	return s.client.Set(ctx, refreshTokenKey(hash), userID, ttl).Err()
+}
+
+func (s *RedisStore) GetRefreshTokenUserID(ctx context.Context, hash string) (int, error) {
+	val, err := s.client.Get(ctx, refreshTokenKey(hash)).Result()
+	if err == redis.Nil {
+		return 0, ErrTokenNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+
+	userID, err := strconv.Atoi(val)
+	if err != nil {
+		return 0, err
+	}
+	return userID, nil
+}
+
+func (s *RedisStore) DeleteRefreshToken(ctx context.Context, hash string) error {
+	return s.client.Del(ctx, refreshTokenKey(hash)).Err()
 }
 
 func (s *RedisStore) GetCachedItems(ctx context.Context) ([]*models.Item, error) {

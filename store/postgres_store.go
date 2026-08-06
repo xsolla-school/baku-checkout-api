@@ -1,10 +1,11 @@
 package store
 
 import (
-	"checkout-api/models"
 	"context"
 	"errors"
 	"fmt"
+
+	"checkout-api/models"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -12,6 +13,9 @@ import (
 
 // ErrUserExists is returned when a username is already registered.
 var ErrUserExists = errors.New("user already exists")
+
+// ErrUserNotFound is returned when no user matches the given username.
+var ErrUserNotFound = errors.New("user not found")
 
 type PostgresStore struct {
 	db *pgxpool.Pool
@@ -262,5 +266,21 @@ func (s *PostgresStore) CreateUser(ctx context.Context, username string, passwor
 
 	user.Username = username
 	user.Password = passwordHash
+	return &user, nil
+}
+
+func (s *PostgresStore) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
+	var user models.User
+	err := s.db.QueryRow(ctx,
+		`SELECT id, username, password, created_at FROM users WHERE username = $1`,
+		username).
+		Scan(&user.ID, &user.Username, &user.Password, &user.CreatedAt)
+	if err == pgx.ErrNoRows {
+		return nil, ErrUserNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to query user: %w", err)
+	}
+
 	return &user, nil
 }
