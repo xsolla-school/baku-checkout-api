@@ -4,20 +4,26 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
+	"strings"
 	"sync"
 
 	"checkout-api/internal/models"
 	store "checkout-api/internal/storage"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
 )
 
 const (
-	databaseURL = "postgresql://postgres:postgres@localhost:5433/postgres"
 	itemID      = 1
 	userID      = 999
 	startStock  = 1
 )
+
+type Config struct {
+	DatabaseURL string `env:"DATABASE_URL"`
+}
 
 type result struct {
 	name string
@@ -25,9 +31,18 @@ type result struct {
 }
 
 func main() {
+	if err := godotenv.Load(".env"); err != nil {
+		log.Fatalf("failed to load .env: %v", err)
+	}
+
+	cfg, err := loadConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	ctx := context.Background()
 
-	conn, err := pgx.Connect(ctx, databaseURL)
+	conn, err := pgx.Connect(ctx, cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("failed to connect to postgres: %v", err)
 	}
@@ -107,4 +122,25 @@ func main() {
 	fmt.Printf("Failure count: %d\n", failureCount)
 	fmt.Printf("Final stock for item %d: %d\n", itemID, finalItem.Stock)
 	fmt.Println("Expected result with SELECT FOR UPDATE: 1 success, 1 failure, final stock 0")
+}
+
+func loadConfig() (*Config, error) {
+	databaseURL, err := requireEnv("DATABASE_URL")
+	if err != nil {
+		return nil, err
+	}
+
+	return &Config{
+		DatabaseURL: databaseURL,
+	}, nil
+}
+
+func requireEnv(key string) (string, error) {
+	value, ok := os.LookupEnv(key)
+	value = strings.TrimSpace(value)
+	if !ok || value == "" {
+		return "", fmt.Errorf("%s is required", key)
+	}
+
+	return value, nil
 }
