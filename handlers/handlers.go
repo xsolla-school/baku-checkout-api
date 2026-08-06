@@ -5,16 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/golang-jwt/jwt/v5"
-	"github.com/jackc/pgx/v5"
-	"golang.org/x/crypto/bcrypt"
 	"net/http"
 	"net/mail"
 	"strconv"
-	"strings"
 	"time"
 
 	"checkout-api/models"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // ItemStore defines the data operations the handler needs.
@@ -29,21 +29,33 @@ type ItemStore interface {
 	RemoveCartItem(ctx context.Context, userID int, itemID int) error
 	SaveUser(ctx context.Context, email string, hash []byte) error
 	FindUserByEmail(ctx context.Context, email string) (models.User, error)
+	SaveRefreshToken(
+		ctx context.Context,
+		userID int,
+		tokenHash []byte,
+		expiresAt time.Time,
+	) error
+	RotateRefreshToken(
+		ctx context.Context,
+		oldTokenHash []byte,
+		newTokenHash []byte,
+		newExpiresAt time.Time,
+	) (int, error)
 }
-
-var SigningSecret string = "5298365169"
 
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
 	store            ItemStore
 	idempotencyCache map[string]*IdempotencyRecord
+	jwtSecret        []byte
 }
 
 // NewHandler creates a Handler with the given store.
-func NewHandler(s ItemStore) *Handler {
+func NewHandler(s ItemStore, jwtSecret []byte) *Handler {
 	return &Handler{
 		store:            s,
 		idempotencyCache: make(map[string]*IdempotencyRecord),
+		jwtSecret:        jwtSecret,
 	}
 }
 
@@ -52,6 +64,8 @@ type IdempotencyRecord struct {
 	StatusCode int
 	Expiry     time.Time
 }
+
+// PaymentResult simulates payment provider result.
 
 // mockProcessPayment simulates a payment provider call.
 func mockProcessPayment(amount int) PaymentResult {
@@ -68,47 +82,12 @@ func mockProcessPayment(amount int) PaymentResult {
 }
 
 func (h *Handler) UpsertCartItem(w http.ResponseWriter, r *http.Request) {
-	authorizationHeaderStr := r.Header.Get("Authorization")
-	if authorizationHeaderStr == "" {
+	userID, ok := userIDFromContext(r.Context())
+	if !ok {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
-	scheme := "bearer "
-	if len(authorizationHeaderStr) < len(scheme) {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-	userScheme := authorizationHeaderStr[:len(scheme)] // BeArER
-	if !strings.EqualFold(scheme, userScheme) {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	userJWT := authorizationHeaderStr[len(scheme):]
-	var claims jwt.RegisteredClaims
-	_, err := jwt.ParseWithClaims(
-		userJWT,
-		&claims,
-		func(t *jwt.Token) (any, error) {
-			return []byte(SigningSecret), nil
-		},
-		jwt.WithValidMethods([]string{"HS256"}),
-	)
-	if err != nil {
-		fmt.Printf("failed to parse jwt %q", err.Error())
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	userID, err := strconv.Atoi(claims.Subject)
-	if err != nil {
-		fmt.Printf("failed to parse jwt %q", err.Error())
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	// user is now authenticated
 	itemIDStr := r.PathValue("item_id")
 	if itemIDStr == "" {
 		http.Error(w, "missing item_id", http.StatusBadRequest)
@@ -143,15 +122,9 @@ func (h *Handler) UpsertCartItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
-	userIDStr := r.Header.Get("X-User-ID")
-	if userIDStr == "" {
-		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
-		return
-	}
-
-	userID, err := strconv.Atoi(userIDStr)
-	if err != nil {
-		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+	userID, ok := userIDFromContext(r.Context())
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
@@ -178,15 +151,9 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
-	userIDStr := r.Header.Get("X-User-ID")
-	if userIDStr == "" {
-		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
-		return
-	}
-
-	userID, err := strconv.Atoi(userIDStr)
-	if err != nil {
-		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+	userID, ok := userIDFromContext(r.Context())
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
@@ -216,15 +183,9 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
-	userIDStr := r.Header.Get("X-User-ID")
-	if userIDStr == "" {
-		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
-		return
-	}
-
-	userID, err := strconv.Atoi(userIDStr)
-	if err != nil {
-		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+	userID, ok := userIDFromContext(r.Context())
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
@@ -305,7 +266,6 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	w.Write(responseBody)
 }
 
-// GetItems handles GET /items — returns all available items.
 func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 	items, err := h.store.GetItems(r.Context())
 	if err != nil {
@@ -314,10 +274,8 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, items)
-	return
 }
 
-// GetItemByID handles GET /items/{id} — returns a single i`tem.
 func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 	itemIDStr := r.PathValue("item_id")
 	if itemIDStr == "" {
@@ -346,10 +304,8 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, item)
-	return
 }
 
-// writeJSON encodes v as JSON and writes it to the response.
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -382,7 +338,7 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
-	// issue jwt
+
 	fifteenAfter := time.Now().Add(15 * time.Minute)
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
 		ExpiresAt: jwt.NewNumericDate(fifteenAfter),
@@ -390,21 +346,36 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 		IssuedAt:  jwt.NewNumericDate(time.Now()),
 	})
 
-	signedString, err := token.SignedString([]byte(SigningSecret))
+	signedJWT, err := token.SignedString(h.jwtSecret)
 	if err != nil {
 		fmt.Printf("cannot generate signed string %q", err.Error())
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
 
-	// store session(refresh token)
-	// TODO: do it yourself
-	// generate a random string(bonus: if you use a CSPRNG to generate a random sequence of bytes)
-	// insert into refresh_tokens (token_value, is_active) values ("sOmERANdomlYGeNERATEDstRing", 1)
+	rawToken, tokenHash, err := generateRefreshToken()
+	if err != nil {
+		fmt.Printf("cannot generate refresh token: %v\n", err)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	refreshTokenExpiresAt := time.Now().Add(30 * 24 * time.Hour)
+
+	if err := h.store.SaveRefreshToken(
+		r.Context(),
+		user.ID,
+		[]byte(tokenHash),
+		refreshTokenExpiresAt,
+	); err != nil {
+		fmt.Printf("cannot save refresh token: %v\n", err)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, AuthResponse{
-		JWT:          signedString,
-		RefreshToken: "sOmERANdomlYGeNERATEDstRing",
+		JWT:          signedJWT,
+		RefreshToken: rawToken,
 	})
 }
 
@@ -416,7 +387,6 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// validate email
 	_, err = mail.ParseAddress(req.Email)
 	if err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, ErrorMessageResponse{
@@ -426,7 +396,6 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pwlen := len(req.Password)
-	// validate password
 	if pwlen < 12 || pwlen > 25 {
 		writeJSON(w, http.StatusUnprocessableEntity, ErrorMessageResponse{
 			Message: "password is too short or too long",
@@ -450,11 +419,54 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) IssueJWT(w http.ResponseWriter, r *http.Request) {
-	// TODO: implement issueing of new JWT with refresh token
-	// check if refresh_token exists in the db and still active
-	// generate a new JWT
-	// generate a new random string (bonus: if you use a CSPRNG to generate a random sequence of bytes) as refresh_token
-	// save new refresh token in db
-	// deactivate old refresh token
+	oldRefreshToken := r.Header.Get("Refresh-Token")
+	if oldRefreshToken == "" {
+		http.Error(w, "Refresh-Token header is required", http.StatusUnauthorized)
+		return
+	}
 
+	newRawToken, newTokenHash, err := generateRefreshToken()
+	if err != nil {
+		fmt.Printf("failed to generate refresh token: %v\n", err)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	oldTokenHash := hashRefreshToken(oldRefreshToken)
+	newRefreshExpiresAt := time.Now().Add(30 * 24 * time.Hour)
+
+	userID, err := h.store.RotateRefreshToken(
+		r.Context(),
+		[]byte(oldTokenHash),
+		[]byte(newTokenHash),
+		newRefreshExpiresAt,
+	)
+	if err != nil {
+		fmt.Printf("failed to rotate refresh token: %v\n", err)
+		http.Error(w, "Invalid or expired refresh token", http.StatusUnauthorized)
+		return
+	}
+
+	accessExpiresAt := time.Now().Add(15 * time.Minute)
+
+	token := jwt.NewWithClaims(
+		jwt.SigningMethodHS256,
+		jwt.RegisteredClaims{
+			Subject:   strconv.Itoa(userID),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			ExpiresAt: jwt.NewNumericDate(accessExpiresAt),
+		},
+	)
+
+	signedJWT, err := token.SignedString(h.jwtSecret)
+	if err != nil {
+		fmt.Printf("failed to sign JWT: %v\n", err)
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, AuthResponse{
+		JWT:          signedJWT,
+		RefreshToken: newRawToken,
+	})
 }

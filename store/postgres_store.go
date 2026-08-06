@@ -1,118 +1,196 @@
 package store
 
 import (
-	"checkout-api/models"
 	"context"
 	"errors"
 	"fmt"
+	"time"
+
+	"checkout-api/models"
 
 	"github.com/jackc/pgx/v5"
 )
 
-// PostgresStore is an in-memory store for items and orders.
+// PostgresStore - verilənlər bazası ilə işləyən məhsul və sifariş saxlancı.
 type PostgresStore struct {
-	conn *pgx.Conn
+	dbConn *pgx.Conn
 }
 
-// NewPostgresStore creates a Store pre-loaded with seed data.
-func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
-	s := &PostgresStore{
-		conn: conn,
+// NewPostgresStore yeni Postgres saxlancı yaradır.
+func NewPostgresStore(dbConn *pgx.Conn) *PostgresStore {
+	return &PostgresStore{
+		dbConn: dbConn,
 	}
-	return s
 }
 
 func (s *PostgresStore) DB() *Query {
 	return &Query{
-		DBTX: s.conn,
+		DBTX: s.dbConn,
 	}
 }
 
-func (s *PostgresStore) WithTx(tx pgx.Tx) *Query {
+func (s *PostgresStore) WithTx(transaction pgx.Tx) *Query {
 	return &Query{
-		DBTX: tx,
+		DBTX: transaction,
 	}
 }
 
 func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
-	rows, err := s.DB().GetItems(ctx)
+	queryRows, err := s.DB().GetItems(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w: failed to select all items", err)
 	}
-	defer rows.Close()
+	defer queryRows.Close()
 
-	items := make([]*models.Item, 0)
-	for rows.Next() {
-		var item models.Item
-		err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
+	var itemList []*models.Item
+	for queryRows.Next() {
+		var currentItem models.Item
+		err := queryRows.Scan(
+			&currentItem.ID,
+			&currentItem.Name,
+			&currentItem.Description,
+			&currentItem.Price,
+			&currentItem.Stock,
+			&currentItem.CreatedAt,
+		)
 		if err != nil {
 			return nil, fmt.Errorf("unable to scan row: %w", err)
 		}
-		items = append(items, &item)
-	}
-	if rows.Err() != nil {
-		return nil, err
+		itemList = append(itemList, &currentItem)
 	}
 
-	return items, nil
+	if queryRows.Err() != nil {
+		return nil, queryRows.Err()
+	}
+
+	return itemList, nil
 }
 
 func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
-	var item models.Item
-	err := s.DB().GetItemByID(ctx, id).Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
+	var targetItem models.Item
+	err := s.DB().GetItemByID(ctx, id).Scan(
+		&targetItem.ID,
+		&targetItem.Name,
+		&targetItem.Description,
+		&targetItem.Price,
+		&targetItem.Stock,
+		&targetItem.CreatedAt,
+	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, err
 	}
-	return &item, nil
+	return &targetItem, nil
 }
 
-func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
-	tx, err := s.conn.Begin(ctx)
+func (s *PostgresStore) RotateRefreshToken(
+	ctx context.Context,
+	oldTokenHash []byte,
+	newTokenHash []byte,
+	newExpiresAt time.Time,
+) (int, error) {
+	activeTx, err := s.dbConn.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("failed to begin refresh-token transaction: %w", err)
+	}
+	defer activeTx.Rollback(ctx)
+
+	transactionQuery := s.WithTx(activeTx)
+	var currentUserID int
+	var oldExpiryTime time.Time
+
+	err = transactionQuery.GetActiveRefreshTokenForUpdate(ctx, oldTokenHash).Scan(
+		&currentUserID,
+		&oldExpiryTime,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, fmt.Errorf("invalid or inactive refresh token")
+		}
+		return 0, fmt.Errorf("failed to retrieve refresh token: %w", err)
+	}
+
+	if time.Now().After(oldExpiryTime) {
+		return 0, fmt.Errorf("refresh token has expired")
+	}
+
+	cmdTag, err := transactionQuery.DeactivateRefreshToken(ctx, oldTokenHash)
+	if err != nil {
+		return 0, fmt.Errorf("failed to deactivate refresh token: %w", err)
+	}
+	if cmdTag.RowsAffected() != 1 {
+		return 0, fmt.Errorf("failed to deactivate refresh token")
+	}
+
+	if _, err := transactionQuery.InsertRefreshToken(ctx, currentUserID, newTokenHash, newExpiresAt); err != nil {
+		return 0, fmt.Errorf("failed to save new refresh token: %w", err)
+	}
+
+	if err := activeTx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("failed to commit refresh-token rotation: %w", err)
+	}
+
+	return currentUserID, nil
+}
+
+func (s *PostgresStore) CreateOrder(
+	ctx context.Context,
+	userID int,
+	items []models.LineItem,
+	total int,
+	status string,
+) (*models.Order, error) {
+	orderTx, err := s.dbConn.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer orderTx.Rollback(ctx)
 
-	q := s.WithTx(tx)
+	txQuery := s.WithTx(orderTx)
 
-	// Pessimistic lock: acquire row-level lock on each item and verify sufficient stock.
 	for _, lineItem := range items {
-		var item models.Item
-		err := q.GetItemByIDForUpdate(ctx, lineItem.ItemID).Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
+		var dbItem models.Item
+		err := txQuery.GetItemByIDForUpdate(ctx, lineItem.ItemID).Scan(
+			&dbItem.ID,
+			&dbItem.Name,
+			&dbItem.Description,
+			&dbItem.Price,
+			&dbItem.Stock,
+			&dbItem.CreatedAt,
+		)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil, fmt.Errorf("item %d not found", lineItem.ItemID)
 			}
 			return nil, fmt.Errorf("failed to lock item %d: %w", lineItem.ItemID, err)
 		}
-		if item.Stock < lineItem.Quantity {
-			return nil, fmt.Errorf("insufficient stock for item %d: have %d, need %d", lineItem.ItemID, item.Stock, lineItem.Quantity)
+		if dbItem.Stock < lineItem.Quantity {
+			return nil, fmt.Errorf("insufficient stock for item %d: have %d, need %d", lineItem.ItemID, dbItem.Stock, lineItem.Quantity)
 		}
 	}
 
-	var orderID int
-	if err := q.InsertOrderReturning(ctx, userID, total, status).Scan(&orderID); err != nil {
+	var newOrderID int
+	if err := txQuery.InsertOrderReturning(ctx, userID, total, status).Scan(&newOrderID); err != nil {
 		return nil, fmt.Errorf("failed to insert order: %w", err)
 	}
 
 	for _, lineItem := range items {
-		if _, err := q.InsertLineItem(ctx, orderID, lineItem.ItemID, lineItem.Price, lineItem.Quantity); err != nil {
+		if _, err := txQuery.InsertLineItem(ctx, newOrderID, lineItem.ItemID, lineItem.Price, lineItem.Quantity); err != nil {
 			return nil, fmt.Errorf("failed to insert line item for item %d: %w", lineItem.ItemID, err)
 		}
-		if _, err := q.DecrementItemStock(ctx, lineItem.ItemID, lineItem.Quantity); err != nil {
+		if _, err := txQuery.DecrementItemStock(ctx, lineItem.ItemID, lineItem.Quantity); err != nil {
 			return nil, fmt.Errorf("failed to decrement stock for item %d: %w", lineItem.ItemID, err)
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := orderTx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("failed to commit transaction: %w", err)
 	}
 
 	return &models.Order{
-		ID:     orderID,
+		ID:     newOrderID,
 		UserID: userID,
 		Items:  items,
 		Total:  total,
@@ -131,25 +209,34 @@ func (s *PostgresStore) UpsertCartItem(ctx context.Context, userID int, itemID i
 }
 
 func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) ([]models.CartItem, error) {
-	rows, err := s.DB().GetItemsFromUserCart(ctx, userID)
+	cartRows, err := s.DB().GetItemsFromUserCart(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get cart for user %d: %w", userID, err)
 	}
-	defer rows.Close()
+	defer cartRows.Close()
 
-	items := make([]models.CartItem, 0)
-	for rows.Next() {
-		var item models.CartItem
-		if err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt, &item.Quantity); err != nil {
+	var cartItemsList []models.CartItem
+	for cartRows.Next() {
+		var cartElem models.CartItem
+		if err := cartRows.Scan(
+			&cartElem.ID,
+			&cartElem.Name,
+			&cartElem.Description,
+			&cartElem.Price,
+			&cartElem.Stock,
+			&cartElem.CreatedAt,
+			&cartElem.Quantity,
+		); err != nil {
 			return nil, fmt.Errorf("failed to scan cart row: %w", err)
 		}
-		items = append(items, item)
-	}
-	if rows.Err() != nil {
-		return nil, rows.Err()
+		cartItemsList = append(cartItemsList, cartElem)
 	}
 
-	return items, nil
+	if cartRows.Err() != nil {
+		return nil, cartRows.Err()
+	}
+
+	return cartItemsList, nil
 }
 
 func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) error {
@@ -163,17 +250,29 @@ func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID i
 }
 
 func (s *PostgresStore) FindUserByEmail(ctx context.Context, email string) (models.User, error) {
-	var user models.User
-	row := s.DB().GetUserByEmail(ctx, email)
-	err := row.Scan(&user.ID, &user.Email, &user.Hash)
+	var appUser models.User
+	queryRow := s.DB().GetUserByEmail(ctx, email)
+	err := queryRow.Scan(&appUser.ID, &appUser.Email, &appUser.Hash)
 	if err != nil {
 		return models.User{}, err
 	}
-
-	return user, nil
+	return appUser, nil
 }
 
 func (s *PostgresStore) SaveUser(ctx context.Context, email string, hash []byte) error {
 	_, err := s.DB().InsertUser(ctx, email, hash)
 	return err
+}
+
+func (s *PostgresStore) SaveRefreshToken(
+	ctx context.Context,
+	userID int,
+	tokenHash []byte,
+	expiresAt time.Time,
+) error {
+	_, err := s.DB().InsertRefreshToken(ctx, userID, tokenHash, expiresAt)
+	if err != nil {
+		return fmt.Errorf("failed to save refresh token: %w", err)
+	}
+	return nil
 }

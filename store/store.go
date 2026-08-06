@@ -4,56 +4,58 @@ import (
 	"checkout-api/models"
 )
 
-// Store is an in-memory store for items and orders.
+// Store - sadə daxili yaddaş əsaslı məhsul və sifariş saxlancı.
 type Store struct {
 	items       map[int]*models.Item
 	orders      map[int]*models.Order
-	nextOrderID int
 	carts       map[int]*models.Cart
+	nextOrderID int
 }
 
-// NewStore creates a Store pre-loaded with seed data.
+// NewStore ilkin məlumatlarla yeni Store obyekti yaradır.
 func NewStore() *Store {
-	s := &Store{
+	storeInstance := &Store{
 		items:       make(map[int]*models.Item),
 		orders:      make(map[int]*models.Order),
-		nextOrderID: 1,
 		carts:       make(map[int]*models.Cart),
+		nextOrderID: 1,
 	}
 
-	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
-	s.items[2] = &models.Item{ID: 2, Name: "Mouse", Description: "Wireless mouse", Price: 2500, Stock: 50}
-	s.items[3] = &models.Item{ID: 3, Name: "Keyboard", Description: "Mechanical keyboard", Price: 8000, Stock: 30}
+	storeInstance.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
+	storeInstance.items[2] = &models.Item{ID: 2, Name: "Mouse", Description: "Wireless mouse", Price: 2500, Stock: 50}
+	storeInstance.items[3] = &models.Item{ID: 3, Name: "Keyboard", Description: "Mechanical keyboard", Price: 8000, Stock: 30}
 
-	return s
+	return storeInstance
 }
 
-// GetItems returns all available items.
+// GetItems bütün mövcud məhsulları qaytarır.
 func (s *Store) GetItems() []*models.Item {
-	items := make([]*models.Item, 0, len(s.items))
-	for _, item := range s.items {
-		items = append(items, item)
+	itemList := make([]*models.Item, 0, len(s.items))
+	for _, itm := range s.items {
+		itemList = append(itemList, itm)
 	}
-	return items
+	return itemList
 }
 
-// GetItem returns a single item by ID, or nil if not found.
+// GetItem ID-ə görə tək bir məhsul tapır, tapılmadıqda nil qaytarır.
 func (s *Store) GetItem(id int) *models.Item {
 	return s.items[id]
 }
 
-// CreateOrder creates a new order and returns it.
+// CreateOrder yeni sifariş yaradır və onu əlavə edib qaytarır.
 func (s *Store) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
-	order := &models.Order{
+	newOrder := &models.Order{
 		ID:     s.nextOrderID,
 		UserID: userID,
 		Items:  items,
 		Total:  total,
 		Status: status,
 	}
-	s.orders[order.ID] = order
+
+	s.orders[newOrder.ID] = newOrder
 	s.nextOrderID++
-	return order
+
+	return newOrder
 }
 
 func (s *Store) CreateUserCart(cart *models.Cart) {
@@ -61,8 +63,8 @@ func (s *Store) CreateUserCart(cart *models.Cart) {
 }
 
 func (s *Store) GetUserCart(userID int) *models.Cart {
-	if c, ok := s.carts[userID]; ok {
-		return c
+	if userCart, found := s.carts[userID]; found {
+		return userCart
 	}
 	return nil
 }

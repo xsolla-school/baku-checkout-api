@@ -1,51 +1,75 @@
 package main
 
 import (
+	"checkout-api/handlers"
+	"checkout-api/store"
 	"context"
 	"fmt"
 	"log"
 	"net/http"
-
-	"checkout-api/handlers"
-	"checkout-api/store"
+	"os"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
 )
 
 func main() {
-	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
-	if err != nil {
-		panic(err)
+	if err := godotenv.Load(); err != nil {
+		log.Println("warning: .env file not found; using system environment variables")
 	}
 
-	err = conn.Ping(ctx)
+	databaseURL := mustGetEnv("DATABASE_URL")
+	jwtSecret := mustGetEnv("JWT_SECRET")
+
+	ctx := context.Background()
+
+	conn, err := pgx.Connect(ctx, databaseURL)
 	if err != nil {
-		panic(err)
+		log.Fatalf("failed to connect to database: %v", err)
 	}
-	fmt.Println("successfully connected to db")
+	defer conn.Close(ctx)
+
+	if err := conn.Ping(ctx); err != nil {
+		log.Fatalf("failed to ping database: %v", err)
+	}
 
 	// s := store.NewInMemStore()
 	postgresStore := store.NewPostgresStore(conn)
-	h := handlers.NewHandler(postgresStore)
+	h := handlers.NewHandler(postgresStore, []byte(jwtSecret))
 
 	// cart
-	http.HandleFunc("GET /user/cart", h.GetUserCart)
-	http.HandleFunc("PATCH /user/cart/items/{item_id}", h.UpsertCartItem)
-	http.HandleFunc("DELETE /user/cart/items/{item_id}", h.RemoveCartItem)
+	http.Handle(
+		"GET /user/cart",
+		h.AuthMiddleware(http.HandlerFunc(h.GetUserCart)),
+	)
 
-	// orders
-	http.HandleFunc("POST /orders", h.CreateOrder)
+	http.Handle(
+		"PATCH /user/cart/items/{item_id}",
+		h.AuthMiddleware(http.HandlerFunc(h.UpsertCartItem)),
+	)
 
-	// items
+	http.Handle(
+		"DELETE /user/cart/items/{item_id}",
+		h.AuthMiddleware(http.HandlerFunc(h.RemoveCartItem)),
+	)
+
+	http.Handle(
+		"POST /orders",
+		h.AuthMiddleware(http.HandlerFunc(h.CreateOrder)),
+	)
 	http.HandleFunc("GET /items", h.GetItems)
 	http.HandleFunc("GET /items/{item_id}", h.GetItemByID)
-
-	// users
 	http.HandleFunc("POST /signup", h.CreateUser)
 	http.HandleFunc("POST /login", h.LoginUser)
 	http.HandleFunc("GET /token", h.IssueJWT)
 
 	fmt.Println("Server starting on :8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))
+}
+func mustGetEnv(key string) string {
+	value, ok := os.LookupEnv(key)
+	if !ok || value == "" {
+		log.Fatalf("%s is not set", key)
+	}
+	return value
 }

@@ -4,43 +4,44 @@ import (
 	"checkout-api/models"
 	"context"
 	"fmt"
+
 	"github.com/jackc/pgx/v5"
 )
 
-// InMemStore is an in-memory store for items and orders.
+// InMemStore - yaddaşda işləyən məhsul və sifariş saxlancı.
 type InMemStore struct {
 	items       map[int]*models.Item
 	orders      map[int]*models.Order
 	carts       map[int][]models.Cart
+	users       map[string]models.User
 	nextOrderID int
 	nextUserID  int
-	users       map[string]models.User
 }
 
-// NewInMemStore creates a Store pre-loaded with seed data.
+// NewInMemStore ilkin məlumatlarla (seed data) yeni saxlanc yaradır.
 func NewInMemStore() *InMemStore {
-	s := &InMemStore{
+	storeInstance := &InMemStore{
 		items:       make(map[int]*models.Item),
 		orders:      make(map[int]*models.Order),
 		carts:       make(map[int][]models.Cart),
+		users:       make(map[string]models.User),
 		nextOrderID: 1,
 		nextUserID:  1,
-		users:       make(map[string]models.User),
 	}
 
-	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
-	s.items[2] = &models.Item{ID: 2, Name: "Mouse", Description: "Wireless mouse", Price: 2500, Stock: 50}
-	s.items[3] = &models.Item{ID: 3, Name: "Keyboard", Description: "Mechanical keyboard", Price: 8000, Stock: 30}
+	storeInstance.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
+	storeInstance.items[2] = &models.Item{ID: 2, Name: "Mouse", Description: "Wireless mouse", Price: 2500, Stock: 50}
+	storeInstance.items[3] = &models.Item{ID: 3, Name: "Keyboard", Description: "Mechanical keyboard", Price: 8000, Stock: 30}
 
-	return s
+	return storeInstance
 }
 
 func (s *InMemStore) GetItems(_ context.Context) ([]*models.Item, error) {
-	items := make([]*models.Item, 0, len(s.items))
-	for _, item := range s.items {
-		items = append(items, item)
+	itemList := make([]*models.Item, 0, len(s.items))
+	for _, itm := range s.items {
+		itemList = append(itemList, itm)
 	}
-	return items, nil
+	return itemList, nil
 }
 
 func (s *InMemStore) GetItem(_ context.Context, id int) (*models.Item, error) {
@@ -48,56 +49,67 @@ func (s *InMemStore) GetItem(_ context.Context, id int) (*models.Item, error) {
 }
 
 func (s *InMemStore) CreateOrder(_ context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
-	order := &models.Order{
+	newOrder := &models.Order{
 		ID:     s.nextOrderID,
 		UserID: userID,
 		Items:  items,
 		Total:  total,
 		Status: status,
 	}
-	s.orders[order.ID] = order
+
+	s.orders[newOrder.ID] = newOrder
 	s.nextOrderID++
-	return order, nil
+
+	return newOrder, nil
 }
 
 func (s *InMemStore) UpdateOrderStatus(_ context.Context, orderID int, status string) error {
-	order, ok := s.orders[orderID]
-	if !ok {
+	targetOrder, found := s.orders[orderID]
+	if !found {
 		return fmt.Errorf("order %d not found", orderID)
 	}
-	order.Status = status
+	targetOrder.Status = status
 	return nil
 }
 
 func (s *InMemStore) UpsertCartItem(_ context.Context, userID int, itemID int, quantity int) error {
-	for i := range s.carts[userID] {
-		if s.carts[userID][i].ItemID == itemID {
-			s.carts[userID][i].Quantity = quantity
+	userCart := s.carts[userID]
+	for idx := range userCart {
+		if userCart[idx].ItemID == itemID {
+			userCart[idx].Quantity = quantity
 			return nil
 		}
 	}
-	s.carts[userID] = append(s.carts[userID], models.Cart{UserID: userID, ItemID: itemID, Quantity: quantity})
+
+	s.carts[userID] = append(s.carts[userID], models.Cart{
+		UserID:   userID,
+		ItemID:   itemID,
+		Quantity: quantity,
+	})
 	return nil
 }
 
 func (s *InMemStore) GetUserCart(_ context.Context, userID int) ([]models.CartItem, error) {
-	cartItems := make([]models.CartItem, 0, len(s.carts[userID]))
-	for _, row := range s.carts[userID] {
-		item, ok := s.items[row.ItemID]
-		if !ok {
+	var cartEntries []models.CartItem
+
+	for _, cartEntry := range s.carts[userID] {
+		product, exists := s.items[cartEntry.ItemID]
+		if !exists {
 			continue
 		}
-		cartItems = append(cartItems, models.CartItem{
-			ID:          item.ID,
-			Name:        item.Name,
-			Description: item.Description,
-			Price:       item.Price,
-			Stock:       item.Stock,
-			CreatedAt:   item.CreatedAt,
-			Quantity:    row.Quantity,
+
+		cartEntries = append(cartEntries, models.CartItem{
+			ID:          product.ID,
+			Name:        product.Name,
+			Description: product.Description,
+			Price:       product.Price,
+			Stock:       product.Stock,
+			CreatedAt:   product.CreatedAt,
+			Quantity:    cartEntry.Quantity,
 		})
 	}
-	return cartItems, nil
+
+	return cartEntries, nil
 }
 
 func (s *InMemStore) DeleteUserCart(_ context.Context, userID int) error {
@@ -106,9 +118,10 @@ func (s *InMemStore) DeleteUserCart(_ context.Context, userID int) error {
 }
 
 func (s *InMemStore) RemoveCartItem(_ context.Context, userID int, itemID int) error {
-	for i, item := range s.carts[userID] {
-		if item.ItemID == itemID {
-			s.carts[userID] = append(s.carts[userID][:i], s.carts[userID][i+1:]...)
+	userCart := s.carts[userID]
+	for idx, cartElem := range userCart {
+		if cartElem.ItemID == itemID {
+			s.carts[userID] = append(userCart[:idx], userCart[idx+1:]...)
 			return nil
 		}
 	}
@@ -116,18 +129,24 @@ func (s *InMemStore) RemoveCartItem(_ context.Context, userID int, itemID int) e
 }
 
 func (s *InMemStore) SaveUser(_ context.Context, email string, hash []byte) error {
-	if _, exists := s.users[email]; exists {
+	if _, alreadyExists := s.users[email]; alreadyExists {
 		return fmt.Errorf("user %s already exists", email)
 	}
-	s.users[email] = models.User{ID: s.nextUserID, Email: email, Hash: hash}
+
+	s.users[email] = models.User{
+		ID:    s.nextUserID,
+		Email: email,
+		Hash:  hash,
+	}
 	s.nextUserID++
+
 	return nil
 }
 
 func (s *InMemStore) FindUserByEmail(_ context.Context, email string) (models.User, error) {
-	user, ok := s.users[email]
-	if !ok {
+	usr, found := s.users[email]
+	if !found {
 		return models.User{}, pgx.ErrNoRows
 	}
-	return user, nil
+	return usr, nil
 }
