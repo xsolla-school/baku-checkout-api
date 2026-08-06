@@ -14,21 +14,6 @@ import (
 	_ "github.com/lib/pq"
 )
 
-func corsMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Idempotency-Key, Authorization")
-
-		if r.Method == http.MethodOptions {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-
-		next.ServeHTTP(w, r)
-	})
-}
-
 func main() {
 	if err := godotenv.Load(); err != nil {
 		log.Println("Notice: No .env file found; reading system environment variables directly")
@@ -60,20 +45,16 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	// Public Catalog & Auth Routes
 	mux.HandleFunc("/items", handler.GetItems)
 	mux.HandleFunc("/items/", handler.GetItemById)
 	mux.HandleFunc("/register", handler.Register)
 	mux.HandleFunc("/login", handler.Login)
 
-	// Protected User & Cart Routes
 	mux.HandleFunc("/user/cart/items/", middleware.AuthMiddleware(handler.CartItems))
 	mux.HandleFunc("/user/orders", middleware.AuthMiddleware(handler.PlaceUserOrder))
 
-	// Protected Order History Route
 	mux.HandleFunc("/user/orders/history", middleware.AuthMiddleware(handler.GetUserOrders))
 
-	// Root Static File Handler (Strict 404 check prevents fallback bugs)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
@@ -88,5 +69,5 @@ func main() {
 	}
 
 	log.Printf("Server listening on port :%s...", port)
-	log.Fatal(http.ListenAndServe(":"+port, corsMiddleware(mux)))
+	log.Fatal(http.ListenAndServe(":"+port, middleware.CorsMiddleware(mux)))
 }
