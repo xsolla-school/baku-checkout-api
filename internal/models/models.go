@@ -4,12 +4,12 @@ import "time"
 
 // Item represents a product available for purchase.
 type Item struct {
-	ID          int    `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Category    string `json:"category"`
-	Price       int    `json:"price"` // Price in cents
-	Stock       int    `json:"stock"`
+	ID          int       `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Price       int       `json:"price"` // Price in cents
+	Stock       int       `json:"stock"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // LineItem is a line item in an order.
@@ -41,4 +41,19 @@ type IdempotencyRecord struct {
 	ResponseBody []byte
 	RequestBody  []byte
 	CreatedAt    time.Time
+}
+
+// User represents an account in the system
+type User struct {
+	ID    int    `json:"id"`
+	Email string `json:"email"`
+	Hash  []byte `json:"-"`
+}
+
+// RefreshToken tracks long-lived sessions in the database
+type RefreshToken struct {
+	Token     string    `json:"token"`
+	UserID    int       `json:"user_id"`
+	ExpiresAt time.Time `json:"expires_at"`
+	IsActive  bool      `json:"is_active"`
 }

@@ -1,8 +1,8 @@
-package service
+package services
 
 import (
-	"checkout-api/models"
-	"checkout-api/store"
+	"checkout-api/internal/models"
+	"context"
 	"fmt"
 	"time"
 )
@@ -14,23 +14,48 @@ type PaymentResult struct {
 	Error         string `json:"error,omitempty"`
 }
 
+// OrderStore defines the interface for order storage operations
+type OrderStore interface {
+	GetItem(ctx context.Context, id int) *models.Item
+	GetItemsByIDs(ctx context.Context, ids []int) ([]*models.Item, error)
+	CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) *models.Order
+	DeleteCart(ctx context.Context, userID int)
+}
+
 // OrderService handles the business logic for orders.
 type OrderService struct {
-	store *store.Store
+	store OrderStore
 }
 
 // NewOrderService creates a new service instance.
-func NewOrderService(s *store.Store) *OrderService {
+func NewOrderService(s OrderStore) *OrderService {
 	return &OrderService{store: s}
 }
 
-func (s *OrderService) ProcessOrder(userID int, requestItems []models.LineItem) (*models.Order, PaymentResult, error) {
+func (s *OrderService) ProcessOrder(ctx context.Context, userID int, requestItems []models.LineItem) (*models.Order, PaymentResult, error) {
+	// extract all requested Item IDs
+	var itemIDs []int
+	for _, item := range requestItems {
+		itemIDs = append(itemIDs, item.ItemID)
+	}
+
+	// fetch all items from the database in one query
+	storeItems, err := s.store.GetItemsByIDs(ctx, itemIDs)
+	if err != nil {
+		return nil, PaymentResult{}, fmt.Errorf("failed to fetch items: %w", err)
+	}
+
+	// build a map for instant O(1) lookups
+	itemMap := make(map[int]*models.Item)
+	for _, item := range storeItems {
+		itemMap[item.ID] = item
+	}
+
 	total := 0
 	var orderItems []models.LineItem
-
 	for _, item := range requestItems {
-		storeItem := s.store.GetItem(item.ItemID)
-		if storeItem == nil {
+		storeItem, exists := itemMap[item.ItemID]
+		if !exists {
 			return nil, PaymentResult{}, fmt.Errorf("item %d not found", item.ItemID)
 		}
 		total += storeItem.Price * item.Quantity
@@ -47,10 +72,10 @@ func (s *OrderService) ProcessOrder(userID int, requestItems []models.LineItem) 
 	if !paymentResult.Success {
 		status = "failed"
 	} else {
-		s.store.DeleteCart(userID)
+		s.store.DeleteCart(ctx, userID)
 	}
 
-	order := s.store.CreateOrder(userID, orderItems, total, status)
+	order := s.store.CreateOrder(ctx, userID, orderItems, total, status)
 
 	return order, paymentResult, nil
 }

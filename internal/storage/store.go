@@ -1,7 +1,8 @@
-package store
+package storage
 
 import (
-	"checkout-api/models"
+	"checkout-api/internal/models"
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -27,9 +28,9 @@ func NewStore() *Store {
 		idempotency: make(map[string]*models.IdempotencyRecord),
 	}
 
-	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Category: "electronics", Price: 120000, Stock: 10}
-	s.items[2] = &models.Item{ID: 2, Name: "Mouse", Description: "Wireless mouse", Category: "electronics", Price: 2500, Stock: 50}
-	s.items[3] = &models.Item{ID: 3, Name: "Keyboard", Description: "Mechanical keyboard", Category: "electronics", Price: 8000, Stock: 30}
+	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
+	s.items[2] = &models.Item{ID: 2, Name: "Mouse", Description: "Wireless mouse", Price: 2500, Stock: 50}
+	s.items[3] = &models.Item{ID: 3, Name: "Keyboard", Description: "Mechanical keyboard", Price: 8000, Stock: 30}
 
 	go s.startGarbageCollector() // Start the garbage collector in the background
 
@@ -42,7 +43,7 @@ const (
 )
 
 // GetItems returns all available items.
-func (s *Store) GetItems() []*models.Item {
+func (s *Store) GetItems(ctx context.Context) []*models.Item {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	items := make([]*models.Item, 0, len(s.items))
@@ -53,14 +54,14 @@ func (s *Store) GetItems() []*models.Item {
 }
 
 // GetItem returns a single item by ID, or nil if not found.
-func (s *Store) GetItem(id int) *models.Item {
+func (s *Store) GetItem(ctx context.Context, id int) *models.Item {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.items[id]
 }
 
 // CreateOrder creates a new order and returns it.
-func (s *Store) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
+func (s *Store) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) *models.Order {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	order := &models.Order{
@@ -75,7 +76,7 @@ func (s *Store) CreateOrder(userID int, items []models.LineItem, total int, stat
 	return order
 }
 
-func (s *Store) GetOrdersByUserID(userID int) []*models.Order {
+func (s *Store) GetOrdersByUserID(ctx context.Context, userID int) []*models.Order {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	userOrders := make([]*models.Order, 0)
@@ -87,7 +88,7 @@ func (s *Store) GetOrdersByUserID(userID int) []*models.Order {
 	return userOrders
 }
 
-func (s *Store) CreateUserCart(cart *models.Cart) {
+func (s *Store) CreateUserCart(ctx context.Context, cart *models.Cart) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cart.UpdatedAt = time.Now() // time
@@ -95,7 +96,7 @@ func (s *Store) CreateUserCart(cart *models.Cart) {
 }
 
 // Private helper to prevent deadlocks when other locked methods need the cart
-func (s *Store) getUserCartLocked(userID int) *models.Cart {
+func (s *Store) getUserCartLocked(ctx context.Context, userID int) *models.Cart {
 	if c, ok := s.carts[userID]; ok {
 		// enforce TTL expiration
 		if time.Since(c.UpdatedAt) > CartTTL {
@@ -108,16 +109,16 @@ func (s *Store) getUserCartLocked(userID int) *models.Cart {
 	return nil
 }
 
-func (s *Store) GetUserCart(userID int) *models.Cart {
+func (s *Store) GetUserCart(ctx context.Context, userID int) *models.Cart {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.getUserCartLocked(userID)
+	return s.getUserCartLocked(ctx, userID)
 }
 
-func (s *Store) UpdateCartItemQuantity(UserID int, itemID int, quantity int) (*models.Cart, error) {
+func (s *Store) UpdateCartItemQuantity(ctx context.Context, userID int, itemID int, quantity int) (*models.Cart, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	cart := s.getUserCartLocked(UserID)
+	cart := s.getUserCartLocked(ctx, userID)
 	if cart == nil {
 		return nil, fmt.Errorf("cart not found")
 	}
@@ -140,10 +141,10 @@ func (s *Store) UpdateCartItemQuantity(UserID int, itemID int, quantity int) (*m
 	return cart, nil
 }
 
-func (s *Store) RemoveCartItem(userID int, itemID int) (bool, error) {
+func (s *Store) RemoveCartItem(ctx context.Context, userID int, itemID int) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	cart := s.getUserCartLocked(userID)
+	cart := s.getUserCartLocked(ctx, userID)
 
 	if cart == nil {
 		return false, fmt.Errorf("cart not found")
@@ -173,13 +174,13 @@ func (s *Store) RemoveCartItem(userID int, itemID int) (bool, error) {
 	return false, nil
 }
 
-func (s *Store) DeleteCart(userID int) {
+func (s *Store) DeleteCart(ctx context.Context, userID int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.carts, userID)
 }
 
-func (s *Store) ReserveIdempotencyKey(key string) bool {
+func (s *Store) ReserveIdempotencyKey(ctx context.Context, key string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if record, ok := s.idempotency[key]; ok {
@@ -195,7 +196,7 @@ func (s *Store) ReserveIdempotencyKey(key string) bool {
 	return true
 }
 
-func (s *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord {
+func (s *Store) GetIdempotencyRecord(ctx context.Context, key string) *models.IdempotencyRecord {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if record, ok := s.idempotency[key]; ok {
@@ -207,7 +208,7 @@ func (s *Store) GetIdempotencyRecord(key string) *models.IdempotencyRecord {
 	return nil
 }
 
-func (s *Store) SaveIdempotencyRecord(key string, record *models.IdempotencyRecord) {
+func (s *Store) SaveIdempotencyRecord(ctx context.Context, key string, record *models.IdempotencyRecord) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.idempotency[key] = record // Overwrites the pending reservation with real data
@@ -236,4 +237,26 @@ func (s *Store) startGarbageCollector() {
 
 		s.mu.Unlock() // Unlock immediately so HTTP requests can continue
 	}
+}
+
+// CreateUser is a mock implementation to satisfy the ItemStore interface
+func (s *Store) CreateUser(ctx context.Context, username, password string) error {
+	// We are fully on Postgres now, so this just satisfies the Go compiler
+	return nil
+}
+
+func (s *Store) FindUserByUsername(ctx context.Context, username string) (*models.User, error) {
+	return nil, fmt.Errorf("not implemented in memory store")
+}
+
+func (s *Store) SaveRefreshToken(ctx context.Context, userID int, token string, expiresAt time.Time) error {
+	return nil
+}
+
+func (s *Store) GetRefreshToken(ctx context.Context, token string) (*models.RefreshToken, error) {
+	return nil, fmt.Errorf("not implemented in memory store")
+}
+
+func (s *Store) RevokeRefreshToken(ctx context.Context, token string) error {
+	return nil
 }

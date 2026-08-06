@@ -92,6 +92,57 @@ Creates an order using an idempotency key to prevent duplicate charges.
 curl -v -X POST http://localhost:8080/orders -H "Content-Type: application/json" -H "Idempotency-Key: test-key-123" -d "{\"user_id\": 1, \"items\": [{\"item_id\": 2, \"quantity\": 1}]}"
 ```
 
+## Testing new features
+## Public Routes
+### Sign Up a New User:
+```bash
+C:\Windows\System32\curl.exe -X POST http://localhost:8080/signup -H "Content-Type: application/json" -d "{\"email\":\"test@xsolla.com\", \"password\":\"securepass123\"}"
+```
+
+### Log In (Copy the `jwt` from the response):
+```bash
+C:\Windows\System32\curl.exe -X POST http://localhost:8080/login -H "Content-Type: application/json" -d "{\"email\":\"test@xsolla.com\", \"password\":\"securepass123\"}"
+```
+
+### Get All Items:
+```bash
+C:\Windows\System32\curl.exe -X GET http://localhost:8080/items
+```
+
+### Get a Single Item:
+```bash
+C:\Windows\System32\curl.exe -X GET http://localhost:8080/items/1
+```
+
+## Protected Routes (Requires JWT)
+
+_Remember to replace `YOUR_TOKEN_HERE` with your actual token string._
+
+### Create a Cart and Add Items:
+```bash
+C:\Windows\System32\curl.exe -X POST http://localhost:8080/user/cart -H "Authorization: Bearer YOUR_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"items\":[{\"item_id\":1, \"quantity\":2}]}"
+```
+
+### Get Your Cart:
+```bash
+C:\Windows\System32\curl.exe -X GET http://localhost:8080/user/cart -H "Authorization: Bearer YOUR_TOKEN_HERE"
+```
+
+### Update a Cart Item's Quantity:
+```bash
+C:\Windows\System32\curl.exe -X PATCH http://localhost:8080/user/cart/items/1 -H "Authorization: Bearer YOUR_TOKEN_HERE" -H "Content-Type: application/json" -d "{\"quantity\":5}"
+```
+
+### Delete an Item from the Cart:
+```bash
+C:\Windows\System32\curl.exe -X DELETE http://localhost:8080/user/cart/items/1 -H "Authorization: Bearer YOUR_TOKEN_HERE"
+```
+
+### Create an Order: 
+```bash
+C:\Windows\System32\curl.exe -X POST http://localhost:8080/orders -H "Authorization: Bearer YOUR_TOKEN_HERE" -H "Idempotency-Key: my-unique-key-001" -H "Content-Type: application/json" -d "{\"line_items\":[{\"item_id\":1, \"quantity\":1}], \"total\":120000}"
+```
+
 ## Testing Concurrency (Mutex & Idempotency)
 
 `test_race.go`:
