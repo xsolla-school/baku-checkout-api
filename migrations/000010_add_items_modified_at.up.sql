@@ -1,0 +1,1 @@
+ALTER TABLE items ADD COLUMN modified_at TIMESTAMP NOT NULL DEFAULT now();
