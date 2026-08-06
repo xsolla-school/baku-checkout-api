@@ -6,7 +6,7 @@ import (
 )
 
 type Config struct {
-	Port          string
+	Port          string 
 	DatabaseURL   string
 	RedisAddr     string
 	RedisPassword string
