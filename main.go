@@ -53,7 +53,7 @@ func main() {
 		log.Fatalf("Error loading .env file: %v", err)
 	}
 
-	http.HandleFunc("/user/cart/items/",
+	cartItemsHandler := http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodPatch:
@@ -64,7 +64,9 @@ func main() {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			}
 		})
-	http.HandleFunc("/user/cart",
+	http.Handle("/user/cart/items/", handlers.JWTMiddleware(cartItemsHandler))
+
+	cartHandler := http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodGet:
@@ -75,7 +77,10 @@ func main() {
 				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			}
 		})
-	http.HandleFunc("/user/orders", h.CreateOrderFromCart)
+	http.Handle("/user/cart", handlers.JWTMiddleware(cartHandler))
+
+	orderHandler := http.HandlerFunc(h.CreateOrderFromCart)
+	http.Handle("/user/orders", handlers.JWTMiddleware(orderHandler))
 
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)

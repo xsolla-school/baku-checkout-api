@@ -11,6 +11,11 @@ import (
 
 var jwtSecret = os.Getenv("SIGNING_SECRET")
 
+type CustomClaims struct {
+	UserID int `json:"user_id"`
+	jwt.RegisteredClaims
+}
+
 func GenerateSecureToken(byteLength int) (string, error) {
 	randomBytes := make([]byte, byteLength)
 	_, err := rand.Read(randomBytes)
@@ -21,16 +26,17 @@ func GenerateSecureToken(byteLength int) (string, error) {
 	return token, nil
 }
 
-func IsTokenValid(tokenString string) bool {
-	token, err := jwt.Parse(tokenString, func(token *jwt.Token) (any, error) {
+func ValidateAndGetUserID(tokenString string) (int, error) {
+	claims := &CustomClaims{}
+	token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (any, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
-		return jwtSecret, nil
+		return []byte(jwtSecret), nil
 	})
-	if err != nil {
-		fmt.Printf("Token validation error: %v\n", err)
-		return false
+	if err != nil || !token.Valid {
+		return 0, fmt.Errorf("invalid token")
 	}
-	return token.Valid
+
+	return claims.UserID, nil
 }

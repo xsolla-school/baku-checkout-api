@@ -39,6 +39,7 @@ type ItemStore interface {
 	SaveRefreshToken(ctx context.Context, userID int, token string, expiry time.Time) error
 	GetRefreshToken(ctx context.Context, token string) (*models.RefreshToken, error)
 	DeleteRefreshToken(ctx context.Context, token string) error
+	GetEmailByUserID(ctx context.Context, userID int) (string, error)
 }
 
 type ReviewStore interface {
@@ -87,20 +88,7 @@ type AddItemToCartRequest struct {
 }
 
 type UpdateCartItemRequest struct {
-	UserID   int `json:"user_id"`
 	Quantity int `json:"quantity"`
-}
-
-type RemoveCartItemRequest struct {
-	UserID int `json:"user_id"`
-}
-
-type GetUserCartRequest struct {
-	UserID int `json:"user_id"`
-}
-
-type CreateOrderFromCartRequest struct {
-	UserID int `json:"user_id"`
 }
 
 type SignUpRequest struct {
@@ -136,6 +124,10 @@ type TokenResponse struct {
 
 var jwtSecret = []byte(os.Getenv("SIGNING_SECRET"))
 
+type contextKey string
+
+const UserIDKey contextKey = "userID"
+
 // mockProcessPayment simulates a payment provider call.
 func mockProcessPayment(amount int) PaymentResult {
 	if amount > 0 && amount < 1000000 {
@@ -153,42 +145,6 @@ func mockProcessPayment(amount int) PaymentResult {
 func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	authorizationHeaderStr := r.Header.Get("Authorization")
-	if authorizationHeaderStr == "" {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-	scheme := "bearer "
-	if len(authorizationHeaderStr) < len(scheme) {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-	userScheme := authorizationHeaderStr[:len(scheme)] // BeArER
-	if !strings.EqualFold(scheme, userScheme) {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-	userJWT := authorizationHeaderStr[len(scheme):]
-	var claims jwt.RegisteredClaims
-	_, err := jwt.ParseWithClaims(
-		userJWT,
-		&claims,
-		func(t *jwt.Token) (any, error) {
-			return []byte(os.Getenv("SIGNING_SECRET")), nil
-		},
-		jwt.WithValidMethods([]string{"HS256"}),
-	)
-	if err != nil {
-		fmt.Printf("failed to parse jwt %q", err.Error())
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-	userID, err := strconv.Atoi(claims.Subject)
-	if err != nil {
-		fmt.Printf("failed to parse jwt %q", err.Error())
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
@@ -223,7 +179,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 
 	userCart := &models.Cart{
 		ID:     fmt.Sprintf("cart_%d", time.Now().UnixNano()),
-		UserID: userID,
+		UserID: req.UserID,
 		Items:  orderItems,
 	}
 
@@ -262,13 +218,13 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-
+	userID := r.Context().Value(UserIDKey).(int)
 	if req.Quantity <= 0 {
 		http.Error(w, "quantity must be greater than 0", http.StatusBadRequest)
 		return
 	}
 
-	isUpdated, err := h.store.UpdateCartItem(r.Context(), req.UserID, itemID, req.Quantity)
+	isUpdated, err := h.store.UpdateCartItem(r.Context(), userID, itemID, req.Quantity)
 	if !isUpdated {
 		switch {
 		case errors.Is(err, store.ErrUserNotFound):
@@ -283,7 +239,7 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
+	cart, err := h.store.GetUserCart(r.Context(), userID)
 	writeJSON(w, http.StatusOK, cart)
 }
 
@@ -299,14 +255,8 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid item ID", http.StatusBadRequest)
 		return
 	}
-
-	var req RemoveCartItemRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-
-	isRemoved, err := h.store.RemoveCartItem(r.Context(), req.UserID, itemID)
+	userID := r.Context().Value(UserIDKey).(int)
+	isRemoved, err := h.store.RemoveCartItem(r.Context(), userID, itemID)
 	if !isRemoved {
 		switch {
 		case errors.Is(err, store.ErrUserNotFound):
@@ -329,19 +279,7 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
-	userIDStr := r.Header.Get("X-User-ID")
-	if userIDStr == "" {
-		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
-		return
-	}
-
-	userID, err := strconv.Atoi(userIDStr)
-	if err != nil {
-		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
-		return
-	}
-
+	userID := r.Context().Value(UserIDKey).(int)
 	cart, err := h.store.GetUserCart(r.Context(), userID)
 	if cart == nil {
 		if errors.Is(err, store.ErrCartNotFound) {
@@ -366,12 +304,9 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Idempotency-Key header is required", http.StatusBadRequest)
 		return
 	}
-	var req CreateOrderFromCartRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-	compositeKey := fmt.Sprintf("%d:%s", req.UserID, idempotencyKey)
+
+	userID := r.Context().Value(UserIDKey).(int)
+	compositeKey := fmt.Sprintf("%d:%s", userID, idempotencyKey)
 
 	record, err := h.store.GetIdempotencyRecord(r.Context(), compositeKey)
 	if err != nil {
@@ -385,7 +320,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
+	cart, err := h.store.GetUserCart(r.Context(), userID)
 	if cart == nil {
 		writeJSON(w, http.StatusOK, map[string]string{"message": "no cart exists for this user"})
 		return
@@ -412,13 +347,13 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 	if !paymentResult.Success {
 		status = "failed"
 	}
-	order, err := h.store.CreateOrder(r.Context(), req.UserID, cart.Items, total, status)
+	order, err := h.store.CreateOrder(r.Context(), userID, cart.Items, total, status)
 	if err != nil {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	if paymentResult.Success {
-		err := h.store.DeleteUserCart(r.Context(), req.UserID)
+		err := h.store.DeleteUserCart(r.Context(), userID)
 		if err != nil {
 			http.Error(w, "internal server error", http.StatusInternalServerError)
 			return
@@ -644,6 +579,29 @@ func (h *Handler) GetReviewByID(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(review)
 }
 
+func JWTMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authHeader := r.Header.Get("Authorization")
+		if authHeader == "" {
+			http.Error(w, "Missing Authorization header", http.StatusUnauthorized)
+			return
+		}
+		parts := strings.Split(authHeader, " ")
+		if len(parts) != 2 || parts[0] != "Bearer" {
+			http.Error(w, "Invalid Authorization header format", http.StatusUnauthorized)
+			return
+		}
+		tokenString := parts[1]
+		userID, err := utils.ValidateAndGetUserID(tokenString)
+		if err != nil {
+			http.Error(w, "Invalid or expired JWT", http.StatusUnauthorized)
+			return
+		}
+		ctx := context.WithValue(r.Context(), UserIDKey, userID)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -663,10 +621,13 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid email or password", http.StatusUnauthorized)
 		return
 	}
-	claims := jwt.MapClaims{
-		"sub": user.Email,
-		"exp": time.Now().Add(15 * time.Minute).Unix(),
-		"iat": time.Now().Unix(),
+	claims := utils.CustomClaims{
+		UserID: int(user.ID),
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   user.Email,
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(15 * time.Minute)),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
@@ -723,10 +684,18 @@ func (h *Handler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
-	claims := jwt.MapClaims{
-		"sub": storedToken.UserID,
-		"exp": time.Now().Add(15 * time.Minute).Unix(),
-		"iat": time.Now().Unix(),
+	email, err := h.store.GetEmailByUserID(r.Context(), storedToken.UserID)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	claims := utils.CustomClaims{
+		UserID: int(storedToken.UserID),
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   email,
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(15 * time.Minute)),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
 	}
 	jwtToken := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	newAccessTokenString, err := jwtToken.SignedString(jwtSecret)
