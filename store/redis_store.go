@@ -53,6 +53,13 @@ func (s *RedisStore) CreateItem(ctx context.Context, item *models.Item) error {
 		return fmt.Errorf("failed to save item: %w", err)
 	}
 
+	if err := s.rdb.ZAdd(ctx, itemIndexKey, redis.Z{
+		Score:  float64(item.CreatedAt.Unix()),
+		Member: strconv.Itoa(item.ID),
+	}).Err(); err != nil {
+		return fmt.Errorf("failed to index item: %w", err)
+	}
+
 	return nil
 }
 
@@ -122,13 +129,16 @@ func (s *RedisStore) ListItems(ctx context.Context) ([]*models.Item, error) {
 		return nil, fmt.Errorf("failed to get items: %w", err)
 	}
 
-	items := make([]*models.Item, len(results))
+	items := make([]*models.Item, 0, len(results))
 	for _, r := range results {
-		var item models.Item
+		if r == nil {
+			continue
+		}
+		var item *models.Item
 		if err := json.Unmarshal([]byte(r.(string)), &item); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal item: %w", err)
 		}
-		items = append(items, &item)
+		items = append(items, item)
 	}
 	return items, nil
 }
