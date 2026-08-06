@@ -158,17 +158,22 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, idempotencyKey string, 
 		return nil, false, fmt.Errorf("failed to insert order: %w", err)
 	}
 
-	// RACE CONDITION TEST START (SHOULD BE NORMALLY COMMENTED)
-	getStockQueryRace := `SELECT stock FROM items WHERE id = $1;`
+	+
+	// RACE CONDITION TEST START (SHOULD NORMALLY BE COMMENTED)
+	getStockQueryRace := `SELECT stock FROM items WHERE id = $1 FOR UPDATE;` // add/remove FOR UPDATE
 	decreaseStockQueryRace := `UPDATE items SET stock = $1 WHERE id = $2;`
 	// RACE CONDITION TEST END
+
+	// COMMENT DURING RACE CONDITION TEST
 	//updateStockQuery := `UPDATE items SET stock = stock - $1 WHERE id = $2;`
+	// COMMENT DURING RACE CONDITION TEST
+
 	orderItemQuery := `INSERT INTO order_items (order_id, item_id, price, quantity) VALUES ($1, $2, $3, $4);`
 	for _, lineItem := range order.Items {
 
-		// RACE CONDITION TEST START (SHOULD BE NORMALLY COMMENTED)
+		// RACE CONDITION TEST START (SHOULD NORMALLY BE COMMENTED)
 		var stock int
-		err = s.pool.QueryRow(ctx, getStockQueryRace, lineItem.ItemID).Scan(&stock)
+		err = tx.QueryRow(ctx, getStockQueryRace, lineItem.ItemID).Scan(&stock)
 		if err != nil {
 			return nil, false, fmt.Errorf("failed to update stock: %w", err)
 		}
@@ -177,16 +182,18 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, idempotencyKey string, 
 			return nil, false, fmt.Errorf("not enough stock")
 		}
 		time.Sleep(100 * time.Millisecond) // just to make sure
-		_, err = s.pool.Exec(ctx, decreaseStockQueryRace, stock-lineItem.Quantity, lineItem.ItemID)
+		_, err = tx.Exec(ctx, decreaseStockQueryRace, stock-lineItem.Quantity, lineItem.ItemID)
 		if err != nil {
 			return nil, false, fmt.Errorf("failed to decrease stock: %w", err)
 		}
 		// RACE CONDITION TEST END
 
+		// COMMENT DURING RACE CONDITION TEST
 		//_, err = tx.Exec(ctx, updateStockQuery, lineItem.Quantity, lineItem.ItemID)
 		//if err != nil {
 		//	return nil, false, fmt.Errorf("failed to update stock: %w", err)
 		//}
+		// COMMENT DURING RACE CONDITION TEST
 		_, err = tx.Exec(ctx, orderItemQuery, order.ID, lineItem.ItemID, lineItem.Price, lineItem.Quantity)
 		if err != nil {
 			return nil, false, fmt.Errorf("failed to insert line item %d: %w", lineItem.ItemID, err)

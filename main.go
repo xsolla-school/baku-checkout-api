@@ -14,7 +14,7 @@ import (
 
 func main() {
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, "postgresql://checkout_api:xsolla@localhost:5432/xsolla_ecommerce")
+	pool, err := pgxpool.New(ctx, "postgresql://postgres:postgres@localhost:5432/xsolla_ecommerce")
 	if err != nil {
 		panic(err)
 	}
