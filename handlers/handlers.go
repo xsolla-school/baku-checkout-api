@@ -30,17 +30,27 @@ type ItemStore interface {
 	SignUp(ctx context.Context, username string, password string) error
 	GetIdempotencyRecord(ctx context.Context, key string) (*models.IdempotencyRecord, error)
 	SaveIdempotencyRecord(ctx context.Context, key string, rec *models.IdempotencyRecord) error
+	CheckIfEnoughItem(ctx context.Context, itemID int, quantity int) (bool, error)
+}
+
+type ReviewStore interface {
+	GetReviewByID(ctx context.Context, id string) (*models.Review, error)
+	CreateReview(ctx context.Context, review *models.Review) error
+	UpdateReview(ctx context.Context, id string, updatedReview *models.Review) error
+	DeleteReview(ctx context.Context, id string) error
 }
 
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
-	store ItemStore
+	store      ItemStore
+	mongoStore ReviewStore
 }
 
 // NewHandler creates a Handler with the given store.
-func NewHandler(s ItemStore) *Handler {
+func NewHandler(s ItemStore, ms ReviewStore) *Handler {
 	return &Handler{
-		store: s,
+		store:      s,
+		mongoStore: ms,
 	}
 }
 
@@ -322,6 +332,15 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 	}
 	total := 0
 	for _, item := range cart.Items {
+		isStockEnough, err := h.store.CheckIfEnoughItem(r.Context(), item.ItemID, item.Quantity)
+		if err != nil {
+			http.Error(w, "internal server error", http.StatusInternalServerError)
+			return
+		}
+		if !isStockEnough {
+			http.Error(w, "quantity of item is larger than stock", http.StatusBadRequest)
+			return
+		}
 		total += item.Price * item.Quantity
 	}
 	paymentResult := mockProcessPayment(total)
@@ -331,7 +350,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 	}
 	order, err := h.store.CreateOrder(r.Context(), req.UserID, cart.Items, total, status)
 	if err != nil {
-		http.Error(w, "internal server errorer", http.StatusInternalServerError)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	if paymentResult.Success {
@@ -482,6 +501,83 @@ func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Error(w, "internal server error", http.StatusInternalServerError)
 	}
+}
+
+func (h *Handler) CreateReview(w http.ResponseWriter, r *http.Request) {
+	var review models.Review
+	if err := json.NewDecoder(r.Body).Decode(&review); err != nil {
+		http.Error(w, "invalid request payload", http.StatusBadRequest)
+		return
+	}
+	defer r.Body.Close()
+	if err := h.mongoStore.CreateReview(r.Context(), &review); err != nil {
+		http.Error(w, "failed to create review", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(review)
+}
+
+func (h *Handler) UpdateReview(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimPrefix(r.URL.Path, "/reviews/")
+	if id == "" {
+		http.Error(w, "review ID is required", http.StatusBadRequest)
+		return
+	}
+	var updatedReview models.Review
+	if err := json.NewDecoder(r.Body).Decode(&updatedReview); err != nil {
+		http.Error(w, "invalid request payload", http.StatusBadRequest)
+		return
+	}
+	defer r.Body.Close()
+	if err := h.mongoStore.UpdateReview(r.Context(), id, &updatedReview); err != nil {
+		if err.Error() == "review not found" {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		http.Error(w, "failed to update review", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) DeleteReview(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimPrefix(r.URL.Path, "/reviews/")
+	if id == "" {
+		http.Error(w, "review ID is required", http.StatusBadRequest)
+		return
+	}
+	if err := h.mongoStore.DeleteReview(r.Context(), id); err != nil {
+		if err.Error() == "review not found" {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		http.Error(w, "failed to delete review", http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) GetReviewByID(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimPrefix(r.URL.Path, "/reviews/")
+	if id == "" {
+		http.Error(w, "review ID is required", http.StatusBadRequest)
+		return
+	}
+	review, err := h.mongoStore.GetReviewByID(r.Context(), id)
+	if err != nil {
+		if err.Error() == "review not found" {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(review)
 }
 
 // writeJSON encodes v as JSON and writes it to the response.

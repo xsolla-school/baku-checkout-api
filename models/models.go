@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"go.mongodb.org/mongo-driver/bson/primitive"
+)
 
 // Item represents a product available for purchase.
 type Item struct {
@@ -10,6 +14,7 @@ type Item struct {
 	Price       int       `json:"price"` // Price in cents
 	Stock       int       `json:"stock"`
 	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // LineItem is a line item in an order.
@@ -38,4 +43,16 @@ type IdempotencyRecord struct {
 	Response   []byte
 	StatusCode int
 	Expiry     time.Time
+}
+
+type Review struct {
+	ID        primitive.ObjectID `bson:"_id,omitempty" json:"id"`
+	ItemID    string             `bson:"item_id" json:"item_id"`
+	UserID    string             `bson:"user_id" json:"user_id"`
+	Rating    int                `bson:"rating" json:"rating"` // 1 to 5
+	Title     string             `bson:"title" json:"title"`
+	Comment   string             `bson:"comment" json:"comment"`
+	Tags      []string           `bson:"tags,omitempty" json:"tags,omitempty"`
+	CreatedAt time.Time          `bson:"created_at" json:"created_at"`
+	UpdatedAt time.Time          `bson:"updated_at" json:"updated_at"`
 }

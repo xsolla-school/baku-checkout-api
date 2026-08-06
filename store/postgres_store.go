@@ -62,7 +62,7 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
 	row := s.conn.QueryRow(ctx, "select * from items where id = $1", id)
 	var item models.Item
-	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
+	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt, &item.UpdatedAt)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("item %d not found: %w", id, err)
@@ -323,6 +323,15 @@ func (s *PostgresStore) SaveIdempotencyRecord(ctx context.Context, key string, r
 		return fmt.Errorf("save idempotency record: %w", err)
 	}
 	return nil
+}
+
+func (s *PostgresStore) CheckIfEnoughItem(ctx context.Context, itemID int, quantity int) (bool, error) {
+	var isEnough bool
+	err := s.conn.QueryRow(ctx, "SELECT (stock >= $1) FROM items WHERE id = $2", quantity, itemID).Scan(&isEnough)
+	if err != nil {
+		return false, err
+	}
+	return isEnough, nil
 }
 
 func hashPassword(password string) (string, error) {
