@@ -108,7 +108,7 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 
 	err = h.cartService.RemoveCartItem(r.Context(), req.UserID, itemID)
 	if err != nil {
-		if errors.Is(err, services.ErrCartItemNotFound) {
+		if errors.Is(err, services.ErrCartItemNotFound) || errors.Is(err, services.ErrCartNotFound) {
 			writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
 			return
 		}

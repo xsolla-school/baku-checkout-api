@@ -22,14 +22,19 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if record, exists := h.idempotencyCache[idempotencyKey]; exists {
+	record, err := h.idempotencyStore.GetIdempotencyRecord(r.Context(), idempotencyKey)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	if record != nil {
 		if time.Now().Before(record.Expiry) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(record.StatusCode)
 			w.Write(record.Response)
 			return
 		}
-		delete(h.idempotencyCache, idempotencyKey)
 	}
 
 	var req CreateOrderFromCartRequest
@@ -65,10 +70,15 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		statusCode = http.StatusPaymentRequired
 	}
 
-	h.idempotencyCache[idempotencyKey] = &IdempotencyRecord{
+	record = &models.IdempotencyRecord{
 		Response:   responseBody,
 		StatusCode: statusCode,
 		Expiry:     time.Now().Add(24 * time.Hour),
+	}
+
+	if err := h.idempotencyStore.SaveIdempotencyRecord(r.Context(), idempotencyKey, record); err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")

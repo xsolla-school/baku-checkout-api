@@ -1,10 +1,11 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
-	"time"
 
+	"checkout-api/internal/models"
 	"checkout-api/internal/services"
 )
 
@@ -13,6 +14,12 @@ type ServiceStore interface {
 	services.CartStore
 	services.OrderStore
 	services.UserStore
+	IdempotencyStore
+}
+
+type IdempotencyStore interface {
+	GetIdempotencyRecord(ctx context.Context, key string) (*models.IdempotencyRecord, error)
+	SaveIdempotencyRecord(ctx context.Context, key string, record *models.IdempotencyRecord) error
 }
 
 // Handler holds dependencies for HTTP handlers.
@@ -21,7 +28,7 @@ type Handler struct {
 	cartService      *services.CartService
 	orderService     *services.OrderService
 	userService      *services.UserService
-	idempotencyCache map[string]*IdempotencyRecord
+	idempotencyStore IdempotencyStore
 }
 
 // NewHandler creates a Handler with the given store-backed services.
@@ -31,7 +38,7 @@ func NewHandler(s ServiceStore) *Handler {
 		cartService:      services.NewCartService(s),
 		orderService:     services.NewOrderService(s),
 		userService:      services.NewUserService(s),
-		idempotencyCache: make(map[string]*IdempotencyRecord),
+		idempotencyStore: s,
 	}
 }
 
@@ -75,12 +82,6 @@ type CreateOrderFromCartRequest struct {
 type SignUpRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
-}
-
-type IdempotencyRecord struct {
-	Response   []byte
-	StatusCode int
-	Expiry     time.Time
 }
 
 // writeJSON encodes v as JSON and writes it to the response.
