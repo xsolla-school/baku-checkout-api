@@ -414,7 +414,13 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 	}
 	expiresAt := time.Now().Add(h.refreshTokenExpiry)
 
-	err = h.store.SaveRefreshToken(r.Context(), user.ID, refreshToken, expiresAt)
+	refreshTokenHash, err := bcrypt.GenerateFromPassword([]byte(refreshToken), bcrypt.DefaultCost)
+	if err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	err = h.store.SaveRefreshToken(r.Context(), user.ID, string(refreshTokenHash), expiresAt)
 	if err != nil {
 		fmt.Printf("cannot save refresh token %q", err.Error())
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
@@ -484,5 +490,7 @@ func (h *Handler) IssueJWT(w http.ResponseWriter, r *http.Request) {
 	// generate a new random string (bonus: if you use a CSPRNG to generate a random sequence of bytes) as refresh_token
 	// save new refresh token in db
 	// deactivate old refresh token
+
+	// GET /token: new JWT + new refresh token, deactivate the old one (rotation)
 
 }
