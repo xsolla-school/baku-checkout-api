@@ -90,6 +90,9 @@ func TestGetItemByID(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.path, nil)
+			if strings.HasPrefix(tt.path, "/items/") {
+				req.SetPathValue("item_id", strings.TrimPrefix(tt.path, "/items/"))
+			}
 			w := httptest.NewRecorder()
 
 			h.GetItemByID(w, req)

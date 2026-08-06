@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"checkout-api/internal/models"
 	"checkout-api/internal/services"
@@ -50,13 +49,13 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
-	pathParts := strings.Split(r.URL.Path, "/")
-	if len(pathParts) < 5 {
-		http.Error(w, "invalid path", http.StatusBadRequest)
+	itemIDStr := r.PathValue("item_id")
+	if itemIDStr == "" {
+		http.Error(w, "missing item ID", http.StatusBadRequest)
 		return
 	}
 
-	itemID, err := strconv.Atoi(pathParts[4])
+	itemID, err := strconv.Atoi(itemIDStr)
 	if err != nil {
 		http.Error(w, "invalid item ID", http.StatusBadRequest)
 		return
@@ -88,13 +87,13 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
-	pathParts := strings.Split(r.URL.Path, "/")
-	if len(pathParts) < 5 {
-		http.Error(w, "invalid path", http.StatusBadRequest)
+	itemIDStr := r.PathValue("item_id")
+	if itemIDStr == "" {
+		http.Error(w, "missing item ID", http.StatusBadRequest)
 		return
 	}
 
-	itemID, err := strconv.Atoi(pathParts[4])
+	itemID, err := strconv.Atoi(itemIDStr)
 	if err != nil {
 		http.Error(w, "invalid item ID", http.StatusBadRequest)
 		return

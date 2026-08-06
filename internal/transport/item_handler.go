@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"checkout-api/internal/services"
 )
@@ -32,7 +31,12 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	idStr := strings.TrimPrefix(r.URL.Path, "/items/")
+	idStr := r.PathValue("item_id")
+	if idStr == "" {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
 	id, err := strconv.Atoi(idStr)
 	if err != nil {
 		http.Error(w, "Invalid item ID", http.StatusBadRequest)

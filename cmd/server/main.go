@@ -29,7 +29,7 @@ func main() {
 	postgresStore := store.NewPostgresStore(conn)
 	h := handlers.NewHandler(postgresStore)
 
-	http.HandleFunc("/user/cart/items/",
+	http.HandleFunc("/user/cart/items/{item_id}",
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodPatch:
@@ -55,7 +55,7 @@ func main() {
 	http.HandleFunc("/signup", h.SignUp)
 
 	http.HandleFunc("/items", h.GetItems)
-	http.HandleFunc("/items/", h.GetItemByID)
+	http.HandleFunc("/items/{item_id}", h.GetItemByID)
 
 	fmt.Println("Server starting on :8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))
