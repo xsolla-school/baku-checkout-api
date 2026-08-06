@@ -35,6 +35,7 @@ type ItemStore interface {
 	FindUserByEmail(ctx context.Context, email string) (models.User, error)
 	GetRefreshToken(ctx context.Context, refToken string) (*models.RefreshToken, error)
 	RotateRefreshToken(ctx context.Context, oldRefToken string, newRefToken string, userID int) error
+	SaveRefreshToken(ctx context.Context, refToken string, userID int) error
 }
 
 var SigningSecret string = os.Getenv("JWT_SIGNING_SECRET")
@@ -389,14 +390,14 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// store session(refresh token)
-	// TODO: do it yourself
-	// generate a random string(bonus: if you use a CSPRNG to generate a random sequence of bytes)
-	// insert into refresh_tokens (token_value, is_active) values ("sOmERANdomlYGeNERATEDstRing", 1)
-
 	refToken, err := h.GenRefreshToken()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	err = h.store.SaveRefreshToken(r.Context(), refToken, user.ID)
+	if err != nil {
+		http.Error(w, "Error saving refToken"+err.Error(), http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, AuthResponse{
@@ -473,6 +474,11 @@ func (h *Handler) GenAccessToken(userID int) (string, error) {
 }
 
 func (h *Handler) IssueJWT(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "wrong method for operation", http.StatusMethodNotAllowed)
+		return
+	}
+
 	var req RefreshRequest
 
 	err := json.NewDecoder(r.Body).Decode(&req)

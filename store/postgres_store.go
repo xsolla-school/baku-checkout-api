@@ -178,6 +178,14 @@ func (s *PostgresStore) SaveUser(ctx context.Context, email string, hash []byte)
 	return err
 }
 
+func (s *PostgresStore) SaveRefreshToken(ctx context.Context, refToken string, userID int) error {
+	_, err := s.conn.Exec(ctx, "INSERT INTO refresh_tokens (user_id, token_value, expires_at) values ($1,$2, NOW() + INTERVAL '30 days')", userID, refToken)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
 func (s *PostgresStore) RotateRefreshToken(ctx context.Context, oldRefToken string, newReftoken string, userID int) error {
 	tx, err := s.conn.Begin(ctx)
 	if err != nil {

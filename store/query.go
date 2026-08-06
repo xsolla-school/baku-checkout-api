@@ -83,5 +83,5 @@ func (q *Query) GetUserByEmail(ctx context.Context, email string) pgx.Row {
 }
 
 func (q *Query) GetRefreshToken(ctx context.Context, token string) pgx.Row {
-	return q.DBTX.QueryRow(ctx, "SELECT user_id, token_value, is_active, expires_at FROM refresh_tokens WHERE token_value = &1", token)
+	return q.DBTX.QueryRow(ctx, "SELECT user_id, token_value, is_active, expires_at FROM refresh_tokens WHERE token_value = $1", token)
 }
