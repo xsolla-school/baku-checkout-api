@@ -1,9 +1,10 @@
 package store
 
 import (
-	"checkout-api/models"
 	"fmt"
 	"time"
+
+	"checkout-api/models"
 )
 
 func (store *Store) PlaceUserOrder(userID int) (*models.Order, int, error) {
@@ -14,10 +15,11 @@ func (store *Store) PlaceUserOrder(userID int) (*models.Order, int, error) {
 	defer tx.Rollback()
 
 	rows, err := tx.Query(`
-       SELECT ci.item_id, ci.quantity, i.price, i.stock_size 
-       FROM cart_items ci
-       JOIN items i ON ci.item_id = i.id
-       WHERE ci.user_id = $1`, userID)
+		SELECT ci.item_id, ci.quantity, i.price, i.stock_size 
+		FROM cart_items ci
+		JOIN items i ON ci.item_id = i.id
+		WHERE ci.user_id = $1
+		FOR UPDATE OF i`, userID)
 	if err != nil {
 		return nil, 500, fmt.Errorf("failed to fetch cart items: %v", err)
 	}
@@ -47,17 +49,16 @@ func (store *Store) PlaceUserOrder(userID int) (*models.Order, int, error) {
 	totalPrice := 0
 	for _, item := range cartItems {
 		if item.stockSize < item.quantity {
-			return nil, 400, fmt.Errorf("insufficient stock for item ID %d", item.itemID)
+			return nil, 400, fmt.Errorf("insufficient stock for item ID %d (requested %d, available %d)", item.itemID, item.quantity, item.stockSize)
 		}
 		totalPrice += item.price * item.quantity
 	}
 
 	var orderID int
 	err = tx.QueryRow(`
-       INSERT INTO orders (user_id, total_price, status)
-       VALUES ($1, $2, $3)
-       RETURNING id`, userID, totalPrice, "completed").Scan(&orderID)
-
+		INSERT INTO orders (user_id, total_price, status)
+		VALUES ($1, $2, $3)
+		RETURNING id`, userID, totalPrice, "completed").Scan(&orderID)
 	if err != nil {
 		return nil, 500, fmt.Errorf("failed to insert order: %v", err)
 	}
@@ -65,16 +66,16 @@ func (store *Store) PlaceUserOrder(userID int) (*models.Order, int, error) {
 	orderItems := make([]models.LineItem, 0, len(cartItems))
 	for _, item := range cartItems {
 		_, err = tx.Exec(`
-          INSERT INTO order_items (order_id, item_id, quantity, price)
-          VALUES ($1, $2, $3, $4)`, orderID, item.itemID, item.quantity, item.price)
+			INSERT INTO order_items (order_id, item_id, quantity, price)
+			VALUES ($1, $2, $3, $4)`, orderID, item.itemID, item.quantity, item.price)
 		if err != nil {
 			return nil, 500, fmt.Errorf("failed to insert order item: %v", err)
 		}
 
 		_, err = tx.Exec(`
-          UPDATE items 
-          SET stock_size = stock_size - $1 
-          WHERE id = $2`, item.quantity, item.itemID)
+			UPDATE items 
+			SET stock_size = stock_size - $1 
+			WHERE id = $2`, item.quantity, item.itemID)
 		if err != nil {
 			return nil, 500, fmt.Errorf("failed to update stock: %v", err)
 		}
@@ -93,6 +94,7 @@ func (store *Store) PlaceUserOrder(userID int) (*models.Order, int, error) {
 		return nil, 500, fmt.Errorf("failed to clear carts: %v", err)
 	}
 
+	// Commit transaction to finalize updates and release row locks
 	if err := tx.Commit(); err != nil {
 		return nil, 500, fmt.Errorf("failed to commit transaction: %v", err)
 	}
@@ -109,18 +111,18 @@ func (store *Store) PlaceUserOrder(userID int) (*models.Order, int, error) {
 
 func (store *Store) GetUserOrders(userID int) ([]*models.Order, int, error) {
 	query := `
-       SELECT 
-          o.id, 
-          o.user_id, 
-          o.total_price, 
-          o.status, 
-          COALESCE(oi.item_id, 0), 
-          COALESCE(oi.quantity, 0), 
-          COALESCE(oi.price, 0)
-       FROM orders o
-       LEFT JOIN order_items oi ON o.id = oi.order_id
-       WHERE o.user_id = $1
-       ORDER BY o.id DESC`
+		SELECT 
+			o.id, 
+			o.user_id, 
+			o.total_price, 
+			o.status, 
+			COALESCE(oi.item_id, 0), 
+			COALESCE(oi.quantity, 0), 
+			COALESCE(oi.price, 0)
+		FROM orders o
+		LEFT JOIN order_items oi ON o.id = oi.order_id
+		WHERE o.user_id = $1
+		ORDER BY o.id DESC`
 
 	rows, err := store.db.Query(query, userID)
 	if err != nil {
