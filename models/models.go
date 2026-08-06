@@ -8,12 +8,14 @@ import "time"
 // - Order: ID (int), UserID (int), Items ([]LineItem), Total (int), Status (string)
 
 type Item struct {
-	ID          int    `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Price       int    `json:"price"`
-	StockSize   int    `json:"stock_size"`
-	Category    string `json:"category"`
+	ID          int       `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Price       int       `json:"price"`
+	Stock       int       `json:"stock_size"`
+	Category    string    `json:"category"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 type LineItem struct {
 	ItemID   int `json:"item_id"`
@@ -38,4 +40,10 @@ type Cart struct {
 type IdempotencyRecord struct {
 	Response  *Order
 	CreatedAt time.Time
+}
+
+type User struct {
+	ID           int    `json:"id"`
+	Email        string `json:"email"`
+	PasswordHash string `json:"password_hash"`
 }

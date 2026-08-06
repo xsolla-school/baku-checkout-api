@@ -27,9 +27,17 @@ type DeleteCartRequest struct {
 type CreatePlaceHolderRequest struct {
 	UserID int `json:"user_id"`
 }
+type UpdateStockRequest struct {
+	Stock int `json:"stock"`
+}
 
 type PaymentResult struct {
 	Success       bool   `json:"success"`
 	TransactionID string `json:"transaction_id,omitempty"`
 	Error         string `json:"error,omitempty"`
+}
+
+type AuthRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
 }
