@@ -84,7 +84,16 @@ func main() {
 			name := fmt.Sprintf("goroutine-%d", workerID)
 			<-start
 
-			order, createErr := postgresStore.CreateOrder(ctx, userID, items, item.Price, "paid")
+			workerConn, connectErr := pgx.Connect(ctx, cfg.DatabaseURL)
+			if connectErr != nil {
+				results <- result{name: name, err: fmt.Errorf("connect worker db: %w", connectErr)}
+				return
+			}
+			defer workerConn.Close(ctx)
+
+			workerStore := store.NewPostgresStore(workerConn)
+
+			order, createErr := workerStore.CreateOrder(ctx, userID, items, item.Price, "paid")
 			if createErr != nil {
 				results <- result{name: name, err: createErr}
 				return

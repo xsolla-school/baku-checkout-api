@@ -30,7 +30,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 
 	record, err := h.idempotencyStore.GetIdempotencyRecord(r.Context(), idempotencyKey)
 	if err != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -47,13 +47,13 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrCartNotFound):
-			writeJSON(w, http.StatusOK, map[string]string{"message": "no cart exists for this user"})
+			http.Error(w, err.Error(), http.StatusOK)
 		case errors.Is(err, services.ErrCartEmpty):
-			http.Error(w, "cart is empty", http.StatusBadRequest)
+			http.Error(w, err.Error(), http.StatusBadRequest)
 		case errors.Is(err, services.ErrItemNotFound), errors.Is(err, services.ErrInsufficientStock):
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		default:
-			http.Error(w, "internal server error", http.StatusInternalServerError)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 		return
 	}
@@ -77,7 +77,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.idempotencyStore.SaveIdempotencyRecord(r.Context(), idempotencyKey, record); err != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -119,7 +119,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, services.ErrItemNotFound), errors.Is(err, services.ErrNoItems), errors.Is(err, services.ErrInsufficientStock):
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		default:
-			http.Error(w, "internal server error", http.StatusInternalServerError)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 		return
 	}

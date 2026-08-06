@@ -17,7 +17,7 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 
 	items, err := h.itemService.GetItems(r.Context())
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -46,11 +46,11 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 	item, err := h.itemService.GetItemByID(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, services.ErrItemNotFound) {
-			http.Error(w, "Item not found", http.StatusNotFound)
+			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}
 
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 

@@ -24,7 +24,7 @@ func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
 
 // GetItems returns all available items.
 func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
-	rows, err := s.conn.Query(ctx, "select * from items")
+	rows, err := s.conn.Query(ctx, "select id, name, description, price, stock, created_at from items")
 	if err != nil {
 		return nil, fmt.Errorf("%w: failed to run query on GetItems", err)
 	}
@@ -49,7 +49,7 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 // GetItem returns a single item by ID, or nil if not found.
 func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
 	// TODO: query a single item with conn.QueryRow()
-	row := s.conn.QueryRow(ctx, "select * from items where id=$1", id)
+	row := s.conn.QueryRow(ctx, "select id, name, description, price, stock, created_at from items where id=$1", id)
 
 	var item models.Item
 	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)

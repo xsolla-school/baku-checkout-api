@@ -40,13 +40,13 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrCartAlreadyExists):
-			http.Error(w, "cart already exists", http.StatusConflict)
+			http.Error(w, err.Error(), http.StatusConflict)
 		case errors.Is(err, services.ErrNoItems):
-			http.Error(w, "can't create empty cart", http.StatusBadRequest)
+			http.Error(w, err.Error(), http.StatusBadRequest)
 		case errors.Is(err, services.ErrItemNotFound):
 			http.Error(w, err.Error(), http.StatusBadRequest)
 		default:
-			http.Error(w, "internal server error", http.StatusInternalServerError)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 		return
 	}
@@ -91,7 +91,7 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -124,7 +124,7 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -155,7 +155,7 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 

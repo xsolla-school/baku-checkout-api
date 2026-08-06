@@ -29,7 +29,7 @@ func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, services.ErrEmailTaken):
 			http.Error(w, err.Error(), http.StatusConflict)
 		default:
-			http.Error(w, "internal server error", http.StatusInternalServerError)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 		return
 	}
@@ -57,14 +57,14 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, services.ErrInvalidCredentials):
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 		default:
-			http.Error(w, "internal server error", http.StatusInternalServerError)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 		}
 		return
 	}
 
 	signedToken, err := h.issueJWT(user.ID)
 	if err != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -74,12 +74,12 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
 	if err := h.refreshTokenStore.SaveRefreshToken(r.Context(), refreshToken); err != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -109,7 +109,7 @@ func (h *Handler) Token(w http.ResponseWriter, r *http.Request) {
 
 	refreshToken, err := h.refreshTokenStore.GetRefreshToken(r.Context(), req.RefreshToken)
 	if err != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -119,13 +119,13 @@ func (h *Handler) Token(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.refreshTokenStore.DeactivateRefreshToken(r.Context(), req.RefreshToken); err != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
 	jwtToken, err := h.issueJWT(refreshToken.UserID)
 	if err != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -135,12 +135,12 @@ func (h *Handler) Token(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
 	if err := h.refreshTokenStore.SaveRefreshToken(r.Context(), newRefreshToken); err != nil {
-		http.Error(w, "internal server error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
