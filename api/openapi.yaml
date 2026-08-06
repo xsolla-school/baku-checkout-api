@@ -1,57 +1,143 @@
 openapi: 3.0.3
-
 info:
   title: Checkout API
   version: 1.0.0
   description: |
-    Checkout API implemented in Go.
+    Checkout API implemented in Go with JWT authentication and refresh tokens.
 
     Features:
+      - Authentication (JWT with refresh tokens)
+      - Token rotation
       - Item management
       - Shopping cart
       - Checkout
       - Order history
       - Idempotent checkout
-
 servers:
   - url: http://localhost:8080
     description: Local server
-
 tags:
+  - name: Auth
+    description: User authentication
   - name: Items
     description: Item management endpoints
-
   - name: Cart
     description: Shopping cart operations
-
   - name: Orders
     description: Checkout and order management
-
 paths:
-
+  /auth/register:
+    post:
+      tags:
+        - Auth
+      summary: Register a new user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /auth/login:
+    post:
+      tags:
+        - Auth
+      summary: Login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Invalid email or password
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /auth/refresh:
+    post:
+      tags:
+        - Auth
+      summary: Refresh access token
+      description: Rotates the refresh token and issues a new access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Tokens refreshed successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RefreshResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Invalid or expired refresh token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+  /auth/logout:
+    post:
+      tags:
+        - Auth
+      summary: Logout user
+      description: Revokes all refresh tokens for the authenticated user
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Logout successful
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
   /items:
-
     get:
       tags:
         - Items
-
-      summary: List items
-
-      description: |
-        Returns all items.
-
-        Optional query parameters:
-        - category
-        - sort
-
+      summary: Get all items
+      description: Returns all items. Results can be filtered by category and sorted.
       parameters:
-
         - name: category
           in: query
           required: false
           schema:
             type: string
-
         - name: sort
           in: query
           required: false
@@ -60,802 +146,651 @@ paths:
             enum:
               - price
               - name
-              - stock
-
       responses:
-
-        "200":
-          description: Items retrieved successfully
-
-          headers:
-
-            Cache-Control:
-              schema:
-                type: string
-
+        '200':
+          description: List of items
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/Item'
-
-        "500":
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '500':
           $ref: '#/components/responses/InternalServerError'
-
     post:
       tags:
         - Items
-
       summary: Create item
-
       requestBody:
         required: true
-
         content:
-
           application/json:
-
             schema:
               $ref: '#/components/schemas/CreateItemRequest'
-
       responses:
-
-        "201":
-          description: Item created
-
+        '201':
+          description: Item created successfully
           content:
             application/json:
-
               schema:
                 $ref: '#/components/schemas/Item'
-
-        "400":
+        '400':
           $ref: '#/components/responses/BadRequest'
-
-        "409":
-          $ref: '#/components/responses/Conflict'
-
-        "500":
+        '500':
           $ref: '#/components/responses/InternalServerError'
   /items/{id}:
-
     get:
       tags:
         - Items
-
       summary: Get item by ID
-
       parameters:
-
         - name: id
           in: path
           required: true
-
           schema:
             type: string
-
       responses:
-
-        "200":
+        '200':
           description: Item found
-
           content:
             application/json:
-
               schema:
                 $ref: '#/components/schemas/Item'
-
-        "400":
-          $ref: '#/components/responses/BadRequest'
-
-        "404":
+        '404':
           $ref: '#/components/responses/NotFound'
-
-        "500":
+        '500':
           $ref: '#/components/responses/InternalServerError'
-/items/{id}:
     patch:
       tags:
         - Items
-
-      summary: Partially update an item
-
-      description: |
-        Updates one or more fields of an existing item.
-        Only the fields included in the request body are modified.
-
-      operationId: patchItem
-
+      summary: Update item
       parameters:
         - name: id
           in: path
           required: true
-          description: Item ID
           schema:
             type: string
-
       requestBody:
         required: true
-
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/PatchItemRequest'
-
-            example:
-              name: Wireless Mouse Pro
-              price: 39.99
-              stock: 150
-
       responses:
-
-        "200":
-          description: Item updated successfully
-
+        '200':
+          description: Item updated
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Item'
-
-        "400":
+        '400':
           $ref: '#/components/responses/BadRequest'
-
-        "404":
+        '404':
           $ref: '#/components/responses/NotFound'
-
-        "409":
-          $ref: '#/components/responses/Conflict'
-
-        "500":
+        '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
       tags:
         - Items
-
       summary: Delete item
-
       parameters:
-
         - name: id
           in: path
           required: true
-
           schema:
             type: string
-
       responses:
-
-        "204":
+        '204':
           description: Item deleted successfully
-
-        "400":
-          $ref: '#/components/responses/BadRequest'
-
-        "404":
+        '404':
           $ref: '#/components/responses/NotFound'
-
-        "500":
+        '500':
           $ref: '#/components/responses/InternalServerError'
   /user/cart:
-
     get:
       tags:
         - Cart
-
       summary: Get user's cart
-
-      parameters:
-        - name: user_id
-          in: query
-          required: true
-          schema:
-            type: integer
-            minimum: 1
-
+      description: User ID is extracted from JWT token
+      security:
+        - bearerAuth: []
       responses:
-
-        "200":
+        '200':
           description: Cart retrieved successfully
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Cart'
-
-        "400":
-          $ref: '#/components/responses/BadRequest'
-
-        "404":
-          $ref: '#/components/responses/NotFound'
-
-        "500":
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
           $ref: '#/components/responses/InternalServerError'
-
     delete:
       tags:
         - Cart
-
-      summary: Clear user's cart
-
-      parameters:
-        - name: user_id
-          in: query
-          required: true
-          schema:
-            type: integer
-            minimum: 1
-
+      summary: Clear cart
+      description: User ID is extracted from JWT token
+      security:
+        - bearerAuth: []
       responses:
-
-        "204":
+        '204':
           description: Cart cleared successfully
-
-        "400":
-          $ref: '#/components/responses/BadRequest'
-
-        "500":
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
           $ref: '#/components/responses/InternalServerError'
-
-
   /user/cart/items:
-
     post:
       tags:
         - Cart
-
       summary: Add item to cart
-
+      description: User ID is extracted from JWT token
+      security:
+        - bearerAuth: []
       requestBody:
         required: true
-
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/AddCartItemRequest'
-
       responses:
-
-        "201":
+        '201':
           description: Item added to cart
-
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Cart'
-
-        "400":
+        '400':
           $ref: '#/components/responses/BadRequest'
-
-        "404":
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
           $ref: '#/components/responses/NotFound'
-
-        "409":
+        '409':
           $ref: '#/components/responses/Conflict'
-
-        "500":
+        '500':
           $ref: '#/components/responses/InternalServerError'
-
-
   /user/cart/items/{id}:
-
     patch:
       tags:
         - Cart
-
       summary: Update cart item quantity
-
+      description: User ID is extracted from JWT token
+      security:
+        - bearerAuth: []
       parameters:
-
         - name: id
           in: path
           required: true
-          description: Item ID
           schema:
             type: string
-
       requestBody:
         required: true
-
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/PatchCartItemRequest'
-
       responses:
-
-        "200":
+        '200':
           description: Cart updated
-
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Cart'
-
-        "400":
+        '400':
           $ref: '#/components/responses/BadRequest'
-
-        "404":
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
           $ref: '#/components/responses/NotFound'
-
-        "409":
+        '409':
           $ref: '#/components/responses/Conflict'
-
-        "500":
+        '500':
           $ref: '#/components/responses/InternalServerError'
-
     delete:
       tags:
         - Cart
-
       summary: Remove item from cart
-
+      description: User ID is extracted from JWT token
+      security:
+        - bearerAuth: []
       parameters:
-
         - name: id
           in: path
           required: true
           schema:
             type: string
-
-        - name: user_id
-          in: query
-          required: true
-          schema:
-            type: integer
-            minimum: 1
-
       responses:
-
-        "200":
+        '200':
           description: Updated cart
-
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Cart'
-
-        "400":
-          $ref: '#/components/responses/BadRequest'
-
-        "404":
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
           $ref: '#/components/responses/NotFound'
-
-        "409":
-          $ref: '#/components/responses/Conflict'
-
-        "500":
+        '500':
           $ref: '#/components/responses/InternalServerError'
   /user/orders:
-
     post:
       tags:
         - Orders
-
       summary: Checkout cart
-
       description: |
-        Creates an order from the user's shopping cart.
+        Creates an order from the authenticated user's shopping cart.
+        User ID is extracted from JWT token.
 
         The request must include an Idempotency-Key header to prevent
         duplicate order creation.
-
+      security:
+        - bearerAuth: []
       parameters:
-
         - name: Idempotency-Key
           in: header
           required: true
           schema:
             type: string
-
-      requestBody:
-        required: true
-
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateOrderRequest'
-
       responses:
-
-        "201":
+        '201':
           description: Order created successfully
-
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Order'
-
-        "400":
+        '400':
           $ref: '#/components/responses/BadRequest'
-
-        "404":
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
           $ref: '#/components/responses/NotFound'
-
-        "409":
+        '409':
           $ref: '#/components/responses/Conflict'
-
-        "500":
+        '500':
           $ref: '#/components/responses/InternalServerError'
-
-
   /orders/{id}:
-
     get:
       tags:
         - Orders
-
       summary: Get order by ID
-
+      description: Order ID is passed in the path. User authorization is handled via JWT.
+      security:
+        - bearerAuth: []
       parameters:
-
         - name: id
           in: path
           required: true
-
+          description: Order ID
           schema:
             type: string
-
       responses:
-
-        "200":
+        '200':
           description: Order retrieved successfully
-
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Order'
-
-        "400":
-          $ref: '#/components/responses/BadRequest'
-
-        "404":
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
           $ref: '#/components/responses/NotFound'
-
-        "500":
+        '500':
           $ref: '#/components/responses/InternalServerError'
-
     delete:
       tags:
         - Orders
-
       summary: Cancel order
-
+      description: Order ID is passed in the path. User authorization is handled via JWT.
+      security:
+        - bearerAuth: []
       parameters:
-
         - name: id
           in: path
           required: true
-
+          description: Order ID
           schema:
             type: string
-
       responses:
-
-        "200":
+        '200':
           description: Order cancelled successfully
-
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Order'
-
-        "400":
-          $ref: '#/components/responses/BadRequest'
-
-        "404":
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
           $ref: '#/components/responses/NotFound'
-
-        "500":
+        '500':
           $ref: '#/components/responses/InternalServerError'
-
-
-  /users/{id}/orders:
-
+  /user/orders/history:
     get:
       tags:
         - Orders
-
-      summary: Get user's order history
-
-      parameters:
-
-        - name: id
-          in: path
-          required: true
-          description: User ID
-
-          schema:
-            type: integer
-            minimum: 1
-
+      summary: Get current user's order history
+      description: Returns order history for the authenticated user. User ID is extracted from JWT token.
+      security:
+        - bearerAuth: []
       responses:
-
-        "200":
-          description: User order history
-
+        '200':
+          description: User order history retrieved successfully
           content:
             application/json:
               schema:
                 type: array
                 items:
                   $ref: '#/components/schemas/Order'
-
-        "400":
-          $ref: '#/components/responses/BadRequest'
-
-        "404":
-          $ref: '#/components/responses/NotFound'
-
-        "500":
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
           $ref: '#/components/responses/InternalServerError'
 components:
-
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
-
     Error:
       type: object
       properties:
         error:
           type: string
           example: item not found
-
+    RegisterRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: john@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          example: supersecret123
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: m@gmail.com
+        password:
+          type: string
+          format: password
+          example: password
+    RefreshRequest:
+      type: object
+      required:
+        - refresh_token
+      properties:
+        refresh_token:
+          type: string
+          description: Refresh token issued during login or previous refresh
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+    AuthResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+          description: JWT access token (short-lived)
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        refresh_token:
+          type: string
+          description: Refresh token for obtaining new access tokens
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        user:
+          type: object
+          properties:
+            id:
+              type: integer
+              example: 1
+            email:
+              type: string
+              example: john@example.com
+    RefreshResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+          description: New JWT access token
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        refresh_token:
+          type: string
+          description: New refresh token (old one is invalidated)
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
     Item:
       type: object
-
       properties:
         id:
           type: string
           example: 7d61b8ea-c7ef-4d39-9235-76e884db72b2
-
         name:
           type: string
           example: Wireless Mouse
-
         category:
           type: string
           example: electronics
-
         price:
           type: number
           format: double
           example: 29.99
-
         stock:
           type: integer
           example: 100
-
         created_at:
           type: string
           format: date-time
-
         updated_at:
           type: string
           format: date-time
-
     LineItem:
       type: object
-
       properties:
-
         item_id:
           type: string
-
         quantity:
           type: integer
-
     Cart:
       type: object
-
       properties:
-
         id:
           type: string
-
         user_id:
           type: integer
-
         items:
           type: array
-
           items:
             $ref: '#/components/schemas/LineItem'
-
         updated_at:
           type: string
           format: date-time
-
     OrderItem:
       type: object
-
       properties:
-
         item_id:
           type: string
-
         name:
           type: string
-
         quantity:
           type: integer
-
         unit_price:
           type: number
           format: double
-
         subtotal:
           type: number
           format: double
-
     Order:
       type: object
-
       properties:
-
         id:
           type: string
-
         user_id:
           type: integer
-
         items:
           type: array
-
           items:
             $ref: '#/components/schemas/OrderItem'
-
         total:
           type: number
           format: double
-
         status:
           type: string
           enum:
             - paid
             - cancelled
-
         created_at:
           type: string
           format: date-time
-
     CreateItemRequest:
       type: object
-
       required:
         - name
         - category
         - price
         - stock
-
       properties:
-
         name:
           type: string
-
+          example: Wireless Mouse
         category:
           type: string
-
+          example: electronics
         price:
           type: number
           format: double
-
+          minimum: 0
+          example: 29.99
         stock:
           type: integer
-
+          minimum: 0
+          example: 100
     PatchItemRequest:
       type: object
-      description: Fields to update. Only supplied fields are modified.
-
+      description: Only supplied fields are updated.
       properties:
         name:
           type: string
           example: Wireless Mouse Pro
-
         category:
           type: string
           example: electronics
-
         price:
           type: number
           format: double
+          minimum: 0
           example: 39.99
-
         stock:
           type: integer
+          minimum: 0
           example: 150
-
       minProperties: 1
-
     AddCartItemRequest:
       type: object
-
       required:
-        - user_id
         - item_id
         - quantity
-
       properties:
-
-        user_id:
-          type: integer
-
         item_id:
           type: string
-
+          example: 7d61b8ea-c7ef-4d39-9235-76e884db72b2
         quantity:
           type: integer
-
+          minimum: 1
+          example: 2
     PatchCartItemRequest:
       type: object
-
       required:
-        - user_id
         - quantity
-
       properties:
-
-        user_id:
-          type: integer
-
         quantity:
           type: integer
-
-    CreateOrderRequest:
-      type: object
-
-      required:
-        - user_id
-
-      properties:
-
-        user_id:
-          type: integer
-
+          minimum: 1
+          example: 3
   responses:
-
     BadRequest:
       description: Bad request
-
       content:
         application/json:
-
           schema:
             $ref: '#/components/schemas/Error'
-
           example:
             error: invalid request
-
+    Unauthorized:
+      description: Authentication required or invalid token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: unauthorized
     NotFound:
       description: Resource not found
-
       content:
         application/json:
-
           schema:
             $ref: '#/components/schemas/Error'
-
           example:
             error: resource not found
-
     Conflict:
       description: Conflict
-
       content:
         application/json:
-
           schema:
             $ref: '#/components/schemas/Error'
-
           example:
             error: resource conflict
-
     InternalServerError:
       description: Internal server error
-
       content:
         application/json:
-
           schema:
             $ref: '#/components/schemas/Error'
-
           example:
             error: internal server error
