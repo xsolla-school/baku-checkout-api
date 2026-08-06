@@ -5,16 +5,33 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 
 	"checkout-api/handlers"
 	"checkout-api/store"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
 )
 
 func main() {
+	if err := godotenv.Load(); err != nil {
+		log.Printf("warning: no .env file: %v", err)
+	}
+
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		log.Fatal("DATABASE_URL is not set")
+	}
+
+	jwtSigningSecret := os.Getenv("JWT_SIGNING_SECRET")
+	if jwtSigningSecret == "" {
+		log.Fatal("JWT_SIGNING_SECRET is not set")
+	}
+	handlers.SigningSecret = jwtSigningSecret
+
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	conn, err := pgx.Connect(ctx, databaseURL)
 	if err != nil {
 		panic(err)
 	}
@@ -30,12 +47,12 @@ func main() {
 	h := handlers.NewHandler(postgresStore)
 
 	// cart
-	http.HandleFunc("GET /user/cart", h.GetUserCart)
-	http.HandleFunc("PATCH /user/cart/items/{item_id}", h.UpsertCartItem)
-	http.HandleFunc("DELETE /user/cart/items/{item_id}", h.RemoveCartItem)
+	http.HandleFunc("GET /user/cart", h.RequireAuth(h.GetUserCart))
+	http.HandleFunc("PATCH /user/cart/items/{item_id}", h.RequireAuth(h.UpsertCartItem))
+	http.HandleFunc("DELETE /user/cart/items/{item_id}", h.RequireAuth(h.RemoveCartItem))
 
 	// orders
-	http.HandleFunc("POST /orders", h.CreateOrder)
+	http.HandleFunc("POST /orders", h.RequireAuth(h.CreateOrder))
 
 	// items
 	http.HandleFunc("GET /items", h.GetItems)

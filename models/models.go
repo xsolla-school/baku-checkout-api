@@ -51,3 +51,13 @@ type User struct {
 	Email string `json:"email"`
 	Hash  []byte
 }
+
+// RefreshToken represents a stored refresh-token hash for a user.
+type RefreshToken struct {
+	ID        int
+	UserID    int
+	TokenHash string
+	IsActive  bool
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}

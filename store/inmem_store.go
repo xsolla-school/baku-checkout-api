@@ -4,28 +4,34 @@ import (
 	"checkout-api/models"
 	"context"
 	"fmt"
+	"time"
+
 	"github.com/jackc/pgx/v5"
 )
 
 // InMemStore is an in-memory store for items and orders.
 type InMemStore struct {
-	items       map[int]*models.Item
-	orders      map[int]*models.Order
-	carts       map[int][]models.Cart
-	nextOrderID int
-	nextUserID  int
-	users       map[string]models.User
+	items         map[int]*models.Item
+	orders        map[int]*models.Order
+	carts         map[int][]models.Cart
+	nextOrderID   int
+	nextUserID    int
+	users         map[string]models.User
+	refreshTokens map[string]models.RefreshToken
+	nextRefreshID int
 }
 
 // NewInMemStore creates a Store pre-loaded with seed data.
 func NewInMemStore() *InMemStore {
 	s := &InMemStore{
-		items:       make(map[int]*models.Item),
-		orders:      make(map[int]*models.Order),
-		carts:       make(map[int][]models.Cart),
-		nextOrderID: 1,
-		nextUserID:  1,
-		users:       make(map[string]models.User),
+		items:         make(map[int]*models.Item),
+		orders:        make(map[int]*models.Order),
+		carts:         make(map[int][]models.Cart),
+		nextOrderID:   1,
+		nextUserID:    1,
+		users:         make(map[string]models.User),
+		refreshTokens: make(map[string]models.RefreshToken),
+		nextRefreshID: 1,
 	}
 
 	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
@@ -130,4 +136,16 @@ func (s *InMemStore) FindUserByEmail(_ context.Context, email string) (models.Us
 		return models.User{}, pgx.ErrNoRows
 	}
 	return user, nil
+}
+
+func (s *InMemStore) SaveRefreshToken(_ context.Context, userID int, tokenHash string, expiresAt time.Time) error {
+	s.refreshTokens[tokenHash] = models.RefreshToken{
+		ID:        s.nextRefreshID,
+		UserID:    userID,
+		TokenHash: tokenHash,
+		IsActive:  true,
+		ExpiresAt: expiresAt,
+	}
+	s.nextRefreshID++
+	return nil
 }

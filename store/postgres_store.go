@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -175,5 +176,10 @@ func (s *PostgresStore) FindUserByEmail(ctx context.Context, email string) (mode
 
 func (s *PostgresStore) SaveUser(ctx context.Context, email string, hash []byte) error {
 	_, err := s.DB().InsertUser(ctx, email, hash)
+	return err
+}
+
+func (s *PostgresStore) SaveRefreshToken(ctx context.Context, userID int, tokenHash string, expiresAt time.Time) error {
+	_, err := s.DB().InsertRefreshToken(ctx, userID, tokenHash, expiresAt)
 	return err
 }

@@ -15,6 +15,11 @@ vendor/
 .env
 .env.local
 
+/Xsolla-checkout
+AGENTS.md
+GEMINI.md
+KNOWN_ISSUES.md
+
 # IDE
 .idea/
 .vscode/
