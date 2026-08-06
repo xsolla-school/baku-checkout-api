@@ -23,7 +23,9 @@ type ItemStore interface {
 	GetItems(ctx context.Context, sort, category string) []*models.Item
 	GetItem(ctx context.Context, id int) *models.Item
 	CreateOrder(ctx context.Context, userID int, items []models.LineItem, status string) (*models.Order, error)
+
 	GetOrderHistory(ctx context.Context, userId int) []*models.Order
+
 	CreateUserCart(ctx context.Context, cart *models.Cart)
 	UpdateCartItemQuantity(ctx context.Context, userId int, itemId int, newQuantity int) (*models.Cart, error)
 	DeleteCartItem(ctx context.Context, userID int, itemID int) error

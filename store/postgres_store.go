@@ -3,7 +3,10 @@ package store
 import (
 	"checkout-api/models"
 	"context"
+	"errors"
 	"fmt"
+	"math/rand"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -59,15 +62,115 @@ func (s *PostgresStore) GetItem(ctx context.Context, id int) *models.Item {
 	return &item
 }
 
-func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) *models.Order {
+func (s *PostgresStore) mockPayment() error {
+	if rand.Float32() < 0.5 {
+		return errors.New("payment service is unavailable")
+	}
+	return nil
+}
+func (s *PostgresStore) processPaymentWithRetry() error {
+	maxTry := 3
+	backOffTime := 100 * time.Millisecond
+
+	for i := 0; i <= maxTry; i++ {
+		err := s.mockPayment()
+		if err == nil {
+			fmt.Print("payment is successfull  ", i, backOffTime)
+			return nil
+		}
+
+		fmt.Print("payment is unsuccessful  ", i, backOffTime)
+		time.Sleep(backOffTime)
+		backOffTime *= 2
+	}
+	fmt.Print("maximum number of tries reached ")
+	return errors.New("maximum number of tries reached  ")
+
+}
+
+func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, itemID int, items []models.LineItem, total int, status string) (*models.Order, error) {
 	// TODO: create an order in a transaction
 	// Use a context.Context passed as the first argument from your method
 	// Use transaction with conn.Begin(), conn.Exec()
-	return nil
+
+	if len(items) == 0 {
+		return nil, errors.New("cart is empty")
+	}
+	// beginning
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+
+	// select ... for update, locking database
+	totalPrice := 0
+	var lineItems []models.LineItem
+
+	for _, item := range items {
+		query := " SELECT price FROM items WHERE id=$1 FOR UPDATE"
+		err := tx.QueryRow(ctx, query, item.ItemID).Scan(&item.Price)
+		if err != nil {
+			return nil, errors.New("item not found")
+		}
+		lineItem := models.LineItem{
+			ItemID:   item.ItemID,
+			Quantity: item.Quantity,
+			Price:    item.Price,
+		}
+		lineItems = append(lineItems, lineItem)
+		totalPrice += lineItem.Quantity * lineItem.Price
+	}
+	if len(lineItems) == 0 {
+		return nil, errors.New("cart is empty")
+	}
+	err = s.processPaymentWithRetry()
+	if err != nil {
+		return nil, ErrPaymentFailed
+	}
+
+	var orderID int
+	orderQuery := "INSERT INTO orders (user_id,total_price,status) VALUES ($1, $2, $3) RETURNING id"
+	err = tx.QueryRow(ctx, orderQuery, userID, totalPrice, status).Scan(&orderID)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range lineItems {
+		itemQuery := "INSERT INTO order_items (order_id,item_id,quantity,price) VALUES ($1, $2, $3, $4)"
+		_, err = tx.Exec(ctx, itemQuery, orderID, item.ItemID, item.Quantity, item.Price)
+		if err != nil {
+			return nil, err
+		}
+	}
+	deletCartQuery := "DELETE FROM cart_items WHERE user_id=$1"
+	_, err = tx.Exec(ctx, deletCartQuery, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+
+	order := &models.Order{
+		ID:         orderID,
+		UserID:     userID,
+		Items:      lineItems,
+		TotalPrice: totalPrice,
+		Status:     status,
+	}
+
+	return order, nil
 }
 
-func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
+func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
 	// TODO: implement
+	query := `INSERT INTO carts (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`
+	_, err := s.conn.Exec(ctx, query, cart.UserID)
+	if err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) *models.Cart {
@@ -114,3 +217,8 @@ func (s *PostgresStore) DeleteCartItem(ctx context.Context, userID int, itemID i
 
 	return result.RowsAffected() > 0
 }
+
+// get order history
+//func (s *PostgresStore) GetOrderHistory(ctx context.Context, userId int) []*models.Order {}
+//func (s *PostgresStore) GetIdempotencyRecord(ctx context.Context, key string) (*PostgresStore.IdempotencyRecord, bool) { }
+//func (s *PostgresStore) SaveIdempotencyRecord(ctx context.Context, key string, rec *store.IdempotencyRecord) { }
