@@ -1,13 +1,13 @@
 package handlers
 
 import (
+	"checkout-api/store"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
-	"os"
 	"strconv"
 	"time"
 
@@ -18,7 +18,7 @@ import (
 	"checkout-api/models"
 )
 
-var jwtSecret = []byte(os.Getenv("JWT_SECRET"))
+var tokenTTL = 24 * time.Hour
 
 // ItemStore defines the data operations the handler needs.
 type ItemStore interface {
@@ -32,6 +32,7 @@ type ItemStore interface {
 	RemoveCartItem(ctx context.Context, userID int, itemID int) error
 	SaveUser(ctx context.Context, email string, hash []byte) error
 	FindUserByEmail(ctx context.Context, email string) (models.User, error)
+	CreateRefreshToken(ctx context.Context, userID int, tokenTTL time.Duration) (string, error)
 	RotateRefreshToken(ctx context.Context, token string, tokenTTL time.Duration) (newToken string, userID int, err error)
 }
 
@@ -39,13 +40,15 @@ type ItemStore interface {
 type Handler struct {
 	store            ItemStore
 	idempotencyCache map[string]*IdempotencyRecord
+	jwtSecret        []byte
 }
 
 // NewHandler creates a Handler with the given store.
-func NewHandler(s ItemStore) *Handler {
+func NewHandler(s ItemStore, jwtSecret []byte) *Handler {
 	return &Handler{
 		store:            s,
 		idempotencyCache: make(map[string]*IdempotencyRecord),
+		jwtSecret:        jwtSecret,
 	}
 }
 
@@ -323,21 +326,23 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 		IssuedAt:  jwt.NewNumericDate(time.Now()),
 	})
 
-	signedString, err := token.SignedString(jwtSecret)
+	signedString, err := token.SignedString(h.jwtSecret)
 	if err != nil {
 		fmt.Printf("cannot generate signed string %q", err.Error())
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
 
-	// store session(refresh token)
-	// TODO: do it yourself
-	// generate a random string(bonus: if you use a CSPRNG to generate a random sequence of bytes)
-	// insert into refresh_tokens (token_value, is_active) values ("sOmERANdomlYGeNERATEDstRing", 1)
+	refreshToken, err := h.store.CreateRefreshToken(r.Context(), user.ID, tokenTTL)
+	if err != nil {
+		fmt.Printf("cannot create refresh token %q", err.Error())
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, AuthResponse{
 		JWT:          signedString,
-		RefreshToken: "sOmERANdomlYGeNERATEDstRing",
+		RefreshToken: refreshToken,
 	})
 }
 
@@ -383,11 +388,41 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) IssueJWT(w http.ResponseWriter, r *http.Request) {
-	// TODO: implement issueing of new JWT with refresh token
-	// check if refresh_token exists in the db and still active
-	// generate a new JWT
-	// generate a new random string (bonus: if you use a CSPRNG to generate a random sequence of bytes) as refresh_token
-	// save new refresh token in db
-	// deactivate old refresh token
+	token := r.URL.Query().Get("refresh_token")
+	if token == "" {
+		http.Error(w, "Missing refresh_token", http.StatusBadRequest)
+		return
+	}
 
+	newToken, userID, err := h.store.RotateRefreshToken(r.Context(), token, tokenTTL)
+	if err != nil {
+		if errors.Is(err, store.ErrInvalidRefreshToken) ||
+			errors.Is(err, store.ErrRefreshTokenReused) ||
+			errors.Is(err, store.ErrRefreshTokenRevoked) {
+			http.Error(w, "Invalid or expired refresh token", http.StatusBadRequest)
+			return
+		}
+		fmt.Printf("cannot rotate refresh token %q", err.Error())
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	fifteenAfter := time.Now().Add(15 * time.Minute)
+	jwtToken := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		ExpiresAt: jwt.NewNumericDate(fifteenAfter),
+		Subject:   strconv.Itoa(userID),
+		IssuedAt:  jwt.NewNumericDate(time.Now()),
+	})
+
+	signedString, err := jwtToken.SignedString(h.jwtSecret)
+	if err != nil {
+		fmt.Printf("cannot generate signed string %q", err.Error())
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, AuthResponse{
+		JWT:          signedString,
+		RefreshToken: newToken,
+	})
 }

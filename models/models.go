@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
 
 // Item represents a product available for purchase.
 type Item struct {
@@ -55,7 +59,7 @@ type User struct {
 type RefreshToken struct {
 	UserID    int
 	TokenHash string
-	FamilyID  int
+	FamilyID  uuid.UUID
 	CreatedAt time.Time
 	ExpiresAt time.Time
 	UsedAt    time.Time

@@ -4,10 +4,12 @@ import (
 	"checkout-api/models"
 	"checkout-api/util"
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -180,40 +182,57 @@ func (s *PostgresStore) SaveUser(ctx context.Context, email string, hash []byte)
 	return err
 }
 
-func (s *PostgresStore) RotateRefreshToken(ctx context.Context, token string, tokenTTL time.Duration) (newToken string, userID int, err error) {
-	refreshToken := models.RefreshToken{
-		TokenHash: util.HashToken(token),
+func (s *PostgresStore) CreateRefreshToken(ctx context.Context, userID int, tokenTTL time.Duration) (string, error) {
+	raw, hash, err := util.GenerateRefreshToken()
+	if err != nil {
+		return "", fmt.Errorf("failed to generate refresh token: %w", err)
 	}
 
-	err = s.DB().GetRefreshTokenState(ctx, refreshToken.TokenHash).Scan(&refreshToken.UsedAt, &refreshToken.RevokedAt,
-		&refreshToken.ExpiresAt, &refreshToken.FamilyID)
+	familyID := uuid.New()
+	_, err = s.DB().CreateRefreshToken(ctx, hash, familyID, userID, time.Now().Add(tokenTTL))
+	if err != nil {
+		return "", fmt.Errorf("failed to create refresh token: %w", err)
+	}
+
+	return raw, nil
+}
+
+func (s *PostgresStore) RotateRefreshToken(ctx context.Context, token string, tokenTTL time.Duration) (newToken string, userID int, err error) {
+	tokenHash := util.HashToken(token)
+	var familyID uuid.UUID
+	var usedAt, revokedAt, expiresAt sql.NullTime
+	err = s.DB().GetRefreshTokenState(ctx, tokenHash).Scan(&usedAt, &revokedAt,
+		&expiresAt, &familyID, &userID)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", 0, ErrInvalidRefreshToken
 		}
-		return "", 0, err
+		return "", 0, fmt.Errorf("failed to get refresh token state: %w", err)
 	}
 	switch {
-	case refreshToken.UsedAt != time.Time{}:
-		_, err := s.DB().RevokeRefreshTokens(ctx, refreshToken.FamilyID)
+	case usedAt.Time != time.Time{}:
+		_, err := s.DB().RevokeRefreshTokens(ctx, familyID)
 		if err != nil {
-			return "", 0, err
+			return "", 0, fmt.Errorf("failed to revoke refresh tokens: %w", err)
 		}
 		return "", 0, ErrRefreshTokenReused
-	case refreshToken.RevokedAt != time.Time{}:
-		return "", 0, ErrRefreshTokenRevoked
+	case revokedAt.Time != time.Time{}:
+		return "", 0, fmt.Errorf("failed to revoke refresh token: %w", ErrRefreshTokenRevoked)
 	}
 
-	s.DB().UseRefreshToken(ctx, refreshToken.TokenHash)
+	_, err = s.DB().UseRefreshToken(ctx, tokenHash)
+	if err != nil {
+		return "", 0, fmt.Errorf("failed to use refresh token: %w", err)
+	}
 
 	newToken, newHash, err := util.GenerateRefreshToken()
 	if err != nil {
-		return "", 0, err
+		return "", 0, fmt.Errorf("failed to generate refresh token: %w", err)
 	}
 
-	_, err = s.DB().CreateRefreshToken(ctx, newHash, refreshToken.FamilyID, userID, time.Now().Add(tokenTTL))
+	_, err = s.DB().CreateRefreshToken(ctx, newHash, familyID, userID, time.Now().Add(tokenTTL))
 	if err != nil {
-		return "", 0, err
+		return "", 0, fmt.Errorf("failed to create refresh token: %w", err)
 	}
 
 	return newToken, userID, nil

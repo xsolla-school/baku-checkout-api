@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -85,29 +86,28 @@ func (q *Query) GetUserByEmail(ctx context.Context, email string) pgx.Row {
 
 func (q *Query) GetRefreshTokenState(ctx context.Context, tokenHash string) pgx.Row {
 	return q.DBTX.QueryRow(ctx, `
-		SELECT used_at, revoked_at, expires_at, family_id
+		SELECT used_at, revoked_at, expires_at, family_id, user_id
 		FROM refresh_tokens
 		WHERE token_hash = $1;
 	`, tokenHash)
 }
 
-func (q *Query) CreateRefreshToken(ctx context.Context, tokenHash string, familyID int, userID int, expiresAt time.Time) (pgconn.CommandTag, error) {
+func (q *Query) CreateRefreshToken(ctx context.Context, tokenHash string, familyID uuid.UUID, userID int, expiresAt time.Time) (pgconn.CommandTag, error) {
 	return q.DBTX.Exec(ctx, `
 		INSERT INTO refresh_tokens (family_id, user_id, token_hash, expires_at)
 		VALUES ($1, $2, $3, $4);
 	`, familyID, userID, tokenHash, expiresAt)
 }
 
-func (q *Query) UseRefreshToken(ctx context.Context, tokenHash string) pgx.Row {
-	return q.DBTX.QueryRow(ctx, `
+func (q *Query) UseRefreshToken(ctx context.Context, tokenHash string) (pgconn.CommandTag, error) {
+	return q.DBTX.Exec(ctx, `
 		UPDATE refresh_tokens SET used_at = now()
 		WHERE token_hash = $1 AND revoked_at IS NULL
-		AND used_at IS NULL AND expires_at >= now()
-		RETURNING family_id, user_id;
+		AND used_at IS NULL AND expires_at >= now();
 	`, tokenHash)
 }
 
-func (q *Query) RevokeRefreshTokens(ctx context.Context, familyID int) (pgconn.CommandTag, error) {
+func (q *Query) RevokeRefreshTokens(ctx context.Context, familyID uuid.UUID) (pgconn.CommandTag, error) {
 	return q.DBTX.Exec(ctx, `
 		UPDATE refresh_tokens SET revoked_at = now()
 		WHERE family_id = $1 AND revoked_at IS NULL;

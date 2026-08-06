@@ -1,28 +1,21 @@
 package main
 
 import (
+	"checkout-api/handlers"
+	"checkout-api/store"
 	"context"
 	"fmt"
 	"log"
 	"net/http"
-	"os"
-
-	"checkout-api/handlers"
-	"checkout-api/store"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/joho/godotenv"
 )
 
 func main() {
-	err := godotenv.Load()
-	if err != nil {
-		log.Fatalf("Error loading .env file: %v", err)
-	}
-	dbURL := os.Getenv("DB_URL")
+	cfg := LoadConfig()
 
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, dbURL)
+	conn, err := pgx.Connect(ctx, cfg.DBUrl)
 	if err != nil {
 		panic(err)
 	}
@@ -35,15 +28,15 @@ func main() {
 
 	// s := store.NewInMemStore()
 	postgresStore := store.NewPostgresStore(conn)
-	h := handlers.NewHandler(postgresStore)
+	h := handlers.NewHandler(postgresStore, cfg.JWTSecret)
 
 	// cart
-	http.HandleFunc("GET /user/cart", handlers.AuthMiddleware(h.GetUserCart))
-	http.HandleFunc("PATCH /user/cart/items/{item_id}", handlers.AuthMiddleware(h.UpsertCartItem))
-	http.HandleFunc("DELETE /user/cart/items/{item_id}", handlers.AuthMiddleware(h.RemoveCartItem))
+	http.HandleFunc("GET /user/cart", handlers.AuthMiddleware(cfg.JWTSecret, h.GetUserCart))
+	http.HandleFunc("PATCH /user/cart/items/{item_id}", handlers.AuthMiddleware(cfg.JWTSecret, h.UpsertCartItem))
+	http.HandleFunc("DELETE /user/cart/items/{item_id}", handlers.AuthMiddleware(cfg.JWTSecret, h.RemoveCartItem))
 
 	// orders
-	http.HandleFunc("POST /orders", handlers.AuthMiddleware(h.CreateOrder))
+	http.HandleFunc("POST /orders", handlers.AuthMiddleware(cfg.JWTSecret, h.CreateOrder))
 
 	// items
 	http.HandleFunc("GET /items", h.GetItems)

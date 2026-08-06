@@ -13,7 +13,7 @@ type contextKey string
 
 const UserIDKey contextKey = "userID"
 
-func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
+func AuthMiddleware(jwtSecret []byte, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		authHeader := r.Header.Get("Authorization")
 		parts := strings.SplitN(authHeader, " ", 2)

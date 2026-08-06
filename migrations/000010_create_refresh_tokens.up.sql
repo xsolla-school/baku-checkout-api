@@ -2,7 +2,7 @@ BEGIN;
 
 CREATE TABLE refresh_tokens (
     id          SERIAL PRIMARY KEY,
-    family_id   INTEGER NOT NULL,
+    family_id   UUID NOT NULL,
     user_id     INTEGER NOT NULL REFERENCES users (id),
     token_hash  CHAR(64) NOT NULL UNIQUE,
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
