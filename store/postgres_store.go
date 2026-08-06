@@ -61,30 +61,69 @@ func (s *PostgresStore) GetItem(ctx context.Context, itemID int) (*models.Item, 
 	return &item, nil
 }
 
-func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) *models.Order {
+func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
 	// TODO: create an order in a transaction
 	// Use a context.Context passed as the first argument from your method
 	// Use transaction with conn.Begin(), conn.Exec()
-	return nil
+
+	userOrder := models.Order{
+		UserID: userID,
+		Total:  total,
+		Status: status,
+		Items:  items,
+	}
+
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	defer tx.Rollback(ctx)
+
+	row := tx.QueryRow(ctx, "INSERT INTO orders (user_id, total, status) values($1, $2, $3) RETURNING id", userID, total, status)
+
+	if err := row.Scan(&userOrder.ID); err != nil {
+		return nil, fmt.Errorf("error occurred in order creation: %w", err)
+	}
+
+	for _, item := range items {
+		_, err := tx.Exec(ctx, "INSERT INTO order_items (order_id, item_id, price, quantity) values($1, $2, $3, $4)", userOrder.ID, item.ItemID, item.Price, item.Quantity)
+		if err != nil {
+			return nil, fmt.Errorf("error occurred in adding items into order: %w", err)
+		}
+
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("error in committing the order changes in DB: %w", err)
+	}
+
+	return &userOrder, nil
 }
 
 func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
 	// TODO: implement
-
-	res := s.conn.QueryRow(ctx, "INSERT INTO carts( userid, updatetime) values( $1, $2) RETURNING id", cart.UserID, cart.UpdateTime)
-	err := res.Scan(&cart.ID)
+	tx, err := s.conn.Begin(ctx)
 	if err != nil {
+		return err
+	}
+
+	defer tx.Rollback(ctx)
+
+	res := tx.QueryRow(ctx, "INSERT INTO carts( userid, updatetime) values( $1, $2) RETURNING id", cart.UserID, cart.UpdateTime)
+
+	if err := res.Scan(&cart.ID); err != nil {
 		return fmt.Errorf("Error occured scanning: " + err.Error())
 	}
 
 	for _, lineCart := range cart.Items {
-		_, err := s.conn.Exec(ctx, "INSERT INTO cart_items(cart_id, item_id, quantity) values($1, $2, $3)", cart.ID, lineCart.ItemID, lineCart.Quantity)
+		_, err := tx.Exec(ctx, "INSERT INTO cart_items(cart_id, item_id, quantity) values($1, $2, $3)", cart.ID, lineCart.ItemID, lineCart.Quantity)
 		if err != nil {
 			return fmt.Errorf("Error occured in lineItem inserting" + err.Error())
 		}
 	}
 
-	return nil
+	return tx.Commit(ctx)
 
 }
 
