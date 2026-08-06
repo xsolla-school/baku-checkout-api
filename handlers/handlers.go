@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math/rand"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,8 +24,7 @@ type ItemStore interface {
 	UpdateCartItem(userID int, itemID int, quantity int) (*models.Cart, int, error)
 	RemoveCartItem(userID int, itemID int) (int, error)
 	PlaceUserOrder(userID int) (*models.Order, int, error)
-	CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order
-	GetOrders(userID int) []*models.Order
+	GetUserOrders(userID int) ([]*models.Order, int, error)
 	GetIdempotencyRecord(key string) *models.IdempotencyRecord
 	SaveIdempotencyRecord(key string, statusCode int, body []byte)
 	CreateUser(username, email, password string) (*models.User, error)
@@ -132,8 +132,8 @@ func (handler *Handler) CartItems(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 	}
 }
+
 func (handler *Handler) handleUpdateCartItem(w http.ResponseWriter, r *http.Request, itemID int) {
-	// Extract authenticated userID from context set by AuthMiddleware
 	userID, ok := middleware.GetUserIDFromContext(r.Context())
 	if !ok {
 		http.Error(w, "Unauthorized: User context missing", http.StatusUnauthorized)
@@ -151,7 +151,6 @@ func (handler *Handler) handleUpdateCartItem(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Call store using the JWT user ID instead of req.UserID
 	updatedCart, statusCode, err := handler.itemStore.UpdateCartItem(userID, itemID, req.Quantity)
 	if err != nil {
 		http.Error(w, err.Error(), statusCode)
@@ -162,14 +161,12 @@ func (handler *Handler) handleUpdateCartItem(w http.ResponseWriter, r *http.Requ
 }
 
 func (handler *Handler) handleDeleteCartItem(w http.ResponseWriter, r *http.Request, itemID int) {
-	// Extract authenticated userID from context set by AuthMiddleware
 	userID, ok := middleware.GetUserIDFromContext(r.Context())
 	if !ok {
 		http.Error(w, "Unauthorized: User context missing", http.StatusUnauthorized)
 		return
 	}
 
-	// Call store using the JWT user ID
 	statusCode, err := handler.itemStore.RemoveCartItem(userID, itemID)
 	if err != nil {
 		http.Error(w, err.Error(), statusCode)
@@ -178,12 +175,18 @@ func (handler *Handler) handleDeleteCartItem(w http.ResponseWriter, r *http.Requ
 
 	w.WriteHeader(http.StatusNoContent)
 }
+
 func (handler *Handler) PlaceUserOrder(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
+	userID, ok := middleware.GetUserIDFromContext(r.Context())
+	if !ok || userID <= 0 {
+		http.Error(w, "Unauthorized access", http.StatusUnauthorized)
+		return
+	}
 	idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	if idempotencyKey == "" {
 		http.Error(w, "Idempotency-Key header is required", http.StatusBadRequest)
@@ -195,17 +198,6 @@ func (handler *Handler) PlaceUserOrder(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Cache-Hit", "true")
 		w.WriteHeader(cachedRecord.StatusCode)
 		w.Write(cachedRecord.ResponseBody)
-		return
-	}
-
-	var req PlaceOrderRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
-		return
-	}
-
-	if req.UserID <= 0 {
-		http.Error(w, "Invalid user ID", http.StatusBadRequest)
 		return
 	}
 
@@ -222,7 +214,7 @@ func (handler *Handler) PlaceUserOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	order, statusCode, err := handler.itemStore.PlaceUserOrder(req.UserID)
+	order, statusCode, err := handler.itemStore.PlaceUserOrder(userID)
 	if err != nil {
 		http.Error(w, err.Error(), statusCode)
 		return
@@ -266,103 +258,39 @@ func mockPayment() error {
 	return nil
 }
 
-func (handler *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var orderRequest CreateOrderRequest
-	err := json.NewDecoder(r.Body).Decode(&orderRequest)
-	if err != nil {
-		http.Error(w, "Invalid JSON body", http.StatusBadRequest)
-		return
-	}
-
-	if len(orderRequest.Items) == 0 {
-		http.Error(w, "Order must contain at least one item", http.StatusBadRequest)
-		return
-	}
-
-	var lines []models.LineItem
-	total := 0
-
-	for _, requestedItem := range orderRequest.Items {
-		if requestedItem.Quantity <= 0 {
-			http.Error(w, "Quantity must be greater than zero", http.StatusBadRequest)
-			return
-		}
-
-		storeItem := handler.itemStore.GetItem(requestedItem.ItemID)
-		if storeItem == nil {
-			http.Error(w, "Item not found", http.StatusBadRequest)
-			return
-		}
-
-		if storeItem.StockSize < requestedItem.Quantity {
-			http.Error(w, "Insufficient stock", http.StatusBadRequest)
-			return
-		}
-
-		lineItem := models.LineItem{
-			ItemID:   storeItem.ID,
-			Quantity: requestedItem.Quantity,
-			Price:    storeItem.Price,
-		}
-
-		lines = append(lines, lineItem)
-		total += storeItem.Price * requestedItem.Quantity
-	}
-
-	if !processPaymentWithRetries() {
-		http.Error(w, "Payment failed", http.StatusInternalServerError)
-		return
-	}
-
-	order := handler.itemStore.CreateOrder(
-		orderRequest.UserID,
-		lines,
-		total,
-		"paid",
-	)
-	writeJson(w, http.StatusCreated, order)
-}
-
-func (handler *Handler) History(w http.ResponseWriter, request *http.Request) {
+func (handler *Handler) GetUserOrders(w http.ResponseWriter, request *http.Request) {
 	if request.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	parts := strings.Split(strings.Trim(request.URL.Path, "/"), "/")
-	if len(parts) < 2 {
-		http.Error(w, "User ID required", http.StatusBadRequest)
+	userID, ok := middleware.GetUserIDFromContext(request.Context())
+	if !ok || userID <= 0 {
+		http.Error(w, "Unauthorized access", http.StatusUnauthorized)
 		return
 	}
 
-	userID, err := strconv.Atoi(parts[1])
+	orders, statusCode, err := handler.itemStore.GetUserOrders(userID)
 	if err != nil {
-		http.Error(w, "Invalid user ID", http.StatusBadRequest)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(statusCode)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
-
-	orders := handler.itemStore.GetOrders(userID)
-	if orders == nil {
-		orders = []*models.Order{}
-	}
-
 	writeJson(w, http.StatusOK, orders)
 }
 
-var jwtSecret = []byte("your-super-secret-key") // Replace with env variable in production
-
 func generateJWT(userID int) (string, error) {
+	secret := []byte(os.Getenv("JWT_SECRET"))
+	if len(secret) == 0 {
+		return "", errors.New("JWT_SECRET environment variable is missing")
+	}
 	claims := jwt.MapClaims{
 		"user_id": userID,
 		"exp":     time.Now().Add(24 * time.Hour).Unix(),
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(jwtSecret)
+	return token.SignedString(secret)
 }
 
 func (handler *Handler) Register(w http.ResponseWriter, r *http.Request) {

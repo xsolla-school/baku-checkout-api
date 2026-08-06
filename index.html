@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Complete API Test Console</title>
+    <title>Checkout API Test Console</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: monospace, sans-serif; }
         body { background: #121212; color: #e0e0e0; padding: 15px; font-size: 13px; }
@@ -11,7 +11,7 @@
         h1 { font-size: 18px; margin-bottom: 10px; border-bottom: 1px solid #333; padding-bottom: 5px; color: #fff; }
         h2 { font-size: 14px; margin-bottom: 8px; color: #64b5f6; border-bottom: 1px solid #222; padding-bottom: 3px; }
 
-        .layout { display: grid; grid-template-columns: 350px 1fr; gap: 15px; }
+        .layout { display: grid; grid-template-columns: 360px 1fr; gap: 15px; }
         .panel { background: #1e1e1e; border: 1px solid #333; border-radius: 4px; padding: 12px; margin-bottom: 12px; }
 
         .form-group { margin-bottom: 8px; }
@@ -37,24 +37,40 @@
 </head>
 <body>
 
-<h1>Checkout API Console (Complete Endpoint Test)</h1>
+<h1>Checkout API Console (JWT & PostgreSQL Ready)</h1>
 
 <div class="layout">
     <!-- Left Column: Controls for ALL APIs -->
     <div>
 
-        <!-- Global User ID -->
+        <!-- 0. Authentication Panel -->
         <div class="panel">
-            <h2>Global Settings</h2>
+            <h2>0. Authentication & Token</h2>
             <div class="form-group">
-                <label for="globalUserID">Active User ID</label>
-                <input type="number" id="globalUserID" value="1">
+                <label for="authUsername">Username (Register)</label>
+                <input type="text" id="authUsername" value="john_doe">
+            </div>
+            <div class="form-group">
+                <label for="authEmail">Email</label>
+                <input type="email" id="authEmail" value="john@example.com">
+            </div>
+            <div class="form-group">
+                <label for="authPassword">Password</label>
+                <input type="password" id="authPassword" value="secret123">
+            </div>
+            <div class="btn-group" style="margin-bottom: 8px;">
+                <button onclick="apiRegister()">Register</button>
+                <button class="primary" onclick="apiLogin()">Login</button>
+            </div>
+            <div class="form-group" style="border-top: 1px dashed #333; padding-top: 8px;">
+                <label for="jwtToken">Active Bearer JWT Token</label>
+                <input type="text" id="jwtToken" placeholder="Paste token or Login to auto-fill">
             </div>
         </div>
 
         <!-- 1. Catalog APIs -->
         <div class="panel">
-            <h2>1. Catalog APIs</h2>
+            <h2>1. Public Catalog APIs</h2>
             <div class="form-group">
                 <label for="categoryFilter">Category Filter</label>
                 <input type="text" id="categoryFilter" placeholder="e.g. electronics">
@@ -77,7 +93,7 @@
 
         <!-- 2. Cart APIs -->
         <div class="panel">
-            <h2>2. Cart APIs</h2>
+            <h2>2. Protected Cart APIs</h2>
             <div class="form-group">
                 <label for="cartItemID">Item ID</label>
                 <input type="number" id="cartItemID" value="1">
@@ -94,34 +110,21 @@
 
         <!-- 3. Order APIs -->
         <div class="panel">
-            <h2>3. Checkout & Order APIs</h2>
+            <h2>3. Idempotent Order Checkout</h2>
             <div class="form-group">
                 <label for="idempotencyKey">Idempotency-Key Header</label>
                 <input type="text" id="idempotencyKey">
             </div>
-            <div class="btn-group" style="margin-bottom: 8px;">
+            <div class="btn-group">
                 <button onclick="generateKey()">New Key</button>
-                <button class="primary" onclick="apiPlaceCartOrder()">POST /user/cart/orders</button>
-            </div>
-
-            <div style="border-top: 1px dashed #333; padding-top: 8px;">
-                <label>Direct Order (Bypasses Cart)</label>
-                <div class="form-group">
-                    <label for="directItemId">Item ID</label>
-                    <input type="number" id="directItemId" value="1">
-                </div>
-                <div class="form-group">
-                    <label for="directQty">Quantity</label>
-                    <input type="number" id="directQty" value="1">
-                </div>
-                <button class="primary" onclick="apiCreateDirectOrder()">POST /orders</button>
+                <button class="primary" onclick="apiPlaceCartOrder()">POST /user/orders</button>
             </div>
         </div>
 
         <!-- 4. User History API -->
         <div class="panel">
-            <h2>4. User History API</h2>
-            <button class="primary" onclick="apiGetHistory()">GET /users/{id}</button>
+            <h2>4. User Order History</h2>
+            <button class="primary" onclick="apiGetHistory()">GET /user/orders/history</button>
         </div>
 
     </div>
@@ -141,10 +144,6 @@
 </div>
 
 <script>
-    function getUserID() {
-        return parseInt(document.getElementById('globalUserID').value, 10) || 1;
-    }
-
     function generateKey() {
         document.getElementById('idempotencyKey').value = 'key-' + Math.random().toString(36).substring(2, 7) + '-' + Date.now();
     }
@@ -153,10 +152,10 @@
         const box = document.getElementById('requestInspector');
         let text = `${method} ${url}\n`;
         if (headers && Object.keys(headers).length > 0) {
-            text += `Headers: ${JSON.stringify(headers)}\n`;
+            text += `Headers: ${JSON.stringify(headers, null, 2)}\n`;
         }
         if (body) {
-            text += `Body: ${JSON.stringify(body)}`;
+            text += `Body: ${JSON.stringify(body, null, 2)}`;
         }
         box.textContent = text;
     }
@@ -171,6 +170,12 @@
     }
 
     async function sendRequest(url, method, headers = {}, body = null) {
+        // Auto-attach JWT Bearer token if present
+        const token = document.getElementById('jwtToken').value.trim();
+        if (token) {
+            headers['Authorization'] = `Bearer ${token}`;
+        }
+
         logRequest(method, url, headers, body);
 
         const options = { method, headers };
@@ -195,10 +200,29 @@
                 resHeaders["X-Cache-Hit"] = res.headers.get("X-Cache-Hit");
             }
 
+            // Auto-populate token input if authentication succeeded
+            if (resData && resData.token) {
+                document.getElementById('jwtToken').value = resData.token;
+            }
+
             logResponse(res.status, resHeaders, resData);
         } catch (err) {
             logResponse(500, {}, { error: "Failed to connect to backend", details: err.message });
         }
+    }
+
+    // 0. Auth APIs
+    function apiRegister() {
+        const username = document.getElementById('authUsername').value;
+        const email = document.getElementById('authEmail').value;
+        const password = document.getElementById('authPassword').value;
+        sendRequest('/register', 'POST', {}, { username, email, password });
+    }
+
+    function apiLogin() {
+        const email = document.getElementById('authEmail').value;
+        const password = document.getElementById('authPassword').value;
+        sendRequest('/login', 'POST', {}, { email, password });
     }
 
     // 1. Catalog APIs
@@ -217,12 +241,12 @@
     function apiUpdateCart() {
         const itemId = document.getElementById('cartItemID').value;
         const qty = parseInt(document.getElementById('cartQuantity').value, 10);
-        sendRequest(`/user/cart/items/${itemId}`, 'PATCH', {}, { user_id: getUserID(), quantity: qty });
+        sendRequest(`/user/cart/items/${itemId}`, 'PATCH', {}, { quantity: qty });
     }
 
     function apiDeleteCart() {
         const itemId = document.getElementById('cartItemID').value;
-        sendRequest(`/user/cart/items/${itemId}`, 'DELETE', {}, { user_id: getUserID() });
+        sendRequest(`/user/cart/items/${itemId}`, 'DELETE');
     }
 
     // 3. Order APIs
@@ -230,25 +254,12 @@
         const key = document.getElementById('idempotencyKey').value;
         const headers = {};
         if (key) headers['Idempotency-Key'] = key;
-        sendRequest('/user/orders', 'POST', headers, { user_id: getUserID() });
-    }
-
-    function apiCreateDirectOrder() {
-        const key = document.getElementById('idempotencyKey').value;
-        const itemId = parseInt(document.getElementById('directItemId').value, 10);
-        const qty = parseInt(document.getElementById('directQty').value, 10);
-        const headers = {};
-        if (key) headers['Idempotency-Key'] = key;
-
-        sendRequest('/orders', 'POST', headers, {
-            user_id: getUserID(),
-            items: [{ item_id: itemId, quantity: qty }]
-        });
+        sendRequest('/user/orders', 'POST', headers);
     }
 
     // 4. User History API
     function apiGetHistory() {
-        sendRequest(`/users/${getUserID()}`, 'GET');
+        sendRequest('/user/orders/history', 'GET');
     }
 
     generateKey();

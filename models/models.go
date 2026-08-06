@@ -23,6 +23,7 @@ type Order struct {
 	Items      []LineItem `json:"items"`
 	TotalPrice int        `json:"total_price"`
 	Status     string     `json:"status"`
+	CreatedAt  time.Time  `json:"created_at"`
 }
 
 type Cart struct {

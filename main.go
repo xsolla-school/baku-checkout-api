@@ -60,17 +60,25 @@ func main() {
 
 	mux := http.NewServeMux()
 
+	// Public Catalog & Auth Routes
 	mux.HandleFunc("/items", handler.GetItems)
 	mux.HandleFunc("/items/", handler.GetItemById)
 	mux.HandleFunc("/register", handler.Register)
 	mux.HandleFunc("/login", handler.Login)
 
+	// Protected User & Cart Routes
 	mux.HandleFunc("/user/cart/items/", middleware.AuthMiddleware(handler.CartItems))
 	mux.HandleFunc("/user/orders", middleware.AuthMiddleware(handler.PlaceUserOrder))
-	mux.HandleFunc("/orders", middleware.AuthMiddleware(handler.CreateOrder))
-	mux.HandleFunc("/users/", middleware.AuthMiddleware(handler.History))
 
+	// Protected Order History Route
+	mux.HandleFunc("/user/orders/history", middleware.AuthMiddleware(handler.GetUserOrders))
+
+	// Root Static File Handler (Strict 404 check prevents fallback bugs)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
 		http.ServeFile(w, r, "index.html")
 	})
 
