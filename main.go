@@ -11,6 +11,7 @@ import (
 	"checkout-api/store"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
@@ -47,6 +48,11 @@ func main() {
 	mongoReviewStore := store.NewMongoReviewStore(mongoDB)
 	h := handlers.NewHandler(postgresStore, mongoReviewStore)
 
+	err = godotenv.Load()
+	if err != nil {
+		log.Fatalf("Error loading .env file: %v", err)
+	}
+
 	http.HandleFunc("/user/cart/items/",
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
@@ -74,6 +80,7 @@ func main() {
 	http.HandleFunc("/items", h.GetItems)
 	http.HandleFunc("/items/", h.GetItemByID)
 	http.HandleFunc("/auth/signup", h.SignUp)
+	http.HandleFunc("/auth/login", h.Login)
 	http.HandleFunc("/reviews", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:

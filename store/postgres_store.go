@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -283,12 +284,12 @@ func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID i
 	return true, nil
 }
 
-func (s *PostgresStore) SignUp(ctx context.Context, username string, password string) error {
+func (s *PostgresStore) SignUp(ctx context.Context, email string, password string) error {
 	hashedPassword, err := hashPassword(password)
 	if err != nil {
 		fmt.Errorf("error occurred during hashing the password")
 	}
-	_, err = s.conn.Exec(ctx, `INSERT INTO users(username, password) values ($1, $2)`, username, hashedPassword)
+	_, err = s.conn.Exec(ctx, `INSERT INTO users(email, password_hash) values ($1, $2)`, email, hashedPassword)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -344,4 +345,21 @@ func hashPassword(password string) (string, error) {
 		return "", err
 	}
 	return string(bytes), nil
+}
+
+func (s *PostgresStore) GetUserByEmail(ctx context.Context, email string) (*models.User, error) {
+	var user models.User
+	err := s.conn.QueryRow(ctx, "SELECT id, email, password_hash FROM users WHERE email = $1", email).Scan(&user.ID, &user.Email, &user.PasswordHash)
+	if err != nil {
+		return nil, fmt.Errorf("failed to execute getUserByEmail query")
+	}
+	return &user, nil
+}
+
+func (s *PostgresStore) SaveRefreshToken(ctx context.Context, userID int, token string, expiry time.Time) error {
+	_, err := s.conn.Exec(ctx, "INSERT INTO refresh_tokens(user_id, token, expiry) values ($1, $2, $3)", userID, token, expiry)
+	if err != nil {
+		return fmt.Errorf("failed to insert refresh token")
+	}
+	return nil
 }

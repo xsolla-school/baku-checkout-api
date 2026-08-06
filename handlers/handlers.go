@@ -2,18 +2,22 @@ package handlers
 
 import (
 	"checkout-api/store"
+	"checkout-api/utils"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"checkout-api/models"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // ItemStore defines the data operations the handler needs.
@@ -31,6 +35,8 @@ type ItemStore interface {
 	GetIdempotencyRecord(ctx context.Context, key string) (*models.IdempotencyRecord, error)
 	SaveIdempotencyRecord(ctx context.Context, key string, rec *models.IdempotencyRecord) error
 	CheckIfEnoughItem(ctx context.Context, itemID int, quantity int) (bool, error)
+	GetUserByEmail(ctx context.Context, email string) (*models.User, error)
+	SaveRefreshToken(ctx context.Context, userID int, token string, expiry time.Time) error
 }
 
 type ReviewStore interface {
@@ -96,7 +102,7 @@ type CreateOrderFromCartRequest struct {
 }
 
 type SignUpRequest struct {
-	Username string `json:"username"`
+	Email    string `json:"email"`
 	Password string `json:"password"`
 }
 
@@ -106,6 +112,18 @@ type PaymentResult struct {
 	TransactionID string `json:"transaction_id,omitempty"`
 	Error         string `json:"error,omitempty"`
 }
+
+type LoginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type LoginResponse struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+}
+
+var jwtSecret = []byte(os.Getenv("SIGNING_SECRET"))
 
 // mockProcessPayment simulates a payment provider call.
 func mockProcessPayment(amount int) PaymentResult {
@@ -122,9 +140,44 @@ func mockProcessPayment(amount int) PaymentResult {
 }
 
 func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {
-
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	authorizationHeaderStr := r.Header.Get("Authorization")
+	if authorizationHeaderStr == "" {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	scheme := "bearer "
+	if len(authorizationHeaderStr) < len(scheme) {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	userScheme := authorizationHeaderStr[:len(scheme)] // BeArER
+	if !strings.EqualFold(scheme, userScheme) {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	userJWT := authorizationHeaderStr[len(scheme):]
+	var claims jwt.RegisteredClaims
+	_, err := jwt.ParseWithClaims(
+		userJWT,
+		&claims,
+		func(t *jwt.Token) (any, error) {
+			return []byte(os.Getenv("SIGNING_SECRET")), nil
+		},
+		jwt.WithValidMethods([]string{"HS256"}),
+	)
+	if err != nil {
+		fmt.Printf("failed to parse jwt %q", err.Error())
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	userID, err := strconv.Atoi(claims.Subject)
+	if err != nil {
+		fmt.Printf("failed to parse jwt %q", err.Error())
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
@@ -159,7 +212,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 
 	userCart := &models.Cart{
 		ID:     fmt.Sprintf("cart_%d", time.Now().UnixNano()),
-		UserID: req.UserID,
+		UserID: userID,
 		Items:  orderItems,
 	}
 
@@ -491,9 +544,9 @@ func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	username := req.Username
+	email := req.Email
 	password := req.Password
-	err := h.store.SignUp(r.Context(), username, password)
+	err := h.store.SignUp(r.Context(), email, password)
 	if err != nil {
 		if errors.Is(err, store.ErrUsernameTaken) {
 			http.Error(w, "username taken", http.StatusConflict)
@@ -578,6 +631,56 @@ func (h *Handler) GetReviewByID(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(review)
+}
+
+func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+	var req LoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	user, err := h.store.GetUserByEmail(r.Context(), req.Email)
+	if err != nil || user == nil {
+		http.Error(w, "invalid email or password", http.StatusUnauthorized)
+		return
+	}
+	err = bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password))
+	if err != nil {
+		http.Error(w, "invalid email or password", http.StatusUnauthorized)
+		return
+	}
+	claims := jwt.MapClaims{
+		"sub": user.Email,
+		"exp": time.Now().Add(15 * time.Minute).Unix(),
+		"iat": time.Now().Unix(),
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	accessTokenString, err := token.SignedString(jwtSecret)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+
+	refreshTokenString, err := utils.GenerateSecureToken(32)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	refreshExpiry := time.Now().Add(7 * 24 * time.Hour)
+	err = h.store.SaveRefreshToken(r.Context(), user.ID, refreshTokenString, refreshExpiry)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	resp := LoginResponse{
+		AccessToken:  accessTokenString,
+		RefreshToken: refreshTokenString,
+	}
+	writeJSON(w, 200, resp)
 }
 
 // writeJSON encodes v as JSON and writes it to the response.

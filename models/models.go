@@ -56,3 +56,15 @@ type Review struct {
 	CreatedAt time.Time          `bson:"created_at" json:"created_at"`
 	UpdatedAt time.Time          `bson:"updated_at" json:"updated_at"`
 }
+
+type User struct {
+	ID           int    `json:"id"`
+	Email        string `json:"email"`
+	PasswordHash string `json:"password_hash"`
+}
+
+type RefreshToken struct {
+	UserID int       `json:"user_id"`
+	Token  string    `json:"token"`
+	Expiry time.Time `json:"expiry"`
+}
