@@ -363,3 +363,20 @@ func (s *PostgresStore) SaveRefreshToken(ctx context.Context, userID int, token 
 	}
 	return nil
 }
+
+func (s *PostgresStore) GetRefreshToken(ctx context.Context, token string) (*models.RefreshToken, error) {
+	var refreshToken models.RefreshToken
+	err := s.conn.QueryRow(ctx, "SELECT user_id, token, expiry FROM refresh_tokens WHERE token = $1", token).Scan(&refreshToken.UserID, &refreshToken.Token, &refreshToken.Expiry)
+	if err != nil {
+		return nil, fmt.Errorf("failed to execute getRefreshToken query")
+	}
+	return &refreshToken, nil
+}
+
+func (s *PostgresStore) DeleteRefreshToken(ctx context.Context, token string) error {
+	_, err := s.conn.Exec(ctx, "DELETE FROM refresh_tokens WHERE token = $1", token)
+	if err != nil {
+		return fmt.Errorf("failed to execute deleteRefreshToken query")
+	}
+	return nil
+}

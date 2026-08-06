@@ -37,6 +37,8 @@ type ItemStore interface {
 	CheckIfEnoughItem(ctx context.Context, itemID int, quantity int) (bool, error)
 	GetUserByEmail(ctx context.Context, email string) (*models.User, error)
 	SaveRefreshToken(ctx context.Context, userID int, token string, expiry time.Time) error
+	GetRefreshToken(ctx context.Context, token string) (*models.RefreshToken, error)
+	DeleteRefreshToken(ctx context.Context, token string) error
 }
 
 type ReviewStore interface {
@@ -119,6 +121,15 @@ type LoginRequest struct {
 }
 
 type LoginResponse struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+}
+
+type RefreshTokenRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+type TokenResponse struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token"`
 }
@@ -680,7 +691,65 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		AccessToken:  accessTokenString,
 		RefreshToken: refreshTokenString,
 	}
-	writeJSON(w, 200, resp)
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (h *Handler) RefreshToken(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req RefreshTokenRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+	if req.RefreshToken == "" {
+		http.Error(w, "refresh token is required", http.StatusBadRequest)
+		return
+	}
+	storedToken, err := h.store.GetRefreshToken(r.Context(), req.RefreshToken)
+	if err != nil || storedToken == nil {
+		http.Error(w, "invalid or expired refresh token", http.StatusUnauthorized)
+		return
+	}
+	if storedToken.Expiry.Before(time.Now()) {
+		_ = h.store.DeleteRefreshToken(r.Context(), req.RefreshToken)
+		http.Error(w, "refresh token expired, please log in again", http.StatusUnauthorized)
+		return
+	}
+	err = h.store.DeleteRefreshToken(r.Context(), req.RefreshToken)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	claims := jwt.MapClaims{
+		"sub": storedToken.UserID,
+		"exp": time.Now().Add(15 * time.Minute).Unix(),
+		"iat": time.Now().Unix(),
+	}
+	jwtToken := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	newAccessTokenString, err := jwtToken.SignedString(jwtSecret)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	newRefreshTokenString, err := utils.GenerateSecureToken(32)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	newExpiry := time.Now().Add(7 * 24 * time.Hour)
+	err = h.store.SaveRefreshToken(r.Context(), storedToken.UserID, newRefreshTokenString, newExpiry)
+	if err != nil {
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
+	resp := TokenResponse{
+		AccessToken:  newAccessTokenString,
+		RefreshToken: newRefreshTokenString,
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // writeJSON encodes v as JSON and writes it to the response.

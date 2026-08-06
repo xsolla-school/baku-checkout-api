@@ -81,6 +81,7 @@ func main() {
 	http.HandleFunc("/items/", h.GetItemByID)
 	http.HandleFunc("/auth/signup", h.SignUp)
 	http.HandleFunc("/auth/login", h.Login)
+	http.HandleFunc("/token", h.RefreshToken)
 	http.HandleFunc("/reviews", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
