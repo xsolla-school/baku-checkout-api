@@ -6,6 +6,8 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
+	"time"
 
 	"checkout-api/handlers"
 	"checkout-api/store"
@@ -22,6 +24,14 @@ func main() {
 	ctx := context.Background()
 	jwtSecret := os.Getenv("JWT_SECRET")
 	databaseURL := os.Getenv("DATABASE_URL")
+
+	refreshDaysStr := os.Getenv("REFRESH_TOKEN_EXPIRE_DAY")
+	refreshDays, err := strconv.Atoi(refreshDaysStr)
+	if err != nil {
+		panic("REFRESH_TOKEN_EXPIRE_DAY is missing or not a valid number")
+	}
+	refreshTokenExpiry := time.Duration(refreshDays) * 24 * time.Hour
+
 	conn, err := pgx.Connect(ctx, databaseURL)
 	if err != nil {
 		panic(err)
@@ -36,7 +46,7 @@ func main() {
 
 	// s := store.NewInMemStore()
 	postgresStore := store.NewPostgresStore(conn)
-	h := handlers.NewHandler(postgresStore, jwtSecret)
+	h := handlers.NewHandler(postgresStore, jwtSecret, refreshTokenExpiry)
 
 	// cart
 	http.HandleFunc("GET /user/cart", h.JWTMiddleware(h.GetUserCart))

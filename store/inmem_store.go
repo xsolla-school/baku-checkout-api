@@ -4,6 +4,7 @@ import (
 	"checkout-api/models"
 	"context"
 	"fmt"
+
 	"github.com/jackc/pgx/v5"
 )
 

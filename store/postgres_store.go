@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -176,4 +177,19 @@ func (s *PostgresStore) FindUserByEmail(ctx context.Context, email string) (mode
 func (s *PostgresStore) SaveUser(ctx context.Context, email string, hash []byte) error {
 	_, err := s.DB().InsertUser(ctx, email, hash)
 	return err
+}
+
+func (s *PostgresStore) SaveRefreshToken(ctx context.Context, userId int, token string, expiresAt time.Time) error {
+	sql := `INSERT INTO refresh_tokens(user_id, token_value, expires_at) VALUES ($1, $2, $3)`
+
+	commandTag, err := s.conn.Exec(ctx, sql, userId, token, expiresAt)
+	if err != nil {
+		return err
+	}
+
+	if commandTag.RowsAffected() == 0 {
+		return errors.New("failed to insert refresh token for user")
+	}
+
+	return nil
 }

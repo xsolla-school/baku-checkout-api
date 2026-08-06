@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,21 +36,24 @@ type ItemStore interface {
 	RemoveCartItem(ctx context.Context, userID int, itemID int) error
 	SaveUser(ctx context.Context, email string, hash []byte) error
 	FindUserByEmail(ctx context.Context, email string) (models.User, error)
+	SaveRefreshToken(ctx context.Context, userId int, token string, expiresAt time.Time) error
 }
 
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
-	store            ItemStore
-	idempotencyCache map[string]*IdempotencyRecord
-	jwtSecret        string
+	store              ItemStore
+	idempotencyCache   map[string]*IdempotencyRecord
+	jwtSecret          string
+	refreshTokenExpiry time.Duration
 }
 
 // NewHandler creates a Handler with the given store.
-func NewHandler(s ItemStore, jwtSecret string) *Handler {
+func NewHandler(s ItemStore, jwtSecret string, refreshTokenExpiry time.Duration) *Handler {
 	return &Handler{
-		store:            s,
-		idempotencyCache: make(map[string]*IdempotencyRecord),
-		jwtSecret:        jwtSecret,
+		store:              s,
+		idempotencyCache:   make(map[string]*IdempotencyRecord),
+		jwtSecret:          jwtSecret,
+		refreshTokenExpiry: refreshTokenExpiry,
 	}
 }
 
@@ -401,13 +406,36 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 	// TODO: do it yourself
 	// generate a random string(bonus: if you use a CSPRNG to generate a random sequence of bytes)
 	// insert into refresh_tokens (token_value, is_active) values ("sOmERANdomlYGeNERATEDstRing", 1)
+	refreshToken, err := GenerateRefreshToken()
+	if err != nil {
+		fmt.Printf("cannot generate refresh token %q", err.Error())
+		http.Error(w, "cannot generate refresh token", http.StatusInternalServerError)
+		return
+	}
+	expiresAt := time.Now().Add(h.refreshTokenExpiry)
+
+	err = h.store.SaveRefreshToken(r.Context(), user.ID, refreshToken, expiresAt)
+	if err != nil {
+		fmt.Printf("cannot save refresh token %q", err.Error())
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, AuthResponse{
 		JWT:          signedString,
-		RefreshToken: "sOmERANdomlYGeNERATEDstRing",
+		RefreshToken: refreshToken,
 	})
 }
 
+func GenerateRefreshToken() (string, error) {
+	b := make([]byte, 32)
+
+	_, err := rand.Read(b)
+	if err != nil {
+		return "", err
+	}
+	return base64.URLEncoding.EncodeToString(b), nil
+}
 func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 	var req AuthRequest
 	err := json.NewDecoder(r.Body).Decode(&req)
