@@ -16,6 +16,12 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userID, err := userIDFromContext(r.Context())
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	idempotencyKey := r.Header.Get("Idempotency-Key")
 	if idempotencyKey == "" {
 		http.Error(w, "Idempotency-Key header is required", http.StatusBadRequest)
@@ -37,13 +43,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var req CreateOrderFromCartRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-
-	order, paymentResult, err := h.orderService.CreateOrderFromCart(r.Context(), req.UserID)
+	order, paymentResult, err := h.orderService.CreateOrderFromCart(r.Context(), userID)
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrCartNotFound):
@@ -93,6 +93,12 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userID, err := userIDFromContext(r.Context())
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	var req CreateOrderRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
@@ -107,7 +113,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	order, paymentResult, err := h.orderService.CreateOrder(r.Context(), req.UserID, items)
+	order, paymentResult, err := h.orderService.CreateOrder(r.Context(), userID, items)
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrItemNotFound), errors.Is(err, services.ErrNoItems), errors.Is(err, services.ErrInsufficientStock):

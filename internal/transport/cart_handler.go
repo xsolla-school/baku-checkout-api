@@ -16,6 +16,12 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	userID, err := userIDFromContext(r.Context())
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	var req CreateUserCartRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
@@ -30,7 +36,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		})
 	}
 
-	cart, err := h.cartService.CreateCart(r.Context(), req.UserID, items)
+	cart, err := h.cartService.CreateCart(r.Context(), userID, items)
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrCartAlreadyExists):
@@ -49,6 +55,12 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
+	userID, err := userIDFromContext(r.Context())
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	itemIDStr := r.PathValue("item_id")
 	if itemIDStr == "" {
 		http.Error(w, "missing item ID", http.StatusBadRequest)
@@ -72,7 +84,7 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart, err := h.cartService.UpdateCartItem(r.Context(), req.UserID, itemID, req.Quantity)
+	cart, err := h.cartService.UpdateCartItem(r.Context(), userID, itemID, req.Quantity)
 	if err != nil {
 		if errors.Is(err, services.ErrCartItemNotFound) || errors.Is(err, services.ErrCartNotFound) {
 			writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
@@ -87,6 +99,12 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
+	userID, err := userIDFromContext(r.Context())
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	itemIDStr := r.PathValue("item_id")
 	if itemIDStr == "" {
 		http.Error(w, "missing item ID", http.StatusBadRequest)
@@ -99,13 +117,7 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req RemoveCartItemRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
-		return
-	}
-
-	err = h.cartService.RemoveCartItem(r.Context(), req.UserID, itemID)
+	err = h.cartService.RemoveCartItem(r.Context(), userID, itemID)
 	if err != nil {
 		if errors.Is(err, services.ErrCartItemNotFound) || errors.Is(err, services.ErrCartNotFound) {
 			writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
@@ -125,15 +137,9 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userIDStr := r.Header.Get("X-User-ID")
-	if userIDStr == "" {
-		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
-		return
-	}
-
-	userID, err := strconv.Atoi(userIDStr)
+	userID, err := userIDFromContext(r.Context())
 	if err != nil {
-		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 

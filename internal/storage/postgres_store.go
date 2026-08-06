@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"checkout-api/internal/models"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -265,31 +266,31 @@ func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID i
 	return true, nil
 }
 
-func (s *PostgresStore) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
-	row := s.conn.QueryRow(ctx, "select id, username, password, created_at from users where username = $1", username)
+func (s *PostgresStore) GetUserByEmail(ctx context.Context, email string) (*models.User, error) {
+	row := s.conn.QueryRow(ctx, "select id, email, password, created_at from users where email = $1", email)
 
 	var user models.User
-	err := row.Scan(&user.ID, &user.Username, &user.Password, &user.CreatedAt)
+	err := row.Scan(&user.ID, &user.Email, &user.Password, &user.CreatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
 			return nil, ErrUserNotFound
 		}
-		return nil, fmt.Errorf("failed to get user by username: %w", err)
+		return nil, fmt.Errorf("failed to get user by email: %w", err)
 	}
 
 	return &user, nil
 }
 
-func (s *PostgresStore) CreateUser(ctx context.Context, username string, password string) (*models.User, error) {
+func (s *PostgresStore) CreateUser(ctx context.Context, email string, password string) (*models.User, error) {
 	row := s.conn.QueryRow(
 		ctx,
-		"insert into users (username, password) values ($1, $2) returning id, username, password, created_at",
-		username,
+		"insert into users (email, password) values ($1, $2) returning id, email, password, created_at",
+		email,
 		password,
 	)
 
 	var user models.User
-	err := row.Scan(&user.ID, &user.Username, &user.Password, &user.CreatedAt)
+	err := row.Scan(&user.ID, &user.Email, &user.Password, &user.CreatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create user: %w", err)
 	}
@@ -333,6 +334,57 @@ func (s *PostgresStore) SaveIdempotencyRecord(ctx context.Context, key string, r
 	)
 	if err != nil {
 		return fmt.Errorf("failed to save idempotency record: %w", err)
+	}
+
+	return nil
+}
+
+func (s *PostgresStore) SaveRefreshToken(ctx context.Context, token *models.RefreshToken) error {
+	_, err := s.conn.Exec(
+		ctx,
+		`insert into refresh_tokens (token, user_id, expires_at, is_active)
+		values ($1, $2, $3, $4)`,
+		token.Token,
+		token.UserID,
+		token.ExpiresAt,
+		token.IsActive,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to save refresh token: %w", err)
+	}
+
+	return nil
+}
+
+func (s *PostgresStore) GetRefreshToken(ctx context.Context, token string) (*models.RefreshToken, error) {
+	row := s.conn.QueryRow(
+		ctx,
+		`select token, user_id, expires_at, is_active
+		from refresh_tokens
+		where token = $1`,
+		token,
+	)
+
+	var refreshToken models.RefreshToken
+	err := row.Scan(&refreshToken.Token, &refreshToken.UserID, &refreshToken.ExpiresAt, &refreshToken.IsActive)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get refresh token: %w", err)
+	}
+
+	return &refreshToken, nil
+}
+
+func (s *PostgresStore) DeactivateRefreshToken(ctx context.Context, token string) error {
+	_, err := s.conn.Exec(
+		ctx,
+		"update refresh_tokens set is_active = false where token = $1",
+		token,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to deactivate refresh token: %w", err)
 	}
 
 	return nil

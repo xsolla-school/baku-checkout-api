@@ -13,6 +13,7 @@ type InMemStore struct {
 	carts              map[int]*models.Cart
 	users              map[string]*models.User
 	idempotencyRecords map[string]*models.IdempotencyRecord
+	refreshTokens      map[string]*models.RefreshToken
 	nextOrderID        int
 	nextUserID         int
 }
@@ -25,6 +26,7 @@ func NewInMemStore() *InMemStore {
 		carts:              make(map[int]*models.Cart),
 		users:              make(map[string]*models.User),
 		idempotencyRecords: make(map[string]*models.IdempotencyRecord),
+		refreshTokens:      make(map[string]*models.RefreshToken),
 		nextOrderID:        1,
 		nextUserID:         1,
 	}
@@ -127,8 +129,8 @@ func (s *InMemStore) RemoveCartItem(_ context.Context, userID int, itemID int) (
 	return false, ErrCartItemNotFound
 }
 
-func (s *InMemStore) GetUserByUsername(_ context.Context, username string) (*models.User, error) {
-	user := s.users[username]
+func (s *InMemStore) GetUserByEmail(_ context.Context, email string) (*models.User, error) {
+	user := s.users[email]
 	if user == nil {
 		return nil, ErrUserNotFound
 	}
@@ -136,13 +138,13 @@ func (s *InMemStore) GetUserByUsername(_ context.Context, username string) (*mod
 	return user, nil
 }
 
-func (s *InMemStore) CreateUser(_ context.Context, username string, password string) (*models.User, error) {
+func (s *InMemStore) CreateUser(_ context.Context, email string, password string) (*models.User, error) {
 	user := &models.User{
 		ID:       s.nextUserID,
-		Username: username,
+		Email:    email,
 		Password: password,
 	}
-	s.users[username] = user
+	s.users[email] = user
 	s.nextUserID++
 
 	return user, nil
@@ -159,5 +161,29 @@ func (s *InMemStore) GetIdempotencyRecord(_ context.Context, key string) (*model
 
 func (s *InMemStore) SaveIdempotencyRecord(_ context.Context, key string, record *models.IdempotencyRecord) error {
 	s.idempotencyRecords[key] = record
+	return nil
+}
+
+func (s *InMemStore) SaveRefreshToken(_ context.Context, token *models.RefreshToken) error {
+	s.refreshTokens[token.Token] = token
+	return nil
+}
+
+func (s *InMemStore) GetRefreshToken(_ context.Context, token string) (*models.RefreshToken, error) {
+	refreshToken := s.refreshTokens[token]
+	if refreshToken == nil {
+		return nil, nil
+	}
+
+	return refreshToken, nil
+}
+
+func (s *InMemStore) DeactivateRefreshToken(_ context.Context, token string) error {
+	refreshToken := s.refreshTokens[token]
+	if refreshToken == nil {
+		return nil
+	}
+
+	refreshToken.IsActive = false
 	return nil
 }

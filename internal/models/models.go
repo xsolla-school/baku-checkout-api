@@ -36,7 +36,7 @@ type Cart struct {
 
 type User struct {
 	ID        int       `json:"id"`
-	Username  string    `json:"username"`
+	Email     string    `json:"email"`
 	Password  string    `json:"-"`
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -45,4 +45,11 @@ type IdempotencyRecord struct {
 	Response   []byte
 	StatusCode int
 	Expiry     time.Time
+}
+
+type RefreshToken struct {
+	Token     string
+	UserID    int
+	ExpiresAt time.Time
+	IsActive  bool
 }

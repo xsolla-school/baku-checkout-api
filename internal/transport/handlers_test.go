@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,9 +10,59 @@ import (
 	store "checkout-api/internal/storage"
 )
 
+const testJWTSigningSecret = "test-jwt-signing-secret"
+
+func loginAndGetToken(t *testing.T, h *Handler, email string, password string) string {
+	t.Helper()
+
+	loginReq := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`{"email":"`+email+`","password":"`+password+`"}`))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginW := httptest.NewRecorder()
+
+	h.Login(loginW, loginReq)
+
+	if loginW.Code != http.StatusOK {
+		t.Fatalf("login status = %d, want %d, body=%s", loginW.Code, http.StatusOK, loginW.Body.String())
+	}
+
+	var response LoginResponse
+	if err := json.Unmarshal(loginW.Body.Bytes(), &response); err != nil {
+		t.Fatalf("failed to decode login response: %v", err)
+	}
+
+	return response.Token
+}
+
+func loginAndGetTokens(t *testing.T, h *Handler, email string, password string) LoginResponse {
+	t.Helper()
+
+	loginReq := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`{"email":"`+email+`","password":"`+password+`"}`))
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginW := httptest.NewRecorder()
+
+	h.Login(loginW, loginReq)
+
+	if loginW.Code != http.StatusOK {
+		t.Fatalf("login status = %d, want %d, body=%s", loginW.Code, http.StatusOK, loginW.Body.String())
+	}
+
+	var response LoginResponse
+	if err := json.Unmarshal(loginW.Body.Bytes(), &response); err != nil {
+		t.Fatalf("failed to decode login response: %v", err)
+	}
+
+	return response
+}
+
+func withAuth(t *testing.T, h *Handler, token string, handlerFunc http.HandlerFunc) http.Handler {
+	t.Helper()
+
+	return h.AuthMiddleware(http.HandlerFunc(handlerFunc))
+}
+
 func TestGetItems(t *testing.T) {
 	s := store.NewInMemStore()
-	h := NewHandler(s)
+	h := NewHandler(s, testJWTSigningSecret)
 
 	tests := []struct {
 		name       string
@@ -51,7 +102,7 @@ func TestGetItems(t *testing.T) {
 
 func TestGetItemByID(t *testing.T) {
 	s := store.NewInMemStore()
-	h := NewHandler(s)
+	h := NewHandler(s, testJWTSigningSecret)
 
 	tests := []struct {
 		name       string
@@ -133,18 +184,18 @@ func TestGetUserCart(t *testing.T) {
 			wantBody:   `"user_id":1,"items":[{"item_id":1`,
 		},
 		{
-			name:       "missing user ID header",
+			name:       "missing authorization header",
 			method:     http.MethodGet,
 			userID:     "",
 			setupCart:  false,
-			wantStatus: http.StatusBadRequest,
+			wantStatus: http.StatusUnauthorized,
 		},
 		{
-			name:       "invalid user ID header",
+			name:       "invalid authorization header",
 			method:     http.MethodGet,
 			userID:     "invalid",
 			setupCart:  false,
-			wantStatus: http.StatusBadRequest,
+			wantStatus: http.StatusUnauthorized,
 		},
 		{
 			name:       "wrong method",
@@ -158,22 +209,38 @@ func TestGetUserCart(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := store.NewInMemStore()
-			h := NewHandler(s)
+			h := NewHandler(s, testJWTSigningSecret)
+
+			token := ""
+			if tt.userID != "" && tt.userID != "invalid" {
+				signUpReq := httptest.NewRequest(http.MethodPost, "/signup", strings.NewReader(`{"email":"user`+tt.userID+`@example.com","password":"secret123456"}`))
+				signUpReq.Header.Set("Content-Type", "application/json")
+				signUpW := httptest.NewRecorder()
+				h.SignUp(signUpW, signUpReq)
+
+				token = loginAndGetToken(t, h, "user"+tt.userID+"@example.com", "secret123456")
+			}
 
 			if tt.setupCart {
-				createReq := httptest.NewRequest(http.MethodPost, "/user/cart", strings.NewReader(`{"user_id":1,"items":[{"item_id":1,"quantity":2}]}`))
+				createReq := httptest.NewRequest(http.MethodPost, "/user/cart", strings.NewReader(`{"items":[{"item_id":1,"quantity":2}]}`))
 				createReq.Header.Set("Content-Type", "application/json")
+				if token != "" {
+					createReq.Header.Set("Authorization", "Bearer "+token)
+				}
 				createW := httptest.NewRecorder()
-				h.CreateUserCartAndAddItems(createW, createReq)
+				withAuth(t, h, token, h.CreateUserCartAndAddItems).ServeHTTP(createW, createReq)
 			}
 
 			req := httptest.NewRequest(tt.method, "/user/cart", nil)
-			if tt.userID != "" {
-				req.Header.Set("X-User-ID", tt.userID)
+			if token != "" {
+				req.Header.Set("Authorization", "Bearer "+token)
+			}
+			if tt.userID == "invalid" {
+				req.Header.Set("Authorization", "Bearer invalid-token")
 			}
 			w := httptest.NewRecorder()
 
-			h.GetUserCart(w, req)
+			withAuth(t, h, token, h.GetUserCart).ServeHTTP(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
@@ -196,14 +263,14 @@ func TestCreateOrder(t *testing.T) {
 		{
 			name:       "valid order",
 			method:     http.MethodPost,
-			body:       `{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`,
+			body:       `{"items":[{"item_id":1,"quantity":1}]}`,
 			wantStatus: http.StatusCreated,
 			wantBody:   `"status":"paid"`,
 		},
 		{
 			name:       "invalid item",
 			method:     http.MethodPost,
-			body:       `{"user_id":1,"items":[{"item_id":999,"quantity":1}]}`,
+			body:       `{"items":[{"item_id":999,"quantity":1}]}`,
 			wantStatus: http.StatusBadRequest,
 			wantBody:   "not found",
 		},
@@ -224,13 +291,21 @@ func TestCreateOrder(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := store.NewInMemStore()
-			h := NewHandler(s)
+			h := NewHandler(s, testJWTSigningSecret)
+
+			signUpReq := httptest.NewRequest(http.MethodPost, "/signup", strings.NewReader(`{"email":"safiyar@example.com","password":"secret123456"}`))
+			signUpReq.Header.Set("Content-Type", "application/json")
+			signUpW := httptest.NewRecorder()
+			h.SignUp(signUpW, signUpReq)
+
+			token := loginAndGetToken(t, h, "safiyar@example.com", "secret123456")
 
 			req := httptest.NewRequest(tt.method, "/orders", strings.NewReader(tt.body))
 			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+token)
 			w := httptest.NewRecorder()
 
-			h.CreateOrder(w, req)
+			withAuth(t, h, token, h.CreateOrder).ServeHTTP(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
@@ -253,28 +328,35 @@ func TestSignUp(t *testing.T) {
 		{
 			name:       "valid signup",
 			method:     http.MethodPost,
-			body:       `{"username":"safiyar","password":"secret"}`,
+			body:       `{"email":"safiyar@example.com","password":"secret123456"}`,
 			wantStatus: http.StatusCreated,
-			wantBody:   `"username":"safiyar"`,
+			wantBody:   `"email":"safiyar@example.com"`,
 		},
 		{
-			name:       "duplicate username",
+			name:       "duplicate email",
 			method:     http.MethodPost,
-			body:       `{"username":"safiyar","password":"secret"}`,
+			body:       `{"email":"safiyar@example.com","password":"secret123456"}`,
 			wantStatus: http.StatusConflict,
-			wantBody:   "username already exists",
+			wantBody:   "email already exists",
 		},
 		{
-			name:       "missing username",
+			name:       "missing email",
 			method:     http.MethodPost,
-			body:       `{"username":"","password":"secret"}`,
+			body:       `{"email":"","password":"secret123456"}`,
 			wantStatus: http.StatusBadRequest,
-			wantBody:   "username is required",
+			wantBody:   "email is required",
+		},
+		{
+			name:       "invalid email",
+			method:     http.MethodPost,
+			body:       `{"email":"not-an-email","password":"secret123456"}`,
+			wantStatus: http.StatusBadRequest,
+			wantBody:   "email is invalid",
 		},
 	}
 
 	s := store.NewInMemStore()
-	h := NewHandler(s)
+	h := NewHandler(s, testJWTSigningSecret)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -283,6 +365,119 @@ func TestSignUp(t *testing.T) {
 			w := httptest.NewRecorder()
 
 			h.SignUp(w, req)
+
+			if w.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
+			}
+			if tt.wantBody != "" && !strings.Contains(w.Body.String(), tt.wantBody) {
+				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestLogin(t *testing.T) {
+	s := store.NewInMemStore()
+	h := NewHandler(s, testJWTSigningSecret)
+
+	signUpReq := httptest.NewRequest(http.MethodPost, "/signup", strings.NewReader(`{"email":"safiyar@example.com","password":"secret123456"}`))
+	signUpReq.Header.Set("Content-Type", "application/json")
+	signUpW := httptest.NewRecorder()
+	h.SignUp(signUpW, signUpReq)
+
+	tests := []struct {
+		name       string
+		method     string
+		body       string
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "valid login",
+			method:     http.MethodPost,
+			body:       `{"email":"safiyar@example.com","password":"secret123456"}`,
+			wantStatus: http.StatusOK,
+			wantBody:   `"refresh_token":"`,
+		},
+		{
+			name:       "wrong password",
+			method:     http.MethodPost,
+			body:       `{"email":"safiyar@example.com","password":"wrong-password"}`,
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   "invalid credentials",
+		},
+		{
+			name:       "user not found",
+			method:     http.MethodPost,
+			body:       `{"email":"unknown@example.com","password":"secret123456"}`,
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   "invalid credentials",
+		},
+		{
+			name:       "invalid email format",
+			method:     http.MethodPost,
+			body:       `{"email":"invalid-email","password":"secret123456"}`,
+			wantStatus: http.StatusBadRequest,
+			wantBody:   "email is invalid",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, "/login", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+
+			h.Login(w, req)
+
+			if w.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
+			}
+			if tt.wantBody != "" && !strings.Contains(w.Body.String(), tt.wantBody) {
+				t.Errorf("body missing %q, got: %s", tt.wantBody, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestToken(t *testing.T) {
+	s := store.NewInMemStore()
+	h := NewHandler(s, testJWTSigningSecret)
+
+	signUpReq := httptest.NewRequest(http.MethodPost, "/signup", strings.NewReader(`{"email":"safiyar@example.com","password":"secret123456"}`))
+	signUpReq.Header.Set("Content-Type", "application/json")
+	signUpW := httptest.NewRecorder()
+	h.SignUp(signUpW, signUpReq)
+
+	loginResponse := loginAndGetTokens(t, h, "safiyar@example.com", "secret123456")
+
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantBody   string
+	}{
+		{
+			name:       "valid token rotation",
+			body:       `{"refresh_token":"` + loginResponse.RefreshToken + `"}`,
+			wantStatus: http.StatusOK,
+			wantBody:   `"refresh_token":"`,
+		},
+		{
+			name:       "invalid refresh token",
+			body:       `{"refresh_token":"invalid-token"}`,
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   "invalid refresh token",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/token", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+
+			h.Token(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
