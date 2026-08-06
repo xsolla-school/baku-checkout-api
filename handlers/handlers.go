@@ -2,17 +2,21 @@ package handlers
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/golang-jwt/jwt/v5"
-	"github.com/jackc/pgx/v5"
-	"golang.org/x/crypto/bcrypt"
 	"net/http"
 	"net/mail"
+	"os"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/crypto/bcrypt"
 
 	"checkout-api/models"
 )
@@ -29,9 +33,11 @@ type ItemStore interface {
 	RemoveCartItem(ctx context.Context, userID int, itemID int) error
 	SaveUser(ctx context.Context, email string, hash []byte) error
 	FindUserByEmail(ctx context.Context, email string) (models.User, error)
+	GetRefreshToken(ctx context.Context, refToken string) (*models.RefreshToken, error)
+	RotateRefreshToken(ctx context.Context, oldRefToken string, newRefToken string, userID int) error
 }
 
-var SigningSecret string = "5298365169"
+var SigningSecret string = os.Getenv("JWT_SIGNING_SECRET")
 
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
@@ -67,46 +73,60 @@ func mockProcessPayment(amount int) PaymentResult {
 	}
 }
 
+func JWTMiddleWare(next http.HandlerFunc) http.HandlerFunc {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+
+		authHeaderStr := r.Header.Get("Authorization")
+		if strings.TrimSpace(authHeaderStr) == "" {
+			http.Error(w, "Authorization value cannot be null", http.StatusUnauthorized)
+			return
+		}
+		scheme := "bearer "
+		if len(authHeaderStr) < len(scheme) {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		userSideScheme := authHeaderStr[:len(scheme)]
+		if !strings.EqualFold(userSideScheme, scheme) {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		token := authHeaderStr[len(scheme):]
+
+		var claims jwt.RegisteredClaims
+		_, err := jwt.ParseWithClaims(
+			token,
+			&claims,
+			func(t *jwt.Token) (any, error) {
+				return []byte(SigningSecret), nil
+			},
+			jwt.WithValidMethods([]string{"HS256"}),
+		)
+		if err != nil {
+			fmt.Printf("failed to parse jwt %q", err.Error())
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+
+		userID, err := strconv.Atoi(claims.Subject)
+		if err != nil {
+			http.Error(w, "user id could not resolved", http.StatusBadRequest)
+			return
+		}
+
+		ctx := context.WithValue(
+			r.Context(),
+			"userID",
+			userID)
+
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
 func (h *Handler) UpsertCartItem(w http.ResponseWriter, r *http.Request) {
-	authorizationHeaderStr := r.Header.Get("Authorization")
-	if authorizationHeaderStr == "" {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	scheme := "bearer "
-	if len(authorizationHeaderStr) < len(scheme) {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-	userScheme := authorizationHeaderStr[:len(scheme)] // BeArER
-	if !strings.EqualFold(scheme, userScheme) {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	userJWT := authorizationHeaderStr[len(scheme):]
-	var claims jwt.RegisteredClaims
-	_, err := jwt.ParseWithClaims(
-		userJWT,
-		&claims,
-		func(t *jwt.Token) (any, error) {
-			return []byte(SigningSecret), nil
-		},
-		jwt.WithValidMethods([]string{"HS256"}),
-	)
-	if err != nil {
-		fmt.Printf("failed to parse jwt %q", err.Error())
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	userID, err := strconv.Atoi(claims.Subject)
-	if err != nil {
-		fmt.Printf("failed to parse jwt %q", err.Error())
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
+	userID := r.Context().Value("userID").(int)
 
 	// user is now authenticated
 	itemIDStr := r.PathValue("item_id")
@@ -143,17 +163,7 @@ func (h *Handler) UpsertCartItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
-	userIDStr := r.Header.Get("X-User-ID")
-	if userIDStr == "" {
-		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
-		return
-	}
-
-	userID, err := strconv.Atoi(userIDStr)
-	if err != nil {
-		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
-		return
-	}
+	userID := r.Context().Value("userID").(int)
 
 	itemIDStr := r.PathValue("item_id")
 	if itemIDStr == "" {
@@ -178,17 +188,7 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
-	userIDStr := r.Header.Get("X-User-ID")
-	if userIDStr == "" {
-		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
-		return
-	}
-
-	userID, err := strconv.Atoi(userIDStr)
-	if err != nil {
-		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
-		return
-	}
+	userID := r.Context().Value("userID").(int)
 
 	cart, err := h.store.GetUserCart(r.Context(), userID)
 	if err != nil {
@@ -383,17 +383,9 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// issue jwt
-	fifteenAfter := time.Now().Add(15 * time.Minute)
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		ExpiresAt: jwt.NewNumericDate(fifteenAfter),
-		Subject:   strconv.Itoa(user.ID),
-		IssuedAt:  jwt.NewNumericDate(time.Now()),
-	})
-
-	signedString, err := token.SignedString([]byte(SigningSecret))
+	signedString, err := h.GenAccessToken(user.ID)
 	if err != nil {
-		fmt.Printf("cannot generate signed string %q", err.Error())
-		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
@@ -402,9 +394,14 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 	// generate a random string(bonus: if you use a CSPRNG to generate a random sequence of bytes)
 	// insert into refresh_tokens (token_value, is_active) values ("sOmERANdomlYGeNERATEDstRing", 1)
 
+	refToken, err := h.GenRefreshToken()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	writeJSON(w, http.StatusOK, AuthResponse{
 		JWT:          signedString,
-		RefreshToken: "sOmERANdomlYGeNERATEDstRing",
+		RefreshToken: refToken,
 	})
 }
 
@@ -448,13 +445,78 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusCreated, nil)
 }
+func (h *Handler) GenRefreshToken() (string, error) {
+	b := make([]byte, 32)
+
+	_, err := rand.Read(b)
+	if err != nil {
+		return "", err
+	}
+
+	return hex.EncodeToString(b), nil
+}
+
+func (h *Handler) GenAccessToken(userID int) (string, error) {
+	fifteenAfter := time.Now().Add(15 * time.Minute)
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		ExpiresAt: jwt.NewNumericDate(fifteenAfter),
+		Subject:   strconv.Itoa(userID),
+		IssuedAt:  jwt.NewNumericDate(time.Now()),
+	})
+
+	signedString, err := token.SignedString([]byte(SigningSecret))
+	if err != nil {
+		fmt.Printf("cannot generate signed string %q", err.Error())
+		return "", err
+	}
+	return signedString, nil
+}
 
 func (h *Handler) IssueJWT(w http.ResponseWriter, r *http.Request) {
-	// TODO: implement issueing of new JWT with refresh token
-	// check if refresh_token exists in the db and still active
-	// generate a new JWT
-	// generate a new random string (bonus: if you use a CSPRNG to generate a random sequence of bytes) as refresh_token
-	// save new refresh token in db
-	// deactivate old refresh token
+	var req RefreshRequest
 
+	err := json.NewDecoder(r.Body).Decode(&req)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	refreshTokenFromDB, err := h.store.GetRefreshToken(r.Context(), req.RefreshToken)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if !refreshTokenFromDB.IsActive {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	if time.Now().After(refreshTokenFromDB.ExpireAt) {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	signedString, err := h.GenAccessToken(refreshTokenFromDB.UserID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	newRefToken, err := h.GenRefreshToken()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	err = h.store.RotateRefreshToken(r.Context(), refreshTokenFromDB.TokenValue, newRefToken, refreshTokenFromDB.UserID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, AuthResponse{
+		JWT:          signedString,
+		RefreshToken: newRefToken,
+	})
 }

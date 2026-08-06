@@ -5,16 +5,24 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 
 	"checkout-api/handlers"
 	"checkout-api/store"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
 )
 
 func main() {
+	err := godotenv.Load()
+	if err != nil {
+		log.Fatal("Error when loading .env")
+		return
+	}
+
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	conn, err := pgx.Connect(ctx, os.Getenv("DB_CONNECTION_STRING"))
 	if err != nil {
 		panic(err)
 	}
@@ -30,9 +38,9 @@ func main() {
 	h := handlers.NewHandler(postgresStore)
 
 	// cart
-	http.HandleFunc("GET /user/cart", h.GetUserCart)
-	http.HandleFunc("PATCH /user/cart/items/{item_id}", h.UpsertCartItem)
-	http.HandleFunc("DELETE /user/cart/items/{item_id}", h.RemoveCartItem)
+	http.HandleFunc("GET /user/cart", handlers.JWTMiddleWare(h.GetUserCart))
+	http.HandleFunc("PATCH /user/cart/items/{item_id}", handlers.JWTMiddleWare(h.UpsertCartItem))
+	http.HandleFunc("DELETE /user/cart/items/{item_id}", handlers.JWTMiddleWare(h.RemoveCartItem))
 
 	// orders
 	http.HandleFunc("POST /orders", h.CreateOrder)
@@ -47,5 +55,5 @@ func main() {
 	http.HandleFunc("GET /token", h.IssueJWT)
 
 	fmt.Println("Server starting on :8080")
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	log.Fatal(http.ListenAndServe(":8081", nil))
 }

@@ -81,3 +81,7 @@ func (q *Query) InsertUser(ctx context.Context, email string, hash []byte) (pgco
 func (q *Query) GetUserByEmail(ctx context.Context, email string) pgx.Row {
 	return q.DBTX.QueryRow(ctx, "select id, email, hash from users where email = $1", email)
 }
+
+func (q *Query) GetRefreshToken(ctx context.Context, token string) pgx.Row {
+	return q.DBTX.QueryRow(ctx, "SELECT user_id, token_value, is_active, expires_at FROM refresh_tokens WHERE token_value = &1", token)
+}
