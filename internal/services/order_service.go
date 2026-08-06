@@ -2,10 +2,12 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"checkout-api/internal/models"
+	storage "checkout-api/internal/storage"
 )
 
 type OrderStore interface {
@@ -46,26 +48,26 @@ func mockProcessPayment(amount int) PaymentResult {
 func (s *OrderService) CreateOrderFromCart(ctx context.Context, userID int) (*models.Order, PaymentResult, error) {
 	cart, err := s.store.GetUserCart(ctx, userID)
 	if err != nil {
-		return nil, PaymentResult{}, err
-	}
-	if cart == nil {
-		return nil, PaymentResult{}, ErrCartNotFound
+		if errors.Is(err, storage.ErrCartNotFound) {
+			return nil, PaymentResult{}, fmt.Errorf("get user cart: %w", ErrCartNotFound)
+		}
+		return nil, PaymentResult{}, fmt.Errorf("get user cart: %w", err)
 	}
 	if len(cart.Items) == 0 {
-		return nil, PaymentResult{}, ErrCartEmpty
+		return nil, PaymentResult{}, fmt.Errorf("create order from cart: %w", ErrCartEmpty)
 	}
 
 	total := 0
 	for _, item := range cart.Items {
 		storeItem, err := s.store.GetItem(ctx, item.ItemID)
 		if err != nil {
-			return nil, PaymentResult{}, err
-		}
-		if storeItem == nil {
-			return nil, PaymentResult{}, fmt.Errorf("%w: %d", ErrItemNotFound, item.ItemID)
+			if errors.Is(err, storage.ErrItemNotFound) {
+				return nil, PaymentResult{}, fmt.Errorf("get item: %w", ErrItemNotFound)
+			}
+			return nil, PaymentResult{}, fmt.Errorf("get item: %w", err)
 		}
 		if storeItem.Stock < item.Quantity {
-			return nil, PaymentResult{}, fmt.Errorf("%w: item_id=%d", ErrInsufficientStock, item.ItemID)
+			return nil, PaymentResult{}, fmt.Errorf("create order from cart: %w", fmt.Errorf("%w: item_id=%d", ErrInsufficientStock, item.ItemID))
 		}
 
 		total += item.Price * item.Quantity
@@ -80,12 +82,18 @@ func (s *OrderService) CreateOrderFromCart(ctx context.Context, userID int) (*mo
 
 	order, err := s.store.CreateOrder(ctx, userID, cart.Items, total, status)
 	if err != nil {
-		return nil, PaymentResult{}, err
+		if errors.Is(err, storage.ErrItemNotFound) {
+			return nil, PaymentResult{}, fmt.Errorf("create order from cart: %w", ErrItemNotFound)
+		}
+		if errors.Is(err, storage.ErrInsufficientStock) {
+			return nil, PaymentResult{}, fmt.Errorf("create order from cart: %w", ErrInsufficientStock)
+		}
+		return nil, PaymentResult{}, fmt.Errorf("create order from cart: %w", err)
 	}
 
 	if payment.Success {
 		if err := s.store.DeleteUserCart(ctx, userID); err != nil {
-			return nil, PaymentResult{}, err
+			return nil, PaymentResult{}, fmt.Errorf("delete user cart: %w", err)
 		}
 	}
 
@@ -94,7 +102,7 @@ func (s *OrderService) CreateOrderFromCart(ctx context.Context, userID int) (*mo
 
 func (s *OrderService) CreateOrder(ctx context.Context, userID int, items []models.LineItem) (*models.Order, PaymentResult, error) {
 	if len(items) == 0 {
-		return nil, PaymentResult{}, ErrNoItems
+		return nil, PaymentResult{}, fmt.Errorf("create order: %w", ErrNoItems)
 	}
 
 	orderItems := make([]models.LineItem, 0, len(items))
@@ -103,13 +111,13 @@ func (s *OrderService) CreateOrder(ctx context.Context, userID int, items []mode
 	for _, item := range items {
 		storeItem, err := s.store.GetItem(ctx, item.ItemID)
 		if err != nil {
-			return nil, PaymentResult{}, err
-		}
-		if storeItem == nil {
-			return nil, PaymentResult{}, fmt.Errorf("%w: %d", ErrItemNotFound, item.ItemID)
+			if errors.Is(err, storage.ErrItemNotFound) {
+				return nil, PaymentResult{}, fmt.Errorf("get item: %w", ErrItemNotFound)
+			}
+			return nil, PaymentResult{}, fmt.Errorf("get item: %w", err)
 		}
 		if storeItem.Stock < item.Quantity {
-			return nil, PaymentResult{}, fmt.Errorf("%w: item_id=%d", ErrInsufficientStock, item.ItemID)
+			return nil, PaymentResult{}, fmt.Errorf("create order: %w", fmt.Errorf("%w: item_id=%d", ErrInsufficientStock, item.ItemID))
 		}
 
 		lineItem := models.LineItem{
@@ -130,7 +138,13 @@ func (s *OrderService) CreateOrder(ctx context.Context, userID int, items []mode
 
 	order, err := s.store.CreateOrder(ctx, userID, orderItems, total, status)
 	if err != nil {
-		return nil, PaymentResult{}, err
+		if errors.Is(err, storage.ErrItemNotFound) {
+			return nil, PaymentResult{}, fmt.Errorf("create order: %w", ErrItemNotFound)
+		}
+		if errors.Is(err, storage.ErrInsufficientStock) {
+			return nil, PaymentResult{}, fmt.Errorf("create order: %w", ErrInsufficientStock)
+		}
+		return nil, PaymentResult{}, fmt.Errorf("create order: %w", err)
 	}
 
 	return order, payment, nil

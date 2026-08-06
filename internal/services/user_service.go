@@ -2,9 +2,12 @@ package services
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 
 	"checkout-api/internal/models"
+	storage "checkout-api/internal/storage"
 )
 
 type UserStore interface {
@@ -31,11 +34,20 @@ func (s *UserService) SignUp(ctx context.Context, username string, password stri
 
 	existingUser, err := s.store.GetUserByUsername(ctx, username)
 	if err != nil {
-		return nil, err
+		if errors.Is(err, storage.ErrUserNotFound) {
+			// user does not exist yet, continue
+		} else {
+			return nil, fmt.Errorf("get user by username: %w", err)
+		}
 	}
 	if existingUser != nil {
-		return nil, ErrUsernameTaken
+		return nil, fmt.Errorf("sign up: %w", ErrUsernameTaken)
 	}
 
-	return s.store.CreateUser(ctx, username, password)
+	user, err := s.store.CreateUser(ctx, username, password)
+	if err != nil {
+		return nil, fmt.Errorf("create user: %w", err)
+	}
+
+	return user, nil
 }

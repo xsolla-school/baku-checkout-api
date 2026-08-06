@@ -2,8 +2,11 @@ package services
 
 import (
 	"context"
+	"errors"
+	"fmt"
 
 	"checkout-api/internal/models"
+	storage "checkout-api/internal/storage"
 )
 
 type ItemStore interface {
@@ -20,16 +23,21 @@ func NewItemService(store ItemStore) *ItemService {
 }
 
 func (s *ItemService) GetItems(ctx context.Context) ([]*models.Item, error) {
-	return s.store.GetItems(ctx)
+	items, err := s.store.GetItems(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get items: %w", err)
+	}
+
+	return items, nil
 }
 
 func (s *ItemService) GetItemByID(ctx context.Context, id int) (*models.Item, error) {
 	item, err := s.store.GetItem(ctx, id)
 	if err != nil {
-		return nil, err
-	}
-	if item == nil {
-		return nil, ErrItemNotFound
+		if errors.Is(err, storage.ErrItemNotFound) {
+			return nil, fmt.Errorf("get item by id: %w", ErrItemNotFound)
+		}
+		return nil, fmt.Errorf("get item by id: %w", err)
 	}
 
 	return item, nil
