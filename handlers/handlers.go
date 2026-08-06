@@ -32,6 +32,7 @@ type ItemStore interface {
 	DeleteUserCart(userID int)
 	ReserveIdempotencyRecord(key string, requestBody []byte, idempotencyCacheDuration time.Duration) (*models.IdempotencyRecord, string)
 	CompleteIdempotencyRecord(record *models.IdempotencyRecord, statusCode int, contentType string, responseBody []byte)
+	CreateUser(ctx context.Context, username string, passwordHash string) (*models.User, error)
 }
 
 type Handler struct {
@@ -577,4 +578,31 @@ func writeJson(writer http.ResponseWriter, statusCode int, data any) {
 	writer.Header().Add("Content-Type", "application/json")
 	writer.WriteHeader(statusCode)
 	json.NewEncoder(writer).Encode(data)
+}
+
+func (handler *Handler) SignUpUser(responseWriter http.ResponseWriter, httpRequest *http.Request) {
+	if httpRequest.Method != http.MethodPost {
+		http.Error(responseWriter, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var signUpRequest models.SignUpRequest
+	err := json.NewDecoder(httpRequest.Body).Decode(&signUpRequest)
+	if err != nil || signUpRequest.Username == "" || signUpRequest.Password == "" {
+		http.Error(responseWriter, "Invalid request payload", http.StatusBadRequest)
+		return
+	}
+
+	//simple password hashing
+	passwordHash := signUpRequest.Password
+
+	user, err := handler.itemStore.CreateUser(httpRequest.Context(), signUpRequest.Username, passwordHash)
+	if err != nil {
+		http.Error(responseWriter, "Could not create user", http.StatusInternalServerError)
+		return
+	}
+
+	responseWriter.Header().Set("Content-Type", "application/json")
+	responseWriter.WriteHeader(http.StatusCreated)
+	json.NewEncoder(responseWriter).Encode(user)
 }

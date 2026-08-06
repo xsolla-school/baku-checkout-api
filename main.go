@@ -32,6 +32,8 @@ func main() {
 	http.HandleFunc("/items/", handler.GetItemByID)
 	http.HandleFunc("/orders", handler.CreateOrder)
 	http.HandleFunc("/users/", handler.GetUserOrders)
+
+	http.HandleFunc("/signup", handler.SignUpUser)
 	// handles POST /cart and GET /cart
 	http.HandleFunc("/cart", func(responseWriter http.ResponseWriter, httpRequest *http.Request) {
 		switch httpRequest.Method {

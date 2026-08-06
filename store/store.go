@@ -465,3 +465,12 @@ func (store *Store) CompleteIdempotencyRecord(record *models.IdempotencyRecord, 
 func (store *Store) isCartExpired(cart *models.Cart, currentTime time.Time) bool {
 	return cart != nil && !cart.UpdatedAt.IsZero() && currentTime.Sub(cart.UpdatedAt) > cartInactivityTimeout
 }
+
+func (store *Store) CreateUser(ctx context.Context, username string, passwordHash string) (*models.User, error) {
+	return &models.User{
+		ID:        1,
+		Username:  username,
+		CreatedAt: time.Now(),
+	}, nil
+}
+

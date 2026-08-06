@@ -46,7 +46,17 @@ type IdempotencyRecord struct {
 	Finished     chan struct{} `json:"-"`
 }
 
+type User struct {
+	ID           int       `json:"id"`
+	Username     string    `json:"username"`
+	PasswordHash string    `json:"-"`
+	CreatedAt    time.Time `json:"created_at"`
+}
 
+type SignUpRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
 
 const (
 	IdempotencyReserved   = "reserved"

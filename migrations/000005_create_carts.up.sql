@@ -17,7 +17,7 @@ CREATE TABLE cart_items (
     UNIQUE (cart_id, item_id) --to prevent duplicate item rows in the same cart
 );
 
-CREATE I NDEX idx_cart_items_cart_id ON cart_items(cart_id);
+CREATE INDEX idx_cart_items_cart_id ON cart_items(cart_id);
 CREATE INDEX idx_cart_items_item_id ON cart_items(item_id);
 
 COMMIT;
