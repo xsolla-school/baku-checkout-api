@@ -7,18 +7,18 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
 	//itemStore := store.PostgresStore{}.NewPostgres
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:ParlO78h**@localhost:5433/postgres")
+	conn, err := pgxpool.New(ctx, "postgresql://postgres:postgres@localhost:5433/postgres")
 	if err != nil {
 		panic(err)
 	}
 
-	defer conn.Close(ctx)
+	defer conn.Close()
 	postgreStore := store.NewPostgresStore(conn)
 	handler := handlers.NewHandler(postgreStore)
 
@@ -49,7 +49,6 @@ func main() {
 		}
 	})
 	http.HandleFunc("/user/signup", handler.SignUp)
-
 
 	log.Println("Server :8080 portunda işə düşdü...")
 	log.Fatal(http.ListenAndServe(":8080", nil))
