@@ -4,13 +4,21 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/joho/godotenv"
+)
+
+const (
+	defaultJWTTTL   = 15 * time.Minute
+	minJWTSecretLen = 32
 )
 
 type Config struct {
 	DatabaseURL string
 	Port        string
+	JWTSecret   []byte
+	JWTTTL      time.Duration
 }
 
 func Load() (*Config, error) {
@@ -28,9 +36,31 @@ func Load() (*Config, error) {
 		return nil, errors.New("PORT is not set")
 	}
 
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		return nil, errors.New("JWT_SECRET is not set")
+	}
+	if len(jwtSecret) < minJWTSecretLen {
+		return nil, fmt.Errorf("JWT_SECRET must be at least %d characters", minJWTSecretLen)
+	}
+
+	jwtTTL := defaultJWTTTL
+	if raw := os.Getenv("JWT_TTL"); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil {
+			return nil, fmt.Errorf("JWT_TTL is invalid: %w", err)
+		}
+		if parsed <= 0 {
+			return nil, errors.New("JWT_TTL must be positive")
+		}
+		jwtTTL = parsed
+	}
+
 	config := &Config{
 		DatabaseURL: databaseURL,
 		Port:        port,
+		JWTSecret:   []byte(jwtSecret),
+		JWTTTL:      jwtTTL,
 	}
 
 	return config, nil

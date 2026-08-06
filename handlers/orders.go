@@ -11,18 +11,18 @@ import (
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	userID, err := userIDFromHeader(r)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	var body CreateOrderRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	if err := body.Validate(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -31,7 +31,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	for _, lineItem := range body.Items {
 		item, err := h.itemStore.GetItemByID(r.Context(), lineItem.ItemID)
 		if err != nil {
-			http.Error(w, fmt.Sprintf("item %d not found", lineItem.ItemID), http.StatusBadRequest)
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("item %d not found", lineItem.ItemID))
 			return
 		}
 		lineItems = append(lineItems, models.LineItem{
@@ -43,45 +43,45 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := payWithRetry(totalPrice); err != nil {
-		http.Error(w, "payment failed", http.StatusPaymentRequired)
+		writeError(w, http.StatusPaymentRequired, "payment failed")
 		return
 	}
 
 	created, err := h.itemStore.CreateOrder(r.Context(), userID, lineItems, totalPrice, "paid")
 	if err != nil {
-		http.Error(w, "failed to create order", http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, "failed to create order")
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, created)
+	writeJSON(w, http.StatusCreated, newOrderResponse(created))
 }
 
 func (h *Handler) GetOrderHistory(w http.ResponseWriter, r *http.Request) {
 	userID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		http.Error(w, "invalid user id", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "invalid user id")
 		return
 	}
 
 	orders, err := h.itemStore.GetOrderHistory(r.Context(), userID)
 	if err != nil {
-		http.Error(w, "failed to load orders", http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, "failed to load orders")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, orders)
+	writeJSON(w, http.StatusOK, newOrderResponses(orders))
 }
 
 func (h *Handler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 	key := r.Header.Get("Idempotency-Key")
 	if key == "" {
-		http.Error(w, "missing Idempotency-Key header", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "missing Idempotency-Key header")
 		return
 	}
 
 	userID, err := userIDFromHeader(r)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -89,21 +89,21 @@ func (h *Handler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 
 	previous, found, err := h.itemStore.GetIdempotentOrder(ctx, userID, key)
 	if err != nil {
-		http.Error(w, "failed to check idempotency key", http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, "failed to check idempotency key")
 		return
 	}
 	if found {
 		if previous == nil {
-			http.Error(w, "payment failed", http.StatusPaymentRequired)
+			writeError(w, http.StatusPaymentRequired, "payment failed")
 			return
 		}
-		writeJSON(w, http.StatusCreated, previous)
+		writeJSON(w, http.StatusCreated, newOrderResponse(previous))
 		return
 	}
 
 	cart, err := h.itemStore.GetCart(ctx, userID)
 	if err != nil || len(cart.Items) == 0 {
-		http.Error(w, "cart is empty", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "cart is empty")
 		return
 	}
 
@@ -114,18 +114,18 @@ func (h *Handler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 
 	if err := payWithRetry(totalPrice); err != nil {
 		h.itemStore.SaveIdempotentOrder(ctx, userID, key, nil)
-		http.Error(w, "payment failed", http.StatusPaymentRequired)
+		writeError(w, http.StatusPaymentRequired, "payment failed")
 		return
 	}
 
 	order, err := h.itemStore.CreateOrder(ctx, userID, cart.Items, totalPrice, "paid")
 	if err != nil {
-		http.Error(w, "failed to create order", http.StatusInternalServerError)
+		writeError(w, http.StatusInternalServerError, "failed to create order")
 		return
 	}
 
 	h.itemStore.DeleteCart(ctx, userID)
 	h.itemStore.SaveIdempotentOrder(ctx, userID, key, order)
 
-	writeJSON(w, http.StatusCreated, order)
+	writeJSON(w, http.StatusCreated, newOrderResponse(order))
 }

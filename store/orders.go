@@ -17,11 +17,7 @@ func (s *Store) CreateOrder(ctx context.Context, userID int, items []models.Line
 	}
 	defer tx.Rollback(ctx)
 
-	orderQuery := `
-		INSERT INTO orders (user_id, total_price, status)
-		VALUES ($1, $2, $3)
-		RETURNING id, created_at
-	`
+	q := NewQuery(tx)
 
 	order := models.Order{
 		UserID:     userID,
@@ -29,7 +25,7 @@ func (s *Store) CreateOrder(ctx context.Context, userID int, items []models.Line
 		Status:     status,
 	}
 
-	err = tx.QueryRow(ctx, orderQuery, userID, totalPrice, status).
+	err = q.InsertOrder(ctx, userID, totalPrice, status).
 		Scan(&order.ID,
 			&order.CreatedAt)
 
@@ -37,29 +33,10 @@ func (s *Store) CreateOrder(ctx context.Context, userID int, items []models.Line
 		return nil, fmt.Errorf("%w: failed to insert order", err)
 	}
 
-	lockQuery := `
-		SELECT stock, price
-		FROM items
-		WHERE id = $1
-		FOR UPDATE
-	`
-
-	stockQuery := `
-		UPDATE items
-		SET stock = stock - $2
-		WHERE id = $1
-	`
-
-	lineQuery := `
-		INSERT INTO order_items (order_id, item_id, price, quantity)
-		VALUES ($1, $2, $3, $4)
-		RETURNING item_id, price, quantity
-	`
-
 	order.Items = make([]models.LineItem, 0, len(items))
 	for _, item := range items {
 		var stock, price int
-		err := tx.QueryRow(ctx, lockQuery, item.ItemID).Scan(&stock, &price)
+		err := q.GetItemForUpdate(ctx, item.ItemID).Scan(&stock, &price)
 
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, fmt.Errorf("item %d not found", item.ItemID)
@@ -72,12 +49,12 @@ func (s *Store) CreateOrder(ctx context.Context, userID int, items []models.Line
 			return nil, fmt.Errorf("item %d has only %d left", item.ItemID, stock)
 		}
 
-		if _, err := tx.Exec(ctx, stockQuery, item.ItemID, item.Quantity); err != nil {
+		if _, err := q.DecrementItemStock(ctx, item.ItemID, item.Quantity); err != nil {
 			return nil, fmt.Errorf("%w: failed to update stock for item %d", err, item.ItemID)
 		}
 
 		var lineItem models.LineItem
-		err = tx.QueryRow(ctx, lineQuery, order.ID, item.ItemID, price, item.Quantity).
+		err = q.InsertOrderItem(ctx, order.ID, item.ItemID, price, item.Quantity).
 			Scan(&lineItem.ItemID,
 				&lineItem.Price,
 				&lineItem.Quantity)
@@ -97,14 +74,7 @@ func (s *Store) CreateOrder(ctx context.Context, userID int, items []models.Line
 }
 
 func (s *Store) GetOrderHistory(ctx context.Context, userID int) ([]*models.Order, error) {
-	query := `
-		SELECT id, user_id, total_price, status, created_at
-		FROM orders
-		WHERE user_id = $1
-		ORDER BY created_at DESC
-	`
-
-	rows, err := s.pool.Query(ctx, query, userID)
+	rows, err := s.query.GetOrdersByUserID(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: failed to run query on GetOrderHistory", err)
 	}
@@ -140,13 +110,7 @@ func (s *Store) GetOrderHistory(ctx context.Context, userID int) ([]*models.Orde
 		orderIDs = append(orderIDs, order.ID)
 	}
 
-	lineQuery := `
-		SELECT order_id, item_id, price, quantity
-		FROM order_items
-		WHERE order_id = ANY($1)
-	`
-
-	lineRows, err := s.pool.Query(ctx, lineQuery, orderIDs)
+	lineRows, err := s.query.GetOrderItemsByOrderIDs(ctx, orderIDs)
 	if err != nil {
 		return nil, fmt.Errorf("%w: failed to run query on order items", err)
 	}

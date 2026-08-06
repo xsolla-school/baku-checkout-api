@@ -21,16 +21,24 @@ type ItemStore interface {
 	DeleteCart(ctx context.Context, userID int) error
 	GetIdempotentOrder(ctx context.Context, userID int, key string) (*models.Order, bool, error)
 	SaveIdempotentOrder(ctx context.Context, userID int, key string, order *models.Order) error
-	SignUp(ctx context.Context, username string, password string) error
+	CreateUser(ctx context.Context, email string, hash []byte) error
+	GetUserByEmail(ctx context.Context, email string) (*models.User, error)
+}
+
+type TokenIssuer interface {
+	Issue(userID int) (string, error)
+	Parse(raw string) (int, error)
 }
 
 type Handler struct {
 	itemStore ItemStore
+	tokens    TokenIssuer
 }
 
-func NewHandler(itemStore ItemStore) *Handler {
+func NewHandler(itemStore ItemStore, tokens TokenIssuer) *Handler {
 	return &Handler{
 		itemStore: itemStore,
+		tokens:    tokens,
 	}
 }
 
@@ -38,6 +46,10 @@ func writeJSON(w http.ResponseWriter, statusCode int, data any) {
 	w.Header().Add("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 	json.NewEncoder(w).Encode(data)
+}
+
+func writeError(w http.ResponseWriter, statusCode int, message string) {
+	writeJSON(w, statusCode, ErrorMessageResponse{Message: message})
 }
 
 func userIDFromHeader(r *http.Request) (int, error) {

@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 
+	"checkout-api/auth"
 	"checkout-api/config"
 	"checkout-api/handlers"
 	"checkout-api/store"
@@ -38,7 +39,8 @@ func run() error {
 	}
 
 	itemStore := store.NewStore(pool)
-	handler := handlers.NewHandler(itemStore)
+	tokens := auth.NewIssuer(cfg.JWTSecret, cfg.JWTTTL)
+	handler := handlers.NewHandler(itemStore, tokens)
 
 	log.Printf("listening on :%s", cfg.Port)
 

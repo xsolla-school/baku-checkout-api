@@ -5,7 +5,8 @@ import "net/http"
 func (h *Handler) Routes() http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /users", h.SignUp)
+	mux.HandleFunc("POST /users", h.CreateUser)
+	mux.HandleFunc("GET /users/{email}", h.GetUserByEmail)
 	mux.HandleFunc("GET /items", h.GetItems)
 	mux.HandleFunc("GET /items/{id}", h.GetItemByID)
 	mux.HandleFunc("POST /orders", h.CreateOrder)

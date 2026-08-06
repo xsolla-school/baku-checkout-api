@@ -3,22 +3,27 @@ package handlers
 import (
 	"errors"
 	"fmt"
+	"net/mail"
 )
 
-type SignUpRequest struct {
-	Username string `json:"username"`
+type CreateUserRequest struct {
+	Email    string `json:"email"`
 	Password string `json:"password"`
 }
 
-func (r SignUpRequest) Validate() error {
-	if r.Username == "" {
-		return errors.New("username is required")
+func (r CreateUserRequest) Validate() error {
+	if r.Email == "" {
+		return errors.New("email is required")
+	}
+	if _, err := mail.ParseAddress(r.Email); err != nil {
+		return errors.New("email is invalid")
 	}
 	if r.Password == "" {
 		return errors.New("password is required")
 	}
 	return nil
 }
+
 type ItemRequest struct {
 	ItemID   int `json:"item_id"`
 	Quantity int `json:"quantity"`

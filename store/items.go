@@ -11,11 +11,7 @@ import (
 )
 
 func (s *Store) GetItems(ctx context.Context) ([]*models.Item, error) {
-	query := `
-		SELECT id, name, description, price, stock, created_at
-		FROM items`
-
-	rows, err := s.pool.Query(ctx, query)
+	rows, err := s.query.GetItems(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("%w: failed to run query on GetItems", err)
 	}
@@ -45,14 +41,8 @@ func (s *Store) GetItems(ctx context.Context) ([]*models.Item, error) {
 }
 
 func (s *Store) GetItemByID(ctx context.Context, id int) (*models.Item, error) {
-	query := `
-		SELECT id, name, description, price, stock, created_at
-		FROM items
-		WHERE id = $1
-	`
-
 	var item models.Item
-	err := s.pool.QueryRow(ctx, query, id).Scan(
+	err := s.query.GetItemByID(ctx, id).Scan(
 		&item.ID,
 		&item.Name,
 		&item.Description,

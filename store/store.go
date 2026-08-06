@@ -12,9 +12,13 @@ const (
 )
 
 type Store struct {
-	pool *pgxpool.Pool
+	pool  *pgxpool.Pool
+	query *Query
 }
 
 func NewStore(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool}
+	return &Store{
+		pool:  pool,
+		query: NewQuery(pool),
+	}
 }

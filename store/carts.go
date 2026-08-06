@@ -17,16 +17,9 @@ func (s *Store) CreateCart(ctx context.Context, cart *models.Cart) (*models.Cart
 	}
 	defer tx.Rollback(ctx)
 
-	cartQuery := `
-		INSERT INTO carts (user_id)
-		VALUES ($1)
-		ON CONFLICT (user_id) DO UPDATE
-		SET last_activity = NOW()
-		WHERE carts.last_activity <= NOW() - make_interval(secs => $2)
-		RETURNING id, last_activity
-	`
+	q := NewQuery(tx)
 
-	err = tx.QueryRow(ctx, cartQuery, cart.UserID, cartTTL.Seconds()).
+	err = q.UpsertCart(ctx, cart.UserID, cartTTL.Seconds()).
 		Scan(&cart.ID,
 			&cart.LastActivity)
 
@@ -37,20 +30,12 @@ func (s *Store) CreateCart(ctx context.Context, cart *models.Cart) (*models.Cart
 		return nil, fmt.Errorf("%w: failed to create cart", err)
 	}
 
-	if _, err := tx.Exec(ctx, `DELETE FROM cart_items WHERE cart_id = $1`, cart.ID); err != nil {
+	if _, err := q.ClearCartItems(ctx, cart.ID); err != nil {
 		return nil, fmt.Errorf("%w: failed to clear cart", err)
 	}
 
-	lineQuery := `
-		INSERT INTO cart_items (cart_id, item_id, price, quantity)
-		SELECT $1, id, price, $3
-		FROM items
-		WHERE id = $2
-		RETURNING price
-	`
-
 	for i := range cart.Items {
-		err := tx.QueryRow(ctx, lineQuery, cart.ID, cart.Items[i].ItemID, cart.Items[i].Quantity).
+		err := q.InsertCartItem(ctx, cart.ID, cart.Items[i].ItemID, cart.Items[i].Quantity).
 			Scan(&cart.Items[i].Price)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -69,16 +54,8 @@ func (s *Store) CreateCart(ctx context.Context, cart *models.Cart) (*models.Cart
 }
 
 func (s *Store) GetCart(ctx context.Context, userID int) (*models.Cart, error) {
-	query := `
-		UPDATE carts
-		SET last_activity = NOW()
-		WHERE user_id = $1
-		  AND last_activity > NOW() - make_interval(secs => $2)
-		RETURNING id, user_id, last_activity
-	`
-
 	var cart models.Cart
-	err := s.pool.QueryRow(ctx, query, userID, cartTTL.Seconds()).
+	err := s.query.TouchCart(ctx, userID, cartTTL.Seconds()).
 		Scan(&cart.ID,
 			&cart.UserID,
 			&cart.LastActivity)
@@ -99,24 +76,8 @@ func (s *Store) GetCart(ctx context.Context, userID int) (*models.Cart, error) {
 }
 
 func (s *Store) UpdateCartItem(ctx context.Context, userID, itemID, quantity int) (*models.Cart, error) {
-	query := `
-		WITH active_cart AS (
-			UPDATE carts
-			SET last_activity = NOW()
-			WHERE user_id = $1
-			  AND last_activity > NOW() - make_interval(secs => $4)
-			RETURNING id, user_id, last_activity
-		)
-		UPDATE cart_items ci
-		SET quantity = $3
-		FROM active_cart ac
-		WHERE ci.cart_id = ac.id
-		  AND ci.item_id = $2
-		RETURNING ac.id, ac.user_id, ac.last_activity
-	`
-
 	var cart models.Cart
-	err := s.pool.QueryRow(ctx, query, userID, itemID, quantity, cartTTL.Seconds()).
+	err := s.query.UpdateCartItemQuantity(ctx, userID, itemID, quantity, cartTTL.Seconds()).
 		Scan(&cart.ID,
 			&cart.UserID,
 			&cart.LastActivity)
@@ -137,23 +98,8 @@ func (s *Store) UpdateCartItem(ctx context.Context, userID, itemID, quantity int
 }
 
 func (s *Store) DeleteCartItem(ctx context.Context, userID, itemID int) error {
-	query := `
-		WITH active AS (
-			UPDATE carts
-			SET last_activity = NOW()
-			WHERE user_id = $1
-			  AND last_activity > NOW() - make_interval(secs => $3)
-			RETURNING id
-		)
-		DELETE FROM cart_items ci
-		USING active a
-		WHERE ci.cart_id = a.id
-		  AND ci.item_id = $2
-		RETURNING ci.cart_id
-	`
-
 	var cartID int
-	err := s.pool.QueryRow(ctx, query, userID, itemID, cartTTL.Seconds()).Scan(&cartID)
+	err := s.query.DeleteCartItem(ctx, userID, itemID, cartTTL.Seconds()).Scan(&cartID)
 
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errors.New("cart or item not found")
@@ -162,13 +108,7 @@ func (s *Store) DeleteCartItem(ctx context.Context, userID, itemID int) error {
 		return fmt.Errorf("%w: failed to delete cart item", err)
 	}
 
-	emptyQuery := `
-		DELETE FROM carts c
-		WHERE c.id = $1
-		  AND NOT EXISTS (SELECT 1 FROM cart_items ci WHERE ci.cart_id = c.id)
-	`
-
-	if _, err := s.pool.Exec(ctx, emptyQuery, cartID); err != nil {
+	if _, err := s.query.DeleteCartIfEmpty(ctx, cartID); err != nil {
 		return fmt.Errorf("%w: failed to delete empty cart", err)
 	}
 
@@ -176,7 +116,7 @@ func (s *Store) DeleteCartItem(ctx context.Context, userID, itemID int) error {
 }
 
 func (s *Store) DeleteCart(ctx context.Context, userID int) error {
-	if _, err := s.pool.Exec(ctx, `DELETE FROM carts WHERE user_id = $1`, userID); err != nil {
+	if _, err := s.query.DeleteCartByUserID(ctx, userID); err != nil {
 		return fmt.Errorf("%w: failed to delete cart", err)
 	}
 
@@ -184,13 +124,7 @@ func (s *Store) DeleteCart(ctx context.Context, userID int) error {
 }
 
 func (s *Store) cartItems(ctx context.Context, cartID int) ([]models.LineItem, error) {
-	query := `
-		SELECT item_id, price, quantity
-		FROM cart_items
-		WHERE cart_id = $1
-	`
-
-	rows, err := s.pool.Query(ctx, query, cartID)
+	rows, err := s.query.GetCartItems(ctx, cartID)
 	if err != nil {
 		return nil, fmt.Errorf("%w: failed to run query on cart items", err)
 	}

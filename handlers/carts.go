@@ -10,18 +10,18 @@ import (
 func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {
 	userID, err := userIDFromHeader(r)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	var req CreateUserCartRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
 	if err := req.Validate(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -39,17 +39,17 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		Items:  cartItems,
 	})
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
+		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, created)
+	writeJSON(w, http.StatusCreated, newCartResponse(created))
 }
 
 func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	userID, err := userIDFromHeader(r)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -59,61 +59,61 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 			UserID: userID,
 			Items:  []models.LineItem{},
 		}
-		writeJSON(w, http.StatusOK, emptyCart)
+		writeJSON(w, http.StatusOK, newCartResponse(emptyCart))
 		return
 	}
 
-	writeJSON(w, http.StatusOK, cart)
+	writeJSON(w, http.StatusOK, newCartResponse(cart))
 }
 
 func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 	userID, err := userIDFromHeader(r)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	var request UpdateCartItemRequest
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 
 	if err := request.Validate(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	itemID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		http.Error(w, "invalid item id", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "invalid item id")
 		return
 	}
 
 	updatedCart, err := h.itemStore.UpdateCartItem(r.Context(), userID, itemID, request.Quantity)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
 
-	writeJSON(w, http.StatusOK, updatedCart)
+	writeJSON(w, http.StatusOK, newCartResponse(updatedCart))
 }
 
 func (h *Handler) DeleteCartItem(w http.ResponseWriter, r *http.Request) {
 	userID, err := userIDFromHeader(r)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	itemID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
-		http.Error(w, "invalid item id", http.StatusBadRequest)
+		writeError(w, http.StatusBadRequest, "invalid item id")
 		return
 	}
 
 	if err := h.itemStore.DeleteCartItem(r.Context(), userID, itemID); err != nil {
-		http.Error(w, err.Error(), http.StatusNotFound)
+		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
 
