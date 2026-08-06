@@ -12,7 +12,7 @@ checkout-api
 vendor/
 
 # Environment
-.env
+enviroment.env
 .env.local
 
 # IDE
