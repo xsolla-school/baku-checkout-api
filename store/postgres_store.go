@@ -28,12 +28,10 @@ func (s *PostgresStore) GetOrderHistory(ctx context.Context, userId int) []*mode
 func (s *PostgresStore) GetIdempotencyRecord(ctx context.Context, key string) (*IdempotencyRecord, error) {
 	var rec IdempotencyRecord
 
-	// Bazadan idempotency açarını axtarırıq (sütun adlarını modelinizə uyğun dəqiqləşdirin)
-	query := "SELECT response_key, response_body FROM idempotency_keys WHERE response_key = $1"
+	query := "SELECT response_code, response_body FROM idempotency_keys WHERE response_key = $1"
 
 	err := s.conn.QueryRow(ctx, query, key).Scan(&rec.StatusCode, &rec.ResponseBody)
 	if err != nil {
-		// Əgər bazada belə açar yoxdursa, xəta yox, nil qaytarırıq ki, yeni sifariş yaradılsın
 		if errors.Is(err, pgx.ErrNoRows) || err.Error() == "no rows in result set" {
 			return nil, nil
 		}
@@ -214,8 +212,8 @@ func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Ca
 	}
 	defer rows.Close()
 
-	// 3. Məhsulları cart.Items siyahısına doldururuq
-	cart.Items = make([]models.LineItem, 0) // Əgər LineItem istifadə edirsinizsə
+
+	cart.Items = make([]models.LineItem, 0)
 	for rows.Next() {
 		var item models.LineItem
 		if err := rows.Scan(&item.ItemID, &item.Quantity); err != nil {

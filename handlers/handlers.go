@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"checkout-api/middleware"
 	"checkout-api/models"
 	"checkout-api/store"
 	"context"
@@ -173,6 +174,17 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
+	userIDStr, ok := request.Context().Value(middleware.UserIDKey).(string)
+	if !ok || userIDStr == "" {
+		http.Error(writer, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	userID, err := strconv.Atoi(userIDStr)
+	if err != nil {
+		http.Error(writer, "invalid user id in token", http.StatusBadRequest)
+		return
+	}
+
 	idempotencyKey := request.Header.Get("Idempotency-key")
 	if idempotencyKey == "" {
 		http.Error(writer, "idempotency-key header is required", http.StatusBadRequest)
@@ -185,7 +197,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	}
 	record, err := handler.itemStore.GetIdempotencyRecord(request.Context(), idempotencyKey)
 	if err != nil {
-		log.Println("Idempotency SQL error:", err) // 👈 Terminalda real xət
+		log.Println("Idempotency SQL error:", err) //
 		http.Error(writer, "internal server error", http.StatusInternalServerError)
 		return
 	}
@@ -217,7 +229,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 	}
 
 	status := "paid"
-	createdOrder, err := handler.itemStore.CreateOrder(request.Context(), req.UserID, orderItems, status)
+	createdOrder, err := handler.itemStore.CreateOrder(request.Context(), userID, orderItems, status)
 
 	var statusCode int
 	var responseBytes []byte
@@ -272,8 +284,8 @@ func (handler *Handler) GetUserCart(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	userIDStr := request.Header.Get("X-User-ID")
-	if userIDStr == "" {
+	userIDStr, ok := request.Context().Value(middleware.UserIDKey).(string)
+	if userIDStr == "" || !ok {
 		http.Error(writer, "missing X-User-ID header", http.StatusBadRequest)
 		return
 	}
@@ -330,6 +342,13 @@ func (handler *Handler) UpdateCartItem(writer http.ResponseWriter, request *http
 }
 func (handler *Handler) DeleteCartItem(writer http.ResponseWriter, request *http.Request) {
 
+	userIDstr, ok := request.Context().Value(middleware.UserIDKey).(string) // Və ya int-dirsə (int)
+	if !ok || userIDstr == "" {
+		http.Error(writer, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	userID, err := strconv.Atoi(userIDstr)
+
 	path := strings.TrimPrefix(request.URL.Path, "/user/cart/items/")
 	itemID, err := strconv.Atoi(path)
 	if err != nil || itemID <= 0 {
@@ -341,7 +360,8 @@ func (handler *Handler) DeleteCartItem(writer http.ResponseWriter, request *http
 		http.Error(writer, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	err = handler.itemStore.DeleteCartItem(request.Context(), req.UserID, itemID)
+	err = handler.itemStore.DeleteCartItem(request.Context(), userID, itemID)
+
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
