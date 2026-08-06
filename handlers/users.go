@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/mail"
 
@@ -9,14 +8,8 @@ import (
 )
 
 func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
-	var request CreateUserRequest
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := request.Validate(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	request, ok := decodeJSON[CreateUserRequest](w, r)
+	if !ok {
 		return
 	}
 
@@ -26,12 +19,41 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.itemStore.CreateUser(r.Context(), request.Email, hash); err != nil {
+	user, err := h.itemStore.CreateUser(r.Context(), request.Email, hash)
+	if err != nil {
 		writeError(w, http.StatusConflict, "email already taken")
 		return
 	}
 
-	w.WriteHeader(http.StatusCreated)
+	writeJSON(w, http.StatusCreated, newUserResponse(user))
+}
+
+func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	request, ok := decodeJSON[LoginRequest](w, r)
+	if !ok {
+		return
+	}
+
+	// A missing user and a wrong password return the same response,
+	// so the endpoint cannot be used to discover registered emails.
+	user, err := h.itemStore.GetUserByEmail(r.Context(), request.Email)
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid email or password")
+		return
+	}
+
+	if err := bcrypt.CompareHashAndPassword(user.Hash, []byte(request.Password)); err != nil {
+		writeError(w, http.StatusUnauthorized, "invalid email or password")
+		return
+	}
+
+	token, err := h.tokens.Issue(user.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to issue token")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, TokenResponse{Token: token})
 }
 
 func (h *Handler) GetUserByEmail(w http.ResponseWriter, r *http.Request) {

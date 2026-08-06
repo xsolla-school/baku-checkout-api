@@ -2,27 +2,20 @@ package handlers
 
 import (
 	"checkout-api/models"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
 )
 
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
-	userID, err := userIDFromHeader(r)
+	userID, err := userIDFromContext(r.Context())
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
 
-	var body CreateOrderRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	if err := body.Validate(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	body, ok := decodeJSON[CreateOrderRequest](w, r)
+	if !ok {
 		return
 	}
 
@@ -79,9 +72,9 @@ func (h *Handler) PlaceOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userID, err := userIDFromHeader(r)
+	userID, err := userIDFromContext(r.Context())
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
 

@@ -10,6 +10,10 @@ type ErrorMessageResponse struct {
 	Message string `json:"message"`
 }
 
+type TokenResponse struct {
+	Token string `json:"token"`
+}
+
 type UserResponse struct {
 	ID    int    `json:"id"`
 	Email string `json:"email"`

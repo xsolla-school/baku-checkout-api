@@ -24,6 +24,21 @@ func (r CreateUserRequest) Validate() error {
 	return nil
 }
 
+type LoginRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+func (r LoginRequest) Validate() error {
+	if r.Email == "" {
+		return errors.New("email is required")
+	}
+	if r.Password == "" {
+		return errors.New("password is required")
+	}
+	return nil
+}
+
 type ItemRequest struct {
 	ItemID   int `json:"item_id"`
 	Quantity int `json:"quantity"`

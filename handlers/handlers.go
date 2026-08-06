@@ -4,9 +4,7 @@ import (
 	"checkout-api/models"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
-	"strconv"
 )
 
 type ItemStore interface {
@@ -21,7 +19,7 @@ type ItemStore interface {
 	DeleteCart(ctx context.Context, userID int) error
 	GetIdempotentOrder(ctx context.Context, userID int, key string) (*models.Order, bool, error)
 	SaveIdempotentOrder(ctx context.Context, userID int, key string, order *models.Order) error
-	CreateUser(ctx context.Context, email string, hash []byte) error
+	CreateUser(ctx context.Context, email string, hash []byte) (*models.User, error)
 	GetUserByEmail(ctx context.Context, email string) (*models.User, error)
 }
 
@@ -42,6 +40,29 @@ func NewHandler(itemStore ItemStore, tokens TokenIssuer) *Handler {
 	}
 }
 
+type Validator interface {
+	Validate() error
+}
+
+func decodeJSON[T Validator](w http.ResponseWriter, r *http.Request) (T, bool) {
+	var request T
+
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+
+	if err := decoder.Decode(&request); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return request, false
+	}
+
+	if err := request.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return request, false
+	}
+
+	return request, true
+}
+
 func writeJSON(w http.ResponseWriter, statusCode int, data any) {
 	w.Header().Add("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
@@ -50,18 +71,4 @@ func writeJSON(w http.ResponseWriter, statusCode int, data any) {
 
 func writeError(w http.ResponseWriter, statusCode int, message string) {
 	writeJSON(w, statusCode, ErrorMessageResponse{Message: message})
-}
-
-func userIDFromHeader(r *http.Request) (int, error) {
-	value := r.Header.Get("X-User-ID")
-	if value == "" {
-		return 0, errors.New("missing X-User-ID header")
-	}
-
-	userID, err := strconv.Atoi(value)
-	if err != nil || userID <= 0 {
-		return 0, errors.New("invalid X-User-ID header")
-	}
-
-	return userID, nil
 }

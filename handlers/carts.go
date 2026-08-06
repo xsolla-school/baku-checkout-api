@@ -2,26 +2,19 @@ package handlers
 
 import (
 	"checkout-api/models"
-	"encoding/json"
 	"net/http"
 	"strconv"
 )
 
 func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Request) {
-	userID, err := userIDFromHeader(r)
+	userID, err := userIDFromContext(r.Context())
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
 
-	var req CreateUserCartRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := req.Validate(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	req, ok := decodeJSON[CreateUserCartRequest](w, r)
+	if !ok {
 		return
 	}
 
@@ -47,9 +40,9 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
-	userID, err := userIDFromHeader(r)
+	userID, err := userIDFromContext(r.Context())
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
 
@@ -67,20 +60,14 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
-	userID, err := userIDFromHeader(r)
+	userID, err := userIDFromContext(r.Context())
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
 
-	var request UpdateCartItemRequest
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
-
-	if err := request.Validate(); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	request, ok := decodeJSON[UpdateCartItemRequest](w, r)
+	if !ok {
 		return
 	}
 
@@ -100,9 +87,9 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) DeleteCartItem(w http.ResponseWriter, r *http.Request) {
-	userID, err := userIDFromHeader(r)
+	userID, err := userIDFromContext(r.Context())
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusUnauthorized, err.Error())
 		return
 	}
 

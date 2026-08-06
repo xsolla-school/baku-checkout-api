@@ -10,12 +10,17 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (s *Store) CreateUser(ctx context.Context, email string, hash []byte) error {
-	if _, err := s.query.InsertUser(ctx, email, hash); err != nil {
-		return fmt.Errorf("%w: failed to insert user", err)
+func (s *Store) CreateUser(ctx context.Context, email string, hash []byte) (*models.User, error) {
+	var user models.User
+	err := s.query.InsertUser(ctx, email, hash).Scan(
+		&user.ID,
+		&user.Email)
+
+	if err != nil {
+		return nil, fmt.Errorf("%w: failed to insert user", err)
 	}
 
-	return nil
+	return &user, nil
 }
 
 func (s *Store) GetUserByEmail(ctx context.Context, email string) (*models.User, error) {

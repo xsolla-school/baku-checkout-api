@@ -203,10 +203,11 @@ func (q *Query) InsertIdempotencyKey(ctx context.Context, userID int, key string
 	`, userID, key, orderID, status)
 }
 
-func (q *Query) InsertUser(ctx context.Context, email string, hash []byte) (pgconn.CommandTag, error) {
-	return q.DBTX.Exec(ctx, `
+func (q *Query) InsertUser(ctx context.Context, email string, hash []byte) pgx.Row {
+	return q.DBTX.QueryRow(ctx, `
 		INSERT INTO users (email, hash)
 		VALUES ($1, $2)
+		RETURNING id, email
 	`, email, hash)
 }
 
