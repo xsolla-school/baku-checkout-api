@@ -4,19 +4,26 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"os"
 
 	"checkout-api/handlers"
 	"checkout-api/store"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
 	"github.com/redis/go-redis/v9"
 )
 
 func main() {
+	// load env vars from the .env file
+	if err := godotenv.Load(); err != nil {
+		log.Fatal("error loading .env file")
+	}
+
 	ctx := context.Background()
 
 	// connect to postgres
-	pgdb, err := pgxpool.New(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	pgdb, err := pgxpool.New(ctx, os.Getenv("POSTGRES_URL"))
 	if err != nil {
 		panic(err)
 	}
@@ -27,7 +34,7 @@ func main() {
 
 	// connect to redis
 	rdb := redis.NewClient(&redis.Options{
-		Addr: "localhost:6379",
+		Addr: os.Getenv("REDIS_ADDR"),
 	})
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		panic(err)
