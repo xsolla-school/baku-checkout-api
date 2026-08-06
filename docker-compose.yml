@@ -17,6 +17,7 @@ services:
       - ./migrations/000006_create_cart_items.up.sql:/docker-entrypoint-initdb.d/06_create_cart_items.sql
       - ./migrations/000007_create_users.up.sql:/docker-entrypoint-initdb.d/07_create_users.sql
       # - ./migrations/000008_add_orders_user_status_idx.up.sql:/docker-entrypoint-initdb.d/08_add_orders_user_status_idx.sql
+      - ./migrations/000009_item_stock_functions.up.sql:/docker-entrypoint-initdb.d/09_item_stock_functions.sql
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
@@ -24,5 +25,19 @@ services:
       timeout: 5s
       retries: 5
 
+  mongodb:
+    image: mongo:7
+    container_name: checkout_api_mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
 volumes:
   postgres_data:
+  mongo_data:
