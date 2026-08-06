@@ -1,14 +1,13 @@
 package handlers
 
 import (
-	"checkout-api/models"
+	"checkout-api/internal/models"
+	"checkout-api/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
-
-	"checkout-api/store"
 )
 
 func TestGetItems(t *testing.T) {

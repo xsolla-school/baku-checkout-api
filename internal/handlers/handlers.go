@@ -1,7 +1,7 @@
 package handlers
 
 import (
-	"checkout-api/models"
+	"checkout-api/internal/models"
 	"context"
 	"encoding/json"
 	"log"

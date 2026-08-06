@@ -1,9 +1,9 @@
 package main
 
 import (
-	"checkout-api/handlers"
-	"checkout-api/service"
-	"checkout-api/store"
+	"checkout-api/internal/handlers"
+	"checkout-api/internal/service"
+	"checkout-api/internal/store"
 	"context"
 	"errors"
 	"fmt"
@@ -36,7 +36,7 @@ func loadConfig() (*Config, error) {
 		port = "8080"
 	}
 
-	dbURL := os.Getenv("DATABASE_URL")
+	dbURL := os.Getenv("DB_URL")
 	if dbURL == "" {
 		return nil, errors.New("DATABASE_URL environment variable not set")
 	}
@@ -46,7 +46,7 @@ func loadConfig() (*Config, error) {
 		return nil, errors.New("JWT_SECRET environment variable not set")
 	}
 
-	refreshSecret := os.Getenv("REFRESH_SECRET")
+	refreshSecret := os.Getenv("REFRESH_TOKEN_SECRET")
 	if refreshSecret == "" {
 		return nil, errors.New("REFRESH_SECRET environment variable not set")
 	}
@@ -83,14 +83,9 @@ func main() {
 	}
 	fmt.Println("successfully connected to db")
 
-	postgresStore := store.NewPostgresStore(conn)
-	svc := service.NewService(postgresStore)
+	newStore := store.NewStore(conn)
+	svc := service.NewService(newStore)
 	h := handlers.NewHandler(svc)
-
-	//newStore := store.NewStore()
-	//newStore.StartCartCleanupJob()
-
-	//handler := handlers.NewHandler(newStore)
 
 	mux := http.NewServeMux()
 
