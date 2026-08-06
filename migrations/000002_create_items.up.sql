@@ -5,4 +5,5 @@ CREATE TABLE items (
                        description TEXT,
                        price INTEGER NOT NULL,
                        stock_size INTEGER NOT NULL
+                       updated_at TIMESTAMP DEFAULT NOW()
 );
