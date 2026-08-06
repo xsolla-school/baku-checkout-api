@@ -51,3 +51,12 @@ type User struct {
 	Email string `json:"email"`
 	Hash  []byte
 }
+
+type RefreshToken struct {
+	Id          int       `json:"id"`
+	UserId      int       `json:"user_id"`
+	HashedToken string    `json:"token"`
+	IsActive    bool      `json:"is_active"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	CreatedAt   time.Time `json:"created_at"`
+}

@@ -81,3 +81,11 @@ func (q *Query) InsertUser(ctx context.Context, email string, hash []byte) (pgco
 func (q *Query) GetUserByEmail(ctx context.Context, email string) pgx.Row {
 	return q.DBTX.QueryRow(ctx, "select id, email, hash from users where email = $1", email)
 }
+
+func (q *Query) GetRefreshToken(ctx context.Context, token string) pgx.Row {
+	return q.DBTX.QueryRow(ctx, "select id, user_id, token_value, is_active, expires_at, created_at from refresh_tokens where token_value = $1", token)
+}
+
+func (q *Query) DeactivateRefreshToken(ctx context.Context, token string) (pgconn.CommandTag, error) {
+	return q.DBTX.Exec(ctx, "update refresh_tokens set is_active = false where token_value = $1", token)
+}
