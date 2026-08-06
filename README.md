@@ -265,13 +265,48 @@ Each lecture has two branches:
 
 ```
 checkout-api/
-├── main.go                  # HTTP server entry point
-├── models/models.go         # Domain models (Item, LineItem, Order)
-├── service/cart_service.go  
-├── service/order_service.go
-├── store/store.go           # In-memory data storage
-├── handlers/handlers.go     # HTTP route handlers
-└── handlers/handlers_test.go # Table-driven handler tests
+├── api/
+│   └── Xsolla School Auth Postman.json  # Postman API collection
+├── cmd/
+│   └── server/
+│       └── main.go                     # Application entry point & bootstrap
+├── environments/
+│   └── dev/
+│       └── .env                        # Local environment variables
+├── internal/                           # Private application & domain logic
+│   ├── jwt_validator/
+│   │   └── validator.go                # JWT validation & auth middleware
+│   ├── models/
+│   │   └── models.go                   # Domain models (Item, LineItem, Order, Cart, User)
+│   ├── services/
+│   │   ├── cart_service.go             # Cart business logic
+│   │   └── order_service.go            # Order processing & payment retry logic
+│   ├── storage/
+│   │   ├── postgres_store.go           # PostgreSQL store implementation & transactions
+│   │   ├── store.go              		# In-memory data storage
+│   │   └── query.go                    # Raw SQL query helpers
+│   └── transport/
+│       ├── auth_handler.go             # Login & signup handlers
+│       ├── cart_handler.go             # Shopping cart HTTP handlers
+│       ├── handlers.go                 # Base Handler struct & helper functions
+│       ├── handlers_test.go            # Unit tests for HTTP handlers
+│       ├── item_handler.go             # Catalog item handlers
+│       ├── order_handler.go            # Order creation & history handlers
+│       ├── requests.go                 # Incoming HTTP request DTOs
+│       ├── response.go                 # Outgoing HTTP response DTOs
+│       └── router.go                   # HTTP route registration (ServeMux)
+├── migrations/                         # SQL schema migration files
+├── pkg/                                # Reusable public packages
+│   ├── config/
+│   └── server/
+├── scripts/                            # Helper automation scripts
+├── test/                               # Integration & E2E simulation scripts
+│   ├── test_oversell.go                # Inventory concurrency test
+│   └── test_redis.go                   # Cache integration test
+├── .gitignore
+├── go.mod
+├── go.sum
+└── README.md
 
 ```
 
