@@ -1,4 +1,4 @@
-package jwtauth
+package auth
 
 import (
 	"errors"
@@ -26,7 +26,6 @@ type TokenManager struct {
 	refreshTTL time.Duration
 }
 
-// NewTokenManager expects accessTTL and refreshTTL
 func NewTokenManager(accessTTL, refreshTTL time.Duration) (*TokenManager, error) {
 	secret := os.Getenv("JWT_SECRET")
 	if secret == "" {
@@ -67,7 +66,7 @@ func (tm *TokenManager) IssueAccessToken(userID int) (string, error) {
 func (tm *TokenManager) Verify(tokenString string) (*Claims, error) {
 	claims := &Claims{}
 	
-	token, err := jwt.ParseWithClaims(tokenString, claims, func(t *jwt.Token) (interface{}, error) {
+	token, err := jwt.ParseWithClaims(tokenString, claims, func(t *jwt.Token) (any, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
 		}
@@ -84,7 +83,6 @@ func (tm *TokenManager) GetRefreshTTL() time.Duration {
 	return tm.refreshTTL
 }
 
-// HashPassword and ComparePassword remain the same
 func HashPassword(plain string) ([]byte, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(plain), bcrypt.DefaultCost)
 	if err != nil {

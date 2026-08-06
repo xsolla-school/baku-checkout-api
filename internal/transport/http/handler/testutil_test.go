@@ -1,8 +1,7 @@
-package test
+package handler
 
 import (
 	"checkout-api/internal/storage/memory"
-	"checkout-api/internal/transport/http/handler"
 	"net/http"
 )
 
@@ -20,7 +19,7 @@ func newTestStore() *memory.Store {
 
 func newItemMux() *http.ServeMux {
 	s := newTestStore()
-	h := handler.NewItemHandler(s)
+	h := NewItemHandler(s)
 	
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /items", h.FilterItemsByCategoryAndSortBy)

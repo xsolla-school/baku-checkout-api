@@ -18,3 +18,5 @@ CREATE TABLE IF NOT EXISTS order_items (
     subtotal NUMERIC(12,2) NOT NULL CHECK (subtotal >= 0),
     PRIMARY KEY (order_id, item_id)
     );
+CREATE INDEX idx_orders_user_status
+    ON orders(user_id, status);

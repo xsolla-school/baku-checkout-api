@@ -11,12 +11,19 @@ import (
 	
 	"github.com/google/uuid"
 )
-
+type ItemStore interface {
+	Create(ctx context.Context, id, name, category string, price float64, stock int) (*models.Item, error)
+	GetByID(ctx context.Context, id string) (*models.Item, error)
+	Update(ctx context.Context, id, name, category string, price float64, stock int) (*models.Item, error)
+	Delete(ctx context.Context, id string) error
+	List(ctx context.Context, category, sortBy string) ([]*models.Item, error)
+	Patch(ctx context.Context, id string, name, category *string, price *float64, stock *int) (*models.Item, error)
+}
 type ItemService struct {
-	repo *postgres.ItemRepository
+	repo ItemStore
 }
 
-func NewItemService(repo *postgres.ItemRepository) *ItemService {
+func NewItemService(repo ItemStore) *ItemService {
 	return &ItemService{repo: repo}
 }
 
@@ -39,13 +46,13 @@ func (s *ItemService) CreateItem(ctx context.Context, input CreateItemInput) (*m
 		return nil, fmt.Errorf("%w: stock cannot be negative", ErrInvalidInput)
 	}
 	
-	item, err := s.repo.Create(ctx, postgres.CreateItemParams{
-		ID:       uuid.NewString(),
-		Name:     strings.TrimSpace(input.Name),
-		Category: strings.TrimSpace(input.Category),
-		Price:    input.Price,
-		Stock:    input.Stock,
-	})
+	item, err := s.repo.Create(ctx,
+		uuid.NewString(),
+		strings.TrimSpace(input.Name),
+		strings.TrimSpace(input.Category),
+		input.Price,
+		input.Stock,
+	)
 	if err != nil {
 		if errors.Is(err, postgres.ErrDuplicateKey) {
 			return nil, fmt.Errorf("%w: item with this name already exists", ErrResourceAlreadyExists)
@@ -85,13 +92,13 @@ func (s *ItemService) UpdateItem(ctx context.Context, input UpdateItemInput) (*m
 		return nil, fmt.Errorf("%w: stock cannot be negative", ErrInvalidInput)
 	}
 	
-	item, err := s.repo.Update(ctx, postgres.UpdateItemParams{
-		ID:       input.ID,
-		Name:     strings.TrimSpace(input.Name),
-		Category: strings.TrimSpace(input.Category),
-		Price:    input.Price,
-		Stock:    input.Stock,
-	})
+	item, err := s.repo.Update(ctx,
+		input.ID,
+		strings.TrimSpace(input.Name),
+		strings.TrimSpace(input.Category),
+		input.Price,
+		input.Stock,
+	)
 	if err != nil {
 		switch {
 		case errors.Is(err, postgres.ErrItemNotFound):
@@ -128,10 +135,10 @@ func (s *ItemService) DeleteItem(ctx context.Context, id string) error {
 
 
 func (s *ItemService) FilterItemsByCategoryAndSortBy(ctx context.Context, category, sortBy string) ([]*models.Item, error) {
-	items, err := s.repo.List(ctx, postgres.ListItemsFilter{
-		Category: strings.TrimSpace(category),
-		SortBy:   strings.TrimSpace(sortBy),
-	})
+	items, err := s.repo.List(ctx,
+		strings.TrimSpace(category),
+		strings.TrimSpace(sortBy),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list items: %w", err)
 	}
@@ -151,13 +158,13 @@ func (s *ItemService) PatchItem(ctx context.Context, input PatchItemInput) (*mod
 		return nil, fmt.Errorf("%w: invalid item id", ErrInvalidInput)
 	}
 	
-	item, err := s.repo.Patch(ctx, postgres.PatchItemParams{
-		ID:       input.ID,
-		Name:     input.Name,
-		Category: input.Category,
-		Price:    input.Price,
-		Stock:    input.Stock,
-	})
+	item, err := s.repo.Patch(ctx,
+		input.ID,
+		input.Name,
+		input.Category,
+		input.Price,
+		input.Stock,
+	)
 	
 	if err != nil {
 		switch {

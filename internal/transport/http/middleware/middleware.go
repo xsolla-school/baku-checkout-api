@@ -1,6 +1,6 @@
-package httputil
+package middleware
 import (
-	"checkout-api/internal/jwt_validator"
+	"checkout-api/internal/auth"
 	"context"
 	"log"
 	"net/http"
@@ -9,16 +9,15 @@ import (
 	
 )
 
-// contextKey avoids collisions with other packages' context keys.
 type contextKey string
 
 const userIDKey contextKey = "userID"
 
-// Auth returns middleware that requires a valid "Authorization: Bearer <token>"
-// header, verifies it with tm, and stashes the user id in the request context.
-func Auth(tm *jwt_validator.TokenManager) func(http.Handler) http.Handler {
+func Auth(tm *auth.TokenManager) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
+		
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			
 			header := r.Header.Get("Authorization")
 			if header == "" {
 				http.Error(w, "missing Authorization header", http.StatusUnauthorized)
@@ -43,17 +42,18 @@ func Auth(tm *jwt_validator.TokenManager) func(http.Handler) http.Handler {
 	}
 }
 
-// UserIDFromContext extracts the authenticated user id set by Auth.
 func UserIDFromContext(ctx context.Context) (int, bool) {
 	id, ok := ctx.Value(userIDKey).(int)
 	return id, ok
 }
 
-// Logging logs method, path, status code, and duration for every request.
 func Logging(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		
+		sw := &statusWriter{
+			ResponseWriter: w,
+			status: http.StatusOK}
 		
 		next.ServeHTTP(sw, r)
 		
@@ -61,8 +61,6 @@ func Logging(next http.Handler) http.Handler {
 	})
 }
 
-// Recover catches panics in downstream handlers, logs them, and returns a 500
-// instead of crashing the server.
 func Recover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
@@ -75,7 +73,6 @@ func Recover(next http.Handler) http.Handler {
 	})
 }
 
-// Chain applies middlewares in order, so Chain(h, A, B, C) executes A -> B -> C -> h.
 func Chain(h http.Handler, mws ...func(http.Handler) http.Handler) http.Handler {
 	for i := len(mws) - 1; i >= 0; i-- {
 		h = mws[i](h)
@@ -83,7 +80,6 @@ func Chain(h http.Handler, mws ...func(http.Handler) http.Handler) http.Handler 
 	return h
 }
 
-// statusWriter captures the status code written so Logging can report it.
 type statusWriter struct {
 	http.ResponseWriter
 	status int

@@ -198,7 +198,7 @@ type UpdateCartItemParams struct {
 
 func (r *CartRepository) UpdateItemQuantity(
 	ctx context.Context,
-	params UpdateCartItemParams,
+	userID int, itemID string, quantity int,
 ) (*models.Cart, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
@@ -206,7 +206,7 @@ func (r *CartRepository) UpdateItemQuantity(
 	}
 	defer tx.Rollback(ctx)
 	
-	cartID, err := r.GetOrCreateCart(ctx, tx, params.UserID)
+	cartID, err := r.GetOrCreateCart(ctx, tx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +214,7 @@ func (r *CartRepository) UpdateItemQuantity(
 	var stock int
 	err = tx.QueryRow(ctx,
 		`SELECT stock FROM items WHERE id = $1`,
-		params.ItemID,
+		itemID,
 	).Scan(&stock)
 	
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -224,7 +224,7 @@ func (r *CartRepository) UpdateItemQuantity(
 		return nil, fmt.Errorf("postgres: get item stock: %w", err)
 	}
 	
-	if params.Quantity > stock {
+	if quantity > stock {
 		return nil, ErrInsufficientStock
 	}
 	
@@ -233,7 +233,7 @@ func (r *CartRepository) UpdateItemQuantity(
 		SET quantity = $1
 		WHERE cart_id = $2
 		  AND item_id = $3
-	`, params.Quantity, cartID, params.ItemID)
+	`, quantity, cartID,itemID)
 	
 	if err != nil {
 		return nil, fmt.Errorf("postgres: update cart item: %w", err)

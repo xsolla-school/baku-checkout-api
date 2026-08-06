@@ -19,30 +19,14 @@ func NewItemRepository(db *pgxpool.Pool) *ItemRepository {
 	return &ItemRepository{db: db}
 }
 
-type CreateItemParams struct {
-	ID       string
-	Name     string
-	Category string
-	Price    float64
-	Stock    int
-}
-
-type UpdateItemParams struct {
-	ID       string
-	Name     string
-	Category string
-	Price    float64
-	Stock    int
-}
-
-func (r *ItemRepository) Create(ctx context.Context, params CreateItemParams) (*models.Item, error) {
+func (r *ItemRepository) Create(ctx context.Context, id, name, category string, price float64, stock int) (*models.Item, error) {
 	const query = `
 		INSERT INTO items (id,name, category, price, stock)
 		VALUES ($1, $2, $3, $4, $5)
 		RETURNING id, name, category, price, stock, created_at, updated_at`
 	
 	var item models.Item
-	err := r.db.QueryRow(ctx, query, params.ID, params.Name, params.Category, params.Price, params.Stock).Scan(
+	err := r.db.QueryRow(ctx, query, id, name, category, price, stock).Scan(
 		&item.ID, &item.Name, &item.Category, &item.Price, &item.Stock, &item.CreatedAt, &item.UpdatedAt,
 	)
 	if err != nil {
@@ -74,7 +58,7 @@ func (r *ItemRepository) GetByID(ctx context.Context, id string) (*models.Item, 
 	return &item, nil
 }
 
-func (r *ItemRepository) Update(ctx context.Context, params UpdateItemParams) (*models.Item, error) {
+func (r *ItemRepository) Update(ctx context.Context, id, name, category string, price float64, stock int) (*models.Item, error) {
 	const query = `
 		UPDATE items
 		SET name = $2, category = $3, price = $4, stock = $5, updated_at = now()
@@ -82,7 +66,7 @@ func (r *ItemRepository) Update(ctx context.Context, params UpdateItemParams) (*
 		RETURNING id, name, category, price, stock, created_at, updated_at`
 	
 	var item models.Item
-	err := r.db.QueryRow(ctx, query, params.ID, params.Name, params.Category, params.Price, params.Stock).Scan(
+	err := r.db.QueryRow(ctx, query, id, name, category, price, stock).Scan(
 		&item.ID, &item.Name, &item.Category, &item.Price, &item.Stock, &item.CreatedAt, &item.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -105,21 +89,16 @@ func (r *ItemRepository) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-type ListItemsFilter struct {
-	Category string
-	SortBy   string
-}
-
-func (r *ItemRepository) List(ctx context.Context, filter ListItemsFilter) ([]*models.Item, error) {
+func (r *ItemRepository) List(ctx context.Context, category, sortBy string) ([]*models.Item, error) {
 	query := `SELECT id, name, category, price, stock, created_at, updated_at FROM items`
 	args := []any{}
 	
-	if filter.Category != "" {
+	if category != "" {
 		query += ` WHERE category ILIKE $1`
-		args = append(args, filter.Category)
+		args = append(args, category)
 	}
 	
-	switch filter.SortBy {
+	switch sortBy {
 	case "price":
 		query += ` ORDER BY price ASC, id ASC`
 	case "-price":
@@ -147,15 +126,7 @@ func (r *ItemRepository) List(ctx context.Context, filter ListItemsFilter) ([]*m
 	}
 	return items, nil
 }
-
-type PatchItemParams struct {
-	ID       string
-	Name     *string
-	Category *string
-	Price    *float64
-	Stock    *int
-}
-func (r *ItemRepository) Patch(ctx context.Context, params PatchItemParams) (*models.Item, error) {
+func (r *ItemRepository) Patch(ctx context.Context, id string, name, category *string, price *float64, stock *int) (*models.Item, error) {
 	const query = `
 		UPDATE items
 		SET
@@ -179,11 +150,11 @@ func (r *ItemRepository) Patch(ctx context.Context, params PatchItemParams) (*mo
 	err := r.db.QueryRow(
 		ctx,
 		query,
-		params.ID,
-		params.Name,
-		params.Category,
-		params.Price,
-		params.Stock,
+		id,
+		name,
+		category,
+		price,
+		stock,
 	).Scan(
 		&item.ID,
 		&item.Name,

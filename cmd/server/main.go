@@ -42,7 +42,6 @@ func main() {
 	}
 	defer pool.Close()
 	
-	// Redis
 	redisClient, err := redis.NewClient(cfg.RedisAddr, cfg.RedisPassword, cfg.RedisDB)
 	if err != nil {
 		log.Fatalf("connect to redis: %v", err)

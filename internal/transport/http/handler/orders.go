@@ -1,8 +1,9 @@
 package handler
 
 import (
+	"checkout-api/internal/httputil"
 	"checkout-api/internal/services"
-	"checkout-api/pkg/httputil"
+	"checkout-api/internal/transport/http/middleware"
 	"errors"
 	"math/rand"
 	"net/http"
@@ -53,17 +54,15 @@ func paymentWithRetry(total float64) error {
 var errPaymentDeclined = errors.New("payment declined")
 
 func (h *OrderHandler) Create(w http.ResponseWriter, r *http.Request) {
-	var req createOrderRequest
-	
-	if err := httputil.DecodeJSON(r, &req); err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, "invalid JSON body")
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		httputil.WriteError(w, http.StatusUnauthorized, "user not authenticated")
 		return
 	}
-	
 	order, err := h.Service.CheckoutOrder(
 		r.Context(),
 		services.CheckoutInput{
-			UserID:         req.UserID,
+			UserID:         userID,
 			IdempotencyKey: r.Header.Get("Idempotency-Key"),
 			Payment:        paymentWithRetry,
 		},
@@ -89,12 +88,12 @@ func (h *OrderHandler) Get(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *OrderHandler) GetOrderHistoryByUserID(w http.ResponseWriter, r *http.Request) {
-	userID, err := parsePathUserID(r)
-	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		httputil.WriteError(w, http.StatusUnauthorized, "user not authenticated")
 		return
 	}
-	
 	orders, err := h.Service.GetOrderHistoryByUserID(
 		r.Context(),
 		userID,

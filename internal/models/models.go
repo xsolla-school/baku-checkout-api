@@ -1,6 +1,21 @@
 package models
 
 import "time"
+type User struct {
+	ID        int       `json:"id"`
+	Email     string    `json:"email"`
+	Password  []byte    `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+
+type RefreshToken struct {
+	Token     string    `json:"token"`
+	UserID    int       `json:"user_id"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
 
 type Item struct {
 	ID        string    `json:"id"`

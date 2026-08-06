@@ -10,13 +10,19 @@ import (
 	"checkout-api/internal/storage/postgres"
 )
 
+type OrderStore interface {
+	CheckoutOrder(ctx context.Context, userID int, idempotencyKey string, payFunc func(amount float64) error) (*models.Order, error)
+	GetByID(ctx context.Context, id string) (*models.Order, error)
+	ListByUserID(ctx context.Context, userID int) ([]*models.Order, error)
+	Cancel(ctx context.Context, id string) (*models.Order, error)
+}
 type PaymentHandler func(amount float64) error
 
 type OrderService struct {
-	repo *postgres.OrderRepository
+	repo OrderStore
 }
 
-func NewOrderService(repo *postgres.OrderRepository) *OrderService {
+func NewOrderService(repo OrderStore) *OrderService {
 	return &OrderService{repo: repo}
 }
 
@@ -31,7 +37,7 @@ func (s *OrderService) CheckoutOrder(ctx context.Context, input CheckoutInput) (
 		return nil, fmt.Errorf("%w: user id must be positive", ErrInvalidInput)
 	}
 	
-	order, err := s.repo.Checkout(
+	order, err := s.repo.CheckoutOrder(
 		ctx,
 		input.UserID,
 		strings.TrimSpace(input.IdempotencyKey),

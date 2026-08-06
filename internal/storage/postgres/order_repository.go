@@ -43,7 +43,7 @@ func (r *OrderRepository) GetByIdempotencyKey(ctx context.Context, key string) (
 	return r.GetByID(ctx, orderID)
 }
 
-func (r *OrderRepository) Checkout(ctx context.Context, userID int, idempotencyKey string, payFunc func(amount float64) error) (*models.Order, error) {
+func (r *OrderRepository) CheckoutOrder(ctx context.Context, userID int, idempotencyKey string, payFunc func(amount float64) error) (*models.Order, error) {
 	// 1. Thread-safe pre-check for idempotency key
 	if idempotencyKey != "" {
 		existing, err := r.GetByIdempotencyKey(ctx, idempotencyKey)

@@ -1,12 +1,13 @@
-package handler
+package middleware
 
 import (
-	"checkout-api/internal/jwt_validator"
+	"checkout-api/internal/auth"
+	"checkout-api/internal/services"
 	"encoding/json"
 	"errors"
 	"net/http"
 	
-	"checkout-api/internal/services"
+	"checkout-api/internal/httputil"
 )
 
 type AuthHandler struct {
@@ -22,22 +23,32 @@ type credentialsRequest struct {
 	Password string `json:"password"`
 }
 
+type refreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
 type authResponse struct {
-	Token string `json:"token"`
-	User  struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	User         struct {
 		ID    int    `json:"id"`
 		Email string `json:"email"`
 	} `json:"user"`
 }
 
+type refreshResponse struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+}
+
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	var req credentialsRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid request body")
+		httputil.WriteError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	
-	if err := jwt_validator.ValidateCredentials(jwt_validator.CredentialsInput{
+	if err := auth.ValidateCredentials(auth.CredentialsInput{
 		Email:    req.Email,
 		Password: req.Password,
 	}); err != nil {
@@ -45,33 +56,34 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	
-	token, user, err := h.authService.Register(r.Context(), req.Email, req.Password)
+	accessToken, refreshToken, user, err := h.authService.Register(r.Context(), req.Email, req.Password)
 	if err != nil {
 		if errors.Is(err, services.ErrEmailAlreadyExists) {
-			writeJSONError(w, http.StatusConflict, "email already registered")
+			httputil.WriteError(w, http.StatusConflict, "email already registered")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "could not register user")
+		httputil.WriteError(w, http.StatusInternalServerError, "could not register user")
 		return
 	}
 	
-	resp := authResponse{Token: token}
+	resp := authResponse{
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+	}
 	resp.User.ID = user.ID
 	resp.User.Email = user.Email
 	
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(resp)
+	 httputil.WriteJSON(w, http.StatusCreated, resp)
 }
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var req credentialsRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "invalid request body")
+		httputil.WriteError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	
-	if err := jwt_validator.ValidateCredentials(jwt_validator.CredentialsInput{
+	if err := auth.ValidateCredentials(auth.CredentialsInput{
 		Email:    req.Email,
 		Password: req.Password,
 	}); err != nil {
@@ -79,40 +91,79 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	
-	token, user, err := h.authService.Login(r.Context(), req.Email, req.Password)
+	accessToken, refreshToken, user, err := h.authService.Login(r.Context(), req.Email, req.Password)
 	if err != nil {
 		if errors.Is(err, services.ErrInvalidCredentials) {
-			writeJSONError(w, http.StatusUnauthorized, "invalid email or password")
+			httputil.WriteError(w, http.StatusUnauthorized, "invalid email or password")
 			return
 		}
-		writeJSONError(w, http.StatusInternalServerError, "could not log in")
+		httputil.WriteError(w, http.StatusInternalServerError, "could not log in")
 		return
 	}
 	
-	resp := authResponse{Token: token}
+	resp := authResponse{
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+	}
 	resp.User.ID = user.ID
 	resp.User.Email = user.Email
 	
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(resp)
+	httputil.WriteJSON(w, http.StatusOK, resp)
 }
 
-// --- shared response helpers (drop these if you already have equivalents
-// in your handler package — keeping them here so this file compiles standalone) ---
-
-func writeJSONError(w http.ResponseWriter, status int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{"error": message})
-}
-
-func writeValidationError(w http.ResponseWriter, err error) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusBadRequest)
-	if verrs, ok := err.(jwt_validator.Errors); ok {
-		json.NewEncoder(w).Encode(map[string]any{"errors": verrs})
+func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) {
+	var req refreshRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httputil.WriteError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+	
+	if req.RefreshToken == "" {
+		httputil.WriteError(w, http.StatusBadRequest, "refresh_token is required")
+		return
+	}
+	
+	accessToken, refreshToken, err := h.authService.RefreshTokens(r.Context(), req.RefreshToken)
+	if err != nil {
+		switch {
+		case errors.Is(err, services.ErrInvalidRefreshToken):
+			httputil.WriteError(w, http.StatusUnauthorized, "invalid refresh token")
+		case errors.Is(err, services.ErrRefreshTokenExpired):
+			httputil.WriteError(w, http.StatusUnauthorized, "refresh token expired")
+		default:
+			httputil.WriteError(w, http.StatusInternalServerError, "could not refresh tokens")
+		}
+		return
+	}
+	
+	httputil.WriteJSON(w, http.StatusOK, refreshResponse{
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+	})
+}
+
+func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		httputil.WriteError(w, http.StatusUnauthorized, "user not authenticated")
+		return
+	}
+	
+	if err := h.authService.RevokeAllUserTokens(r.Context(), userID); err != nil {
+		httputil.WriteError(w, http.StatusInternalServerError, "could not logout")
+		return
+	}
+	
+	w.WriteHeader(http.StatusNoContent)
+}
+
+
+
+func writeValidationError(w http.ResponseWriter, err error) {
+	var verrs auth.Errors
+	if errors.As(err, &verrs) {
+		httputil.WriteJSON(w, http.StatusBadRequest, map[string]any{"errors": verrs})
+		return
+	}
+	httputil.WriteError(w, http.StatusBadRequest, err.Error())
 }

@@ -1,8 +1,8 @@
 package handler
 
 import (
+	"checkout-api/internal/httputil"
 	"checkout-api/internal/services"
-	"checkout-api/pkg/httputil"
 	"errors"
 	"log"
 	"net/http"

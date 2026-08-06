@@ -9,11 +9,18 @@ import (
 	"strings"
 )
 
+type CartStore interface {
+	GetByUserID(ctx context.Context, userID int) (*models.Cart, error)
+	AddOrUpdateItem(ctx context.Context, userID int, itemID string, quantity int) (*models.Cart, error)
+	RemoveItem(ctx context.Context, userID int, itemID string) (*models.Cart, error)
+	UpdateItemQuantity(ctx context.Context, userID int, itemID string, quantity int) (*models.Cart, error)
+	ClearCart(ctx context.Context, userID int) error
+}
 type CartService struct {
-	repo *postgres.CartRepository
+	repo CartStore
 }
 
-func NewCartService(repo *postgres.CartRepository) *CartService {
+func NewCartService(repo CartStore) *CartService {
 	return &CartService{repo: repo}
 }
 
@@ -103,11 +110,11 @@ func (s *CartService) UpdateCartItem(
 		return nil, fmt.Errorf("%w: quantity must be greater than zero", ErrInvalidInput)
 	}
 	
-	cart, err := s.repo.UpdateItemQuantity(ctx, postgres.UpdateCartItemParams{
-		UserID:   input.UserID,
-		ItemID:   strings.TrimSpace(input.ItemID),
-		Quantity: input.Quantity,
-	})
+	cart, err := s.repo.UpdateItemQuantity(ctx,
+		input.UserID,
+		strings.TrimSpace(input.ItemID),
+		input.Quantity,
+	)
 	if err != nil {
 		switch {
 		case errors.Is(err, postgres.ErrItemNotFound):

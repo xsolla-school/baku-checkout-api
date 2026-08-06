@@ -1,10 +1,10 @@
 package handler
 
 import (
+	"checkout-api/internal/httputil"
 	"checkout-api/internal/services"
-	"checkout-api/pkg/httputil"
+	"checkout-api/internal/transport/http/middleware"
 	"net/http"
-	"strconv"
 )
 
 type CartHandler struct {
@@ -18,14 +18,18 @@ func NewCartHandler(s *services.CartService) *CartHandler {
 }
 
 type addCartItemRequest struct {
-	UserID   int    `json:"user_id"`
 	ItemID   string `json:"item_id"`
 	Quantity int    `json:"quantity"`
 }
 
 func (h *CartHandler) AddCartItem(w http.ResponseWriter, r *http.Request) {
-	var req addCartItemRequest
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		httputil.WriteError(w, http.StatusUnauthorized, "user not authenticated")
+		return
+	}
 	
+	var req addCartItemRequest
 	if err := httputil.DecodeJSON(r, &req); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, "invalid JSON body")
 		return
@@ -33,7 +37,7 @@ func (h *CartHandler) AddCartItem(w http.ResponseWriter, r *http.Request) {
 	
 	cart, err := h.Service.AddCartItem(
 		r.Context(),
-		req.UserID,
+		userID,
 		req.ItemID,
 		req.Quantity,
 	)
@@ -46,9 +50,9 @@ func (h *CartHandler) AddCartItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *CartHandler) GetCart(w http.ResponseWriter, r *http.Request) {
-	userID, err := parseUserIDQuery(r)
-	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		httputil.WriteError(w, http.StatusUnauthorized, "user not authenticated")
 		return
 	}
 	
@@ -62,13 +66,17 @@ func (h *CartHandler) GetCart(w http.ResponseWriter, r *http.Request) {
 }
 
 type patchCartItemRequest struct {
-	UserID   int `json:"user_id"`
 	Quantity int `json:"quantity"`
 }
 
 func (h *CartHandler) PatchItem(w http.ResponseWriter, r *http.Request) {
-	var req patchCartItemRequest
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		httputil.WriteError(w, http.StatusUnauthorized, "user not authenticated")
+		return
+	}
 	
+	var req patchCartItemRequest
 	if err := httputil.DecodeJSON(r, &req); err != nil {
 		httputil.WriteError(w, http.StatusBadRequest, "invalid JSON body")
 		return
@@ -77,7 +85,7 @@ func (h *CartHandler) PatchItem(w http.ResponseWriter, r *http.Request) {
 	cart, err := h.Service.UpdateCartItem(
 		r.Context(),
 		services.UpdateCartItemInput{
-			UserID:   req.UserID,
+			UserID:   userID,
 			ItemID:   r.PathValue("id"),
 			Quantity: req.Quantity,
 		},
@@ -91,9 +99,9 @@ func (h *CartHandler) PatchItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *CartHandler) DeleteItem(w http.ResponseWriter, r *http.Request) {
-	userID, err := parseUserIDQuery(r)
-	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		httputil.WriteError(w, http.StatusUnauthorized, "user not authenticated")
 		return
 	}
 	
@@ -109,10 +117,11 @@ func (h *CartHandler) DeleteItem(w http.ResponseWriter, r *http.Request) {
 	
 	httputil.WriteJSON(w, http.StatusOK, cart)
 }
+
 func (h *CartHandler) ClearCart(w http.ResponseWriter, r *http.Request) {
-	userID, err := parseUserIDQuery(r)
-	if err != nil {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	userID, ok := middleware.UserIDFromContext(r.Context())
+	if !ok {
+		httputil.WriteError(w, http.StatusUnauthorized, "user not authenticated")
 		return
 	}
 	
@@ -123,19 +132,6 @@ func (h *CartHandler) ClearCart(w http.ResponseWriter, r *http.Request) {
 	
 	w.WriteHeader(http.StatusNoContent)
 }
-
-func parseUserIDQuery(r *http.Request) (int, error) {
-	raw := r.URL.Query().Get("user_id")
-	if raw == "" {
-		return 0, errUserIDRequired
-	}
-	id, err := strconv.Atoi(raw)
-	if err != nil || id <= 0 {
-		return 0, errUserIDInvalid
-	}
-	return id, nil
-}
-
 var (
 	errUserIDRequired = simpleErr("user_id query parameter is required")
 	errUserIDInvalid  = simpleErr("user_id must be a positive integer")

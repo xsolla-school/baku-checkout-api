@@ -1,14 +1,13 @@
-package test
+package handler
 
 import (
-	"checkout-api/internal/transport/http/handler"
 	"net/http"
 )
 
 func newCartMux() *http.ServeMux {
-	s := handler.newTestStore()
+	s := newTestStore()
 	
-	h := handler.NewCartHandler(s)
+	h := NewCartHandler(s)
 	
 	mux := http.NewServeMux()
 	
