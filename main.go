@@ -29,7 +29,7 @@ func main() {
 
 	//itemStore := store.NewStore()
 	//handler := handlers.NewHandler(itemStore)
-	http.HandleFunc("/user/cart",
+	http.HandleFunc("/users/cart",
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodGet:
@@ -43,11 +43,10 @@ func main() {
 	http.HandleFunc("/signup", handler.Signup)
 	http.HandleFunc("/items", handler.GetItems)
 	http.HandleFunc("/items/", handler.GetItemById)
-	http.HandleFunc("/user/orders", handler.CreateOrder)
+	http.HandleFunc("/users/orders", handler.CreateOrder)
 	http.HandleFunc("/users/{id}/orders", handler.GetOrdersByUserId)
-	//http.HandleFunc("/signup",)
-	//TODO: created-time for orders
-	http.HandleFunc("/user/cart/items/{id}",
+	//(created_time for order was added)
+	http.HandleFunc("/users/cart/items/{id}",
 		func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodPatch:
