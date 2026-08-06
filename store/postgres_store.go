@@ -158,7 +158,6 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, idempotencyKey string, 
 		return nil, false, fmt.Errorf("failed to insert order: %w", err)
 	}
 
-	+
 	// RACE CONDITION TEST START (SHOULD NORMALLY BE COMMENTED)
 	getStockQueryRace := `SELECT stock FROM items WHERE id = $1 FOR UPDATE;` // add/remove FOR UPDATE
 	decreaseStockQueryRace := `UPDATE items SET stock = $1 WHERE id = $2;`
