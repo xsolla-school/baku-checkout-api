@@ -7,15 +7,27 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+
+	"checkout-api/middleware"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
 )
 
 func main() {
+	// load env vars here
+	_ = godotenv.Load()
+
 	ctx := context.Background()
 
+	dbConnString := os.Getenv("DB_CONN_STRING")
+	if dbConnString == "" {
+		dbConnString = "postgresql://postgres:postgres@localhost:5432/postgres"
+	}
+
 	// switched to pgxpool for connection pooling and better performance, it returns *pgxpool.Pool
-	conn, err := pgxpool.New(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	conn, err := pgxpool.New(ctx, dbConnString)
 	if err != nil {
 		panic(err)
 	}
@@ -30,12 +42,15 @@ func main() {
 	handler := handlers.NewHandler(postgresStore)
 	http.HandleFunc("/items", handler.GetItems)
 	http.HandleFunc("/items/", handler.GetItemByID)
-	http.HandleFunc("/orders", handler.CreateOrder)
+	http.HandleFunc("/orders", middleware.JWTAuth(handler.CreateOrder))
 	http.HandleFunc("/users/", handler.GetUserOrders)
 
 	http.HandleFunc("/signup", handler.SignUpUser)
+	http.HandleFunc("/login", handler.LoginUser)
+	http.HandleFunc("/token", handler.RefreshToken)
+
 	// handles POST /cart and GET /cart
-	http.HandleFunc("/cart", func(responseWriter http.ResponseWriter, httpRequest *http.Request) {
+	http.HandleFunc("/cart", middleware.JWTAuth(func(responseWriter http.ResponseWriter, httpRequest *http.Request) {
 		switch httpRequest.Method {
 		case http.MethodPost:
 			handler.CreateUserCartandAddItems(responseWriter, httpRequest)
@@ -44,11 +59,11 @@ func main() {
 		default:
 			http.Error(responseWriter, "Method not allowed", http.StatusMethodNotAllowed)
 		}
-	})
-	http.HandleFunc("/cart/users/", handler.GetUserCart)
+	}))
+	http.HandleFunc("/cart/users/", middleware.JWTAuth(handler.GetUserCart))
 
 	// handles PATCH /user/cart/items/{id} and DELETE /user/cart/items/{id}
-	http.HandleFunc("/user/cart/items/", func(responseWriter http.ResponseWriter, httpRequest *http.Request) {
+	http.HandleFunc("/user/cart/items/", middleware.JWTAuth(func(responseWriter http.ResponseWriter, httpRequest *http.Request) {
 		switch httpRequest.Method {
 		case http.MethodPatch:
 			handler.UpdateCartItemQuantity(responseWriter, httpRequest)
@@ -57,9 +72,9 @@ func main() {
 		default:
 			http.Error(responseWriter, "Method not allowed", http.StatusMethodNotAllowed)
 		}
-	})
+	}))
 
-	http.HandleFunc("/user/orders", handler.CreateUserOrder)
+	http.HandleFunc("/user/orders", middleware.JWTAuth(handler.CreateUserOrder))
 
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

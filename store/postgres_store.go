@@ -361,3 +361,35 @@ func (s *PostgresStore) PlaceOrder(ctx context.Context, userID int, itemID int, 
 
 	return nil
 }
+
+func (s *PostgresStore) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
+	var user models.User
+	query := `SELECT id, username, password_hash, created_at FROM users WHERE username = $1`
+	err := s.pool.QueryRow(ctx, query, username).Scan(&user.ID, &user.Username, &user.PasswordHash, &user.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+func (s *PostgresStore) CreateRefreshToken(ctx context.Context, token *models.RefreshToken) error {
+	query := `INSERT INTO refresh_tokens (token, user_id, expires_at, revoked) VALUES ($1, $2, $3, $4)`
+	_, err := s.pool.Exec(ctx, query, token.Token, token.UserID, token.ExpiresAt, token.Revoked)
+	return err
+}
+
+func (s *PostgresStore) GetRefreshToken(ctx context.Context, token string) (*models.RefreshToken, error) {
+	var rt models.RefreshToken
+	query := `SELECT token, user_id, expires_at, revoked FROM refresh_tokens WHERE token = $1`
+	err := s.pool.QueryRow(ctx, query, token).Scan(&rt.Token, &rt.UserID, &rt.ExpiresAt, &rt.Revoked)
+	if err != nil {
+		return nil, err
+	}
+	return &rt, nil
+}
+
+func (s *PostgresStore) RevokeRefreshToken(ctx context.Context, token string) error {
+	query := `UPDATE refresh_tokens SET revoked = true WHERE token = $1`
+	_, err := s.pool.Exec(ctx, query, token)
+	return err
+}

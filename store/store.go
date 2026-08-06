@@ -474,3 +474,19 @@ func (store *Store) CreateUser(ctx context.Context, username string, passwordHas
 	}, nil
 }
 
+func (store *Store) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
+	return nil, errors.New("not implemented in memory store")
+}
+
+func (store *Store) CreateRefreshToken(ctx context.Context, token *models.RefreshToken) error {
+	return errors.New("not implemented in memory store")
+}
+
+func (store *Store) GetRefreshToken(ctx context.Context, token string) (*models.RefreshToken, error) {
+	return nil, errors.New("not implemented in memory store")
+}
+
+func (store *Store) RevokeRefreshToken(ctx context.Context, token string) error {
+	return errors.New("not implemented in memory store")
+}
+

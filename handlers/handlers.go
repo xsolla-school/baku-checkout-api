@@ -3,15 +3,21 @@ package handlers
 import (
 	"checkout-api/models"
 	"context"
+	crand "crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math/rand"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Implement HTTP handlers:
@@ -33,6 +39,10 @@ type ItemStore interface {
 	ReserveIdempotencyRecord(key string, requestBody []byte, idempotencyCacheDuration time.Duration) (*models.IdempotencyRecord, string)
 	CompleteIdempotencyRecord(record *models.IdempotencyRecord, statusCode int, contentType string, responseBody []byte)
 	CreateUser(ctx context.Context, username string, passwordHash string) (*models.User, error)
+	GetUserByUsername(ctx context.Context, username string) (*models.User, error)
+	CreateRefreshToken(ctx context.Context, token *models.RefreshToken) error
+	GetRefreshToken(ctx context.Context, token string) (*models.RefreshToken, error)
+	RevokeRefreshToken(ctx context.Context, token string) error
 }
 
 type Handler struct {
@@ -54,10 +64,12 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	if req.UserID <= 0 {
-		http.Error(writer, "invalid user id", http.StatusBadRequest)
+	userID, ok := request.Context().Value("user_id").(int)
+	if !ok || userID <= 0 {
+		http.Error(writer, "unauthorized, who even are you?", http.StatusUnauthorized)
 		return
 	}
+	req.UserID = userID // override with token's user id, no spoofing allowed!
 
 	if len(req.ItemIDs) == 0 {
 		http.Error(writer, "no items provided", http.StatusBadRequest)
@@ -293,10 +305,12 @@ func (handler *Handler) CreateUserCartandAddItems(writer http.ResponseWriter, re
 		return
 	}
 
-	if req.UserID <= 0 {
-		http.Error(writer, "invalid user id", http.StatusBadRequest)
+	userID, ok := request.Context().Value("user_id").(int)
+	if !ok || userID <= 0 {
+		http.Error(writer, "unauthorized, nope", http.StatusUnauthorized)
 		return
 	}
+	req.UserID = userID // force token's user id
 
 	if len(req.ItemIDs) == 0 {
 		http.Error(writer, "empty cart cannot be created", http.StatusBadRequest)
@@ -346,19 +360,9 @@ func (handler *Handler) GetUserCart(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	userIDStr := request.URL.Query().Get("user_id")
-	if userIDStr == "" && strings.HasPrefix(request.URL.Path, "/cart/users/") {
-		userIDStr = strings.TrimPrefix(request.URL.Path, "/cart/users/")
-	}
-
-	if userIDStr == "" {
-		http.Error(writer, "user_id is required", http.StatusBadRequest)
-		return
-	}
-
-	userID, err := strconv.Atoi(userIDStr)
-	if err != nil || userID <= 0 {
-		http.Error(writer, "invalid user id", http.StatusBadRequest)
+	userID, ok := request.Context().Value("user_id").(int)
+	if !ok || userID <= 0 {
+		http.Error(writer, "unauthorized, who are u", http.StatusUnauthorized)
 		return
 	}
 
@@ -404,10 +408,12 @@ func (handler *Handler) UpdateCartItemQuantity(responseWriter http.ResponseWrite
 		return
 	}
 
-	if requestBody.UserID <= 0 {
-		http.Error(responseWriter, "invalid user id", http.StatusBadRequest)
+	userID, ok := request.Context().Value("user_id").(int)
+	if !ok || userID <= 0 {
+		http.Error(responseWriter, "unauthorized, nope", http.StatusUnauthorized)
 		return
 	}
+	requestBody.UserID = userID // force token's user id
 
 	// quantity < 0 is invalid
 	if requestBody.Quantity < 0 {
@@ -450,10 +456,12 @@ func (handler *Handler) DeleteCartItem(responseWriter http.ResponseWriter, reque
 		return
 	}
 
-	if requestBody.UserID <= 0 {
-		http.Error(responseWriter, "invalid user id", http.StatusBadRequest)
+	userID, ok := request.Context().Value("user_id").(int)
+	if !ok || userID <= 0 {
+		http.Error(responseWriter, "unauthorized, bye", http.StatusUnauthorized)
 		return
 	}
+	requestBody.UserID = userID // force token's user id
 
 	_, _, deleteError := handler.itemStore.DeleteCartItem(requestBody.UserID, itemID)
 	if deleteError != nil {
@@ -495,6 +503,13 @@ func (handler *Handler) CreateUserOrder(responseWriter http.ResponseWriter, requ
 		http.Error(responseWriter, "Invalid JSON request body", http.StatusBadRequest)
 		return
 	}
+
+	userID, ok := request.Context().Value("user_id").(int)
+	if !ok || userID <= 0 {
+		http.Error(responseWriter, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	requestPayload.UserID = userID // lock it down
 
 	// reserve our spot before payment starts, so the same key cannot make two orders
 	idempotencyRecord, idempotencyState := handler.itemStore.ReserveIdempotencyRecord(idempotencyHeaderValue, requestBodyBytes, 24*time.Hour)
@@ -593,8 +608,13 @@ func (handler *Handler) SignUpUser(responseWriter http.ResponseWriter, httpReque
 		return
 	}
 
-	//simple password hashing
-	passwordHash := signUpRequest.Password
+	// we use bcrypt now cuz we secure
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(signUpRequest.Password), bcrypt.DefaultCost)
+	if err != nil {
+		http.Error(responseWriter, "failed to hash password, whatever", http.StatusInternalServerError)
+		return
+	}
+	passwordHash := string(hashedPassword)
 
 	user, err := handler.itemStore.CreateUser(httpRequest.Context(), signUpRequest.Username, passwordHash)
 	if err != nil {
@@ -605,4 +625,132 @@ func (handler *Handler) SignUpUser(responseWriter http.ResponseWriter, httpReque
 	responseWriter.Header().Set("Content-Type", "application/json")
 	responseWriter.WriteHeader(http.StatusCreated)
 	json.NewEncoder(responseWriter).Encode(user)
+}
+
+// helper to make some random bytes
+func generateRandomToken() string {
+	b := make([]byte, 32)
+	crand.Read(b)
+	return base64.URLEncoding.EncodeToString(b)
+}
+
+// login user and give them some tokens
+func (handler *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req models.LoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request body", http.StatusBadRequest)
+		return
+	}
+
+	user, err := handler.itemStore.GetUserByUsername(r.Context(), req.Username)
+	if err != nil {
+		http.Error(w, "invalid credentials", http.StatusUnauthorized)
+		return
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
+		http.Error(w, "invalid credentials", http.StatusUnauthorized)
+		return
+	}
+
+	// make jwt
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"user_id": user.ID,
+		"exp":     time.Now().Add(15 * time.Minute).Unix(),
+	})
+
+	secret := os.Getenv("JWT_SECRET")
+	if secret == "" {
+		secret = "supersecretjwtkeythatshouldbechangedinprod" // fallback
+	}
+
+	tokenString, err := token.SignedString([]byte(secret))
+	if err != nil {
+		http.Error(w, "failed to create token", http.StatusInternalServerError)
+		return
+	}
+
+	// make refresh token
+	refreshToken := generateRandomToken()
+	rtModel := &models.RefreshToken{
+		Token:     refreshToken,
+		UserID:    user.ID,
+		ExpiresAt: time.Now().Add(7 * 24 * time.Hour),
+		Revoked:   false,
+	}
+
+	if err := handler.itemStore.CreateRefreshToken(r.Context(), rtModel); err != nil {
+		http.Error(w, "failed to save refresh token", http.StatusInternalServerError)
+		return
+	}
+
+	writeJson(w, http.StatusOK, map[string]string{
+		"access_token":  tokenString,
+		"refresh_token": refreshToken,
+	})
+}
+
+// get new token using refresh token via header (required!)
+func (handler *Handler) RefreshToken(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	authHeader := r.Header.Get("Authorization")
+	if authHeader == "" || !strings.HasPrefix(authHeader, "Bearer ") {
+		http.Error(w, "missing or invalid auth header", http.StatusUnauthorized)
+		return
+	}
+	oldToken := strings.TrimPrefix(authHeader, "Bearer ")
+
+	rt, err := handler.itemStore.GetRefreshToken(r.Context(), oldToken)
+	if err != nil || rt.Revoked || time.Now().After(rt.ExpiresAt) {
+		http.Error(w, "invalid or expired refresh token", http.StatusUnauthorized)
+		return
+	}
+
+	// revoke old
+	handler.itemStore.RevokeRefreshToken(r.Context(), oldToken)
+
+	// make new access token
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"user_id": rt.UserID,
+		"exp":     time.Now().Add(15 * time.Minute).Unix(),
+	})
+
+	secret := os.Getenv("JWT_SECRET")
+	if secret == "" {
+		secret = "supersecretjwtkeythatshouldbechangedinprod"
+	}
+
+	tokenString, err := token.SignedString([]byte(secret))
+	if err != nil {
+		http.Error(w, "failed to create token", http.StatusInternalServerError)
+		return
+	}
+
+	// make new refresh token
+	newRefreshToken := generateRandomToken()
+	newRtModel := &models.RefreshToken{
+		Token:     newRefreshToken,
+		UserID:    rt.UserID,
+		ExpiresAt: time.Now().Add(7 * 24 * time.Hour),
+		Revoked:   false,
+	}
+
+	if err := handler.itemStore.CreateRefreshToken(r.Context(), newRtModel); err != nil {
+		http.Error(w, "failed to save new refresh token", http.StatusInternalServerError)
+		return
+	}
+
+	writeJson(w, http.StatusOK, map[string]string{
+		"access_token":  tokenString,
+		"refresh_token": newRefreshToken,
+	})
 }
