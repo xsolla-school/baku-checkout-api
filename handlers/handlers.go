@@ -32,13 +32,15 @@ type ItemStore interface {
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
 	store            ItemStore
+	redis            *store.RedisStore
 	idempotencyCache map[string]*IdempotencyRecord
 }
 
 // NewHandler creates a Handler with the given store.
-func NewHandler(s ItemStore) *Handler {
+func NewHandler(s ItemStore, redis *store.RedisStore) *Handler {
 	return &Handler{
 		store:            s,
+		redis:            redis,
 		idempotencyCache: make(map[string]*IdempotencyRecord),
 	}
 }
@@ -92,6 +94,13 @@ type GetUserCartRequest struct {
 
 type CreateOrderFromCartRequest struct {
 	UserID int `json:"user_id"`
+}
+
+type RedisCreateItemRequest struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Price       int    `json:"price"`
+	Stock       int    `json:"stock"`
 }
 
 type IdempotencyRecord struct {
@@ -567,6 +576,141 @@ func (h *Handler) TestRaceCondition(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+func (h *Handler) RedisCreateItem(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, fmt.Errorf("method not allowed"))
+		return
+	}
+
+	var req RedisCreateItemRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid request body"))
+		return
+	}
+
+	item := &models.Item{
+		Name:        req.Name,
+		Description: req.Description,
+		Price:       req.Price,
+		Stock:       req.Stock,
+	}
+	if err := h.redis.CreateItem(r.Context(), item); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("internal server error"))
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, item)
+}
+
+func (h *Handler) RedisUpdateItem(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPatch {
+		writeError(w, http.StatusMethodNotAllowed, fmt.Errorf("method not allowed"))
+		return
+	}
+
+	pathParts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(pathParts) != 3 || pathParts[0] != "redis" || pathParts[1] != "items" {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid path"))
+		return
+	}
+
+	itemID, err := strconv.Atoi(pathParts[2])
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid item ID"))
+		return
+	}
+
+	name := r.URL.Query().Get("name")
+	description := r.URL.Query().Get("description")
+	priceStr := r.URL.Query().Get("price")
+	stockStr := r.URL.Query().Get("stock")
+
+	existing, err := h.redis.GetItem(r.Context(), itemID)
+	if err != nil {
+		if errors.Is(err, store.ErrItemNotFound) {
+			writeError(w, http.StatusNotFound, fmt.Errorf("item %d not found", itemID))
+			return
+		}
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("internal server error"))
+		return
+	}
+
+	if name != "" {
+		existing.Name = name
+	}
+	if description != "" {
+		existing.Description = description
+	}
+	if priceStr != "" {
+		price, err := strconv.Atoi(priceStr)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid price"))
+			return
+		}
+		existing.Price = price
+	}
+	if stockStr != "" {
+		stock, err := strconv.Atoi(stockStr)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("invalid stock"))
+			return
+		}
+		existing.Stock = stock
+	}
+
+	if err := h.redis.UpdateItem(r.Context(), existing); err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("internal server error"))
+		return
+	}
+
+	writeJSON(w, http.StatusOK, existing)
+}
+
+func (h *Handler) RedisDeleteItem(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodDelete {
+		writeError(w, http.StatusMethodNotAllowed, fmt.Errorf("method not allowed"))
+		return
+	}
+
+	pathParts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if len(pathParts) != 3 || pathParts[0] != "redis" || pathParts[1] != "items" {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid path"))
+		return
+	}
+
+	itemID, err := strconv.Atoi(pathParts[2])
+	if err != nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("invalid item ID"))
+		return
+	}
+
+	if err := h.redis.DeleteItem(r.Context(), itemID); err != nil {
+		if errors.Is(err, store.ErrItemNotFound) {
+			writeError(w, http.StatusNotFound, fmt.Errorf("item %d not found", itemID))
+			return
+		}
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("internal server error"))
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) RedisGetItems(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, fmt.Errorf("method not allowed"))
+		return
+	}
+
+	items, err := h.redis.ListItems(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("internal server error"))
+		return
+	}
+
+	writeJSON(w, http.StatusOK, items)
 }
 
 // writeJSON encodes v as JSON and writes it to the response.
