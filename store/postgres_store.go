@@ -14,9 +14,6 @@ import (
 // ErrUserExists is returned when a username is already registered.
 var ErrUserExists = errors.New("user already exists")
 
-// ErrUserNotFound is returned when no user matches the given username.
-var ErrUserNotFound = errors.New("user not found")
-
 type PostgresStore struct {
 	db *pgxpool.Pool
 }
@@ -52,11 +49,9 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 }
 
 func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, error) {
-	row := s.db.QueryRow(ctx,
-		"SELECT id, name, description, price, stock, created_at, updated_at FROM items WHERE id = $1", id)
-
 	var item models.Item
-	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt, &item.UpdatedAt)
+	err := s.db.QueryRow(ctx, "SELECT id, name, description, price, stock, created_at, updated_at FROM items WHERE id = $1",
+		id).Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt, &item.UpdatedAt)
 	if err == pgx.ErrNoRows {
 		return nil, nil
 	}
@@ -135,6 +130,7 @@ func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) e
 		return fmt.Errorf("failed to create cart: %w", err)
 	}
 
+	// insert the values in the bridge table (many-to-many)
 	for _, item := range cart.Items {
 		if _, err := tx.Exec(ctx,
 			"INSERT INTO cart_items (user_id, item_id, price, quantity) VALUES ($1, $2, $3, $4)",
@@ -276,7 +272,7 @@ func (s *PostgresStore) GetUserByUsername(ctx context.Context, username string) 
 		username).
 		Scan(&user.ID, &user.Username, &user.Password, &user.CreatedAt)
 	if err == pgx.ErrNoRows {
-		return nil, ErrUserNotFound
+		return nil, errors.New("user not found")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to query user: %w", err)

@@ -95,6 +95,7 @@ func (s *RedisStore) GetCachedItem(ctx context.Context, id int) (*models.Item, e
 
 func (s *RedisStore) GetCachedCart(ctx context.Context, userID int) (*models.Cart, error) {
 	data, err := s.client.Get(ctx, cartCacheKey(userID)).Bytes()
+	// redis.Nil when the key doesn't exist
 	if err == redis.Nil {
 		return nil, nil
 	}

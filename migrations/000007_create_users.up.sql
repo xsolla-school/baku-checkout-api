@@ -7,6 +7,6 @@ CREATE TABLE users (
   created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
-CREATE UNIQUE INDEX idx_users_username ON users (username);
+CREATE UNIQUE INDEX idx_users_username ON users (username); -- automatically makes username value unique
 
 COMMIT;

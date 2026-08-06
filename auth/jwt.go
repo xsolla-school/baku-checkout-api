@@ -10,11 +10,9 @@ import (
 
 const AccessTokenTTL = 15 * time.Minute
 
-var ErrInvalidToken = errors.New("invalid access token")
-
 type accessClaims struct {
-	UserID int `json:"sub"`
-	jwt.RegisteredClaims // iat, exp, sub, jti, etc... (struct embedding)
+	UserID               int `json:"sub"`
+	jwt.RegisteredClaims     // iat, exp, sub, jti, etc... (struct embedding)
 }
 
 func SignAccessToken(userID int) (string, error) {
@@ -41,10 +39,10 @@ func ParseAccessToken(tokenString string) (int, error) {
 		return []byte(secret), nil
 	})
 	if err != nil {
-		return 0, ErrInvalidToken
+		return 0, errors.New("invalid access token")
 	}
 	if !token.Valid {
-		return 0, ErrInvalidToken
+		return 0, errors.New("invalid access token")
 	}
 
 	return claims.UserID, nil

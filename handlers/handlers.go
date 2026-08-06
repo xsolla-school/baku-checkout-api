@@ -117,7 +117,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		orderItems = append(orderItems, models.LineItem{
 			ItemID:   item.ItemID,
 			Quantity: item.Quantity,
-			Price:    storeItem.Price,
+			Price:    storeItem.Price, // storeItem because it comes from backend/db not the client
 		})
 	}
 
@@ -131,11 +131,11 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusInternalServerError, nil)
 		return
 	}
-	if h.redis != nil {
-		if err := h.redis.InvalidateCart(r.Context(), userID); err != nil {
-			fmt.Printf("failed to invalidate cart cache: %v", err)
-		}
+
+	if err := h.redis.InvalidateCart(r.Context(), userID); err != nil {
+		fmt.Printf("failed to invalidate cart cache: %v", err)
 	}
+
 	writeJSON(w, http.StatusCreated, userCart)
 }
 
@@ -175,10 +175,8 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.redis != nil {
-		if err := h.redis.InvalidateCart(r.Context(), userID); err != nil {
-			fmt.Printf("failed to invalidate cart cache: %v", err)
-		}
+	if err := h.redis.InvalidateCart(r.Context(), userID); err != nil {
+		fmt.Printf("failed to invalidate cart cache: %v", err)
 	}
 
 	cart, err := h.store.GetUserCart(r.Context(), userID)
@@ -214,10 +212,8 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.redis != nil {
-		if err := h.redis.InvalidateCart(r.Context(), userID); err != nil {
-			fmt.Printf("failed to invalidate cart cache: %v", err)
-		}
+	if err := h.redis.InvalidateCart(r.Context(), userID); err != nil {
+		fmt.Printf("failed to invalidate cart cache: %v", err)
 	}
 
 	cart, err := h.store.GetUserCart(r.Context(), userID)
@@ -242,12 +238,9 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userID := r.Context().Value("userID").(int)
-
-	if h.redis != nil {
-		if cart, err := h.redis.GetCachedCart(r.Context(), userID); err == nil && cart != nil {
-			writeJSON(w, http.StatusOK, cart)
-			return
-		}
+	if cart, err := h.redis.GetCachedCart(r.Context(), userID); err == nil && cart != nil {
+		writeJSON(w, http.StatusOK, cart)
+		return
 	}
 
 	cart, err := h.store.GetUserCart(r.Context(), userID)
@@ -265,10 +258,8 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.redis != nil {
-		if err := h.redis.CacheCart(r.Context(), cart, cacheTTL); err != nil {
-			fmt.Printf("failed to cache cart: %v", err)
-		}
+	if err := h.redis.CacheCart(r.Context(), cart, cacheTTL); err != nil {
+		fmt.Printf("failed to cache cart: %v", err)
 	}
 
 	writeJSON(w, http.StatusOK, cart)
@@ -350,10 +341,9 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusInternalServerError, nil)
 			return
 		}
-		if h.redis != nil {
-			if err := h.redis.InvalidateCart(r.Context(), userID); err != nil {
-				fmt.Printf("failed to invalidate cart cache: %v", err)
-			}
+
+		if err := h.redis.InvalidateCart(r.Context(), userID); err != nil {
+			fmt.Printf("failed to invalidate cart cache: %v", err)
 		}
 	}
 
@@ -390,11 +380,9 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.redis != nil {
-		if items, err := h.redis.GetCachedItems(r.Context()); err == nil && items != nil {
-			writeJSON(w, http.StatusOK, items)
-			return
-		}
+	if items, err := h.redis.GetCachedItems(r.Context()); err == nil && items != nil {
+		writeJSON(w, http.StatusOK, items)
+		return
 	}
 
 	items, err := h.store.GetItems(r.Context())
@@ -404,10 +392,8 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.redis != nil {
-		if err := h.redis.CacheItems(r.Context(), items, cacheTTL); err != nil {
-			fmt.Printf("failed to cache items: %v", err)
-		}
+	if err := h.redis.CacheItems(r.Context(), items, cacheTTL); err != nil {
+		fmt.Printf("failed to cache items: %v", err)
 	}
 
 	// return  200 to client
@@ -428,11 +414,9 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.redis != nil {
-		if item, err := h.redis.GetCachedItem(r.Context(), id); err == nil && item != nil {
-			writeJSON(w, http.StatusOK, item)
-			return
-		}
+	if item, err := h.redis.GetCachedItem(r.Context(), id); err == nil && item != nil {
+		writeJSON(w, http.StatusOK, item)
+		return
 	}
 
 	item, err := h.store.GetItem(r.Context(), id)
@@ -445,10 +429,8 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if h.redis != nil {
-		if err := h.redis.CacheItem(r.Context(), item, cacheTTL); err != nil {
-			fmt.Printf("failed to cache item: %v", err)
-		}
+	if err := h.redis.CacheItem(r.Context(), item, cacheTTL); err != nil {
+		fmt.Printf("failed to cache item: %v", err)
 	}
 
 	writeJSON(w, http.StatusOK, item)
@@ -532,6 +514,7 @@ func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "username and password are required", http.StatusBadRequest)
 		return
 	}
+
 	if req.Password != req.ConfirmPassword {
 		http.Error(w, "passwords do not match", http.StatusBadRequest)
 		return
@@ -545,6 +528,7 @@ func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
 
 	user, err := h.store.CreateUser(r.Context(), req.Username, string(hash))
 	if err != nil {
+		// error sentinel
 		if errors.Is(err, store.ErrUserExists) {
 			http.Error(w, "username already taken", http.StatusConflict)
 			return
@@ -553,7 +537,7 @@ func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusCreated, user)
+	h.writeTokenResponse(w, r.Context(), user.ID, http.StatusCreated)
 }
 
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
@@ -582,7 +566,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.writeTokenResponse(w, r.Context(), user.ID)
+	h.writeTokenResponse(w, r.Context(), user.ID, http.StatusOK)
 }
 
 func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
@@ -614,15 +598,10 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.writeTokenResponse(w, r.Context(), userID)
+	h.writeTokenResponse(w, r.Context(), userID, http.StatusOK)
 }
 
-func (h *Handler) writeTokenResponse(w http.ResponseWriter, ctx context.Context, userID int) {
-	if h.redis == nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
-		return
-	}
-
+func (h *Handler) writeTokenResponse(w http.ResponseWriter, ctx context.Context, userID int, status int) {
 	accessToken, err := auth.SignAccessToken(userID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, nil)

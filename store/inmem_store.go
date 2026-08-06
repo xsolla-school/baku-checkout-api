@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"checkout-api/models"
@@ -163,5 +164,5 @@ func (s *InMemStore) GetUserByUsername(_ context.Context, username string) (*mod
 	if user, ok := s.users[username]; ok {
 		return user, nil
 	}
-	return nil, ErrUserNotFound
+	return nil, errors.New("user not found")
 }
