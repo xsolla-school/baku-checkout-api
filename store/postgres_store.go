@@ -4,17 +4,26 @@ import (
 	"checkout-api/models"
 	"context"
 	"fmt"
+	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // PostgresStore is an in-memory store for items and orders.
 type PostgresStore struct {
-	conn *pgx.Conn
+	//conn *pgx.Conn
+	conn *pgxpool.Pool
 }
 
 // NewPostgresStore creates a Store pre-loaded with seed data.
-func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
+//func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
+//	s := &PostgresStore{
+//		conn: conn,
+//	}
+//	return s
+//}
+
+func NewPostgresStore(conn *pgxpool.Pool) *PostgresStore {
 	s := &PostgresStore{
 		conn: conn,
 	}
@@ -72,13 +81,46 @@ func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total i
 	defer tx.Rollback(ctx)
 
 	var orderID int
-	err = tx.QueryRow(ctx, "insert into orders (user_id, total, status) values ($1, $2, $3) returning id;", userID, total, status).Scan(&orderID)
+	err = tx.QueryRow(ctx,
+		"insert into orders (user_id, total, status) "+
+			"values ($1, $2, $3) returning id;",
+		userID, total, status).Scan(&orderID)
 	if err != nil {
 		return nil
 	}
 
 	for _, lineItem := range items {
-		_, err = tx.Exec(ctx, "insert into order_items (order_id, item_id, price, quantity) values ($1, $2, $3, $4);", orderID, lineItem.ItemID, lineItem.Price, lineItem.Quantity)
+		var stock int
+		err = tx.QueryRow(
+			ctx,
+			"select stock from items where id=$1 for update",
+			lineItem.ItemID).Scan(&stock)
+		if err != nil {
+			return nil
+		}
+
+		if stock < lineItem.Quantity {
+			fmt.Println("Not enough stock")
+			return nil
+		}
+
+		// for demo
+		time.Sleep(5 * time.Second)
+
+		_, err = tx.Exec(
+			ctx,
+			"update items set stock = stock - $1 where id=$2",
+			lineItem.Quantity, lineItem.ItemID)
+		if err != nil {
+			return nil
+		}
+		fmt.Printf("User %d updated stock\n", userID)
+		_, err = tx.Exec(
+			ctx,
+			"insert into order_items"+
+				" (order_id, item_id, price, quantity) "+
+				"values ($1, $2, $3, $4);",
+			orderID, lineItem.ItemID, lineItem.Price, lineItem.Quantity)
 		if err != nil {
 			return nil
 		}

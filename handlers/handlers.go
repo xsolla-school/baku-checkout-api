@@ -436,7 +436,10 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	}
 
 	order := h.store.CreateOrder(req.UserID, orderItems, total, status)
-
+	if order == nil {
+		http.Error(w, "not enough stock", http.StatusConflict)
+		return
+	}
 	if paymentResult.Success {
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"order":   order,

@@ -9,12 +9,13 @@ import (
 	"checkout-api/handlers"
 	"checkout-api/store"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	//conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	conn, err := pgxpool.New(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
 	if err != nil {
 		panic(err)
 	}
