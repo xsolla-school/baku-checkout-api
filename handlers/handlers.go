@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"checkout-api/models"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // ItemStore defines the data operations the handler needs.
@@ -17,7 +20,9 @@ type ItemStore interface {
 	GetItems(ctx context.Context) ([]*models.Item, error)
 	// TODO: refactor all methods to receive an extra context.Context as the first argument and return a second value of error type
 	GetItem(ctx context.Context, itemID int) (*models.Item, error)
-	CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) *models.Order
+	GetIdempotencyKey(ctx context.Context, idempotencyKey string) (int, error)
+	GetUserOrder(ctx context.Context, orderID int) (*models.Order, error)
+	CreateOrder(ctx context.Context, userID int, idempotencyKey string, items []models.LineItem, total int, status string) (*models.Order, error)
 	CreateUserCart(ctx context.Context, cart *models.Cart) error
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	DeleteUserCart(ctx context.Context, userID int) error
@@ -42,45 +47,6 @@ func NewHandler(s ItemStore) *Handler {
 }
 
 // CreateOrderRequest is the payload for POST /orders.
-type CreateOrderRequest struct {
-	UserID int `json:"user_id"`
-	Items  []struct {
-		ItemID   int `json:"item_id"`
-		Quantity int `json:"quantity"`
-	} `json:"items"`
-}
-
-type CreateUserCartRequest struct {
-	UserID int `json:"user_id"`
-	Items  []struct {
-		ItemID   int `json:"item_id"`
-		Quantity int `json:"quantity"`
-	} `json:"items"`
-}
-
-type AddItemToCartRequest struct {
-	Items []struct {
-		ItemID   int `json:"item_id"`
-		Quantity int `json:"quantity"`
-	} `json:"items"`
-}
-
-type UpdateCartItemRequest struct {
-	UserID   int `json:"user_id"`
-	Quantity int `json:"quantity"`
-}
-
-type RemoveCartItemRequest struct {
-	UserID int `json:"user_id"`
-}
-
-type GetUserCartRequest struct {
-	UserID int `json:"user_id"`
-}
-
-type CreateOrderFromCartRequest struct {
-	UserID int `json:"user_id"`
-}
 
 type IdempotencyRecord struct {
 	Response   []byte
@@ -273,14 +239,30 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if record, exists := h.idempotencyCache[idempotencyKey]; exists {
-		if time.Now().Before(record.Expiry) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(record.StatusCode)
-			w.Write(record.Response)
+	//if record, exists := h.idempotencyCache[idempotencyKey]; exists {
+	//	if time.Now().Before(record.Expiry) {
+	//		w.Header().Set("Content-Type", "application/json")
+	//		w.WriteHeader(record.StatusCode)
+	//		w.Write(record.Response)
+	//		return
+	//	}
+	//	delete(h.idempotencyCache, idempotencyKey)
+	//}
+
+	orderID, err := h.store.GetIdempotencyKey(r.Context(), idempotencyKey)
+	if err == nil {
+		prevOrder, err := h.store.GetUserOrder(r.Context(), orderID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		delete(h.idempotencyCache, idempotencyKey)
+		writeJSON(w, http.StatusOK, prevOrder)
+		return
+	}
+
+	if !errors.Is(err, pgx.ErrNoRows) {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 
 	var req CreateOrderFromCartRequest
@@ -312,10 +294,17 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		status = "failed"
 	}
 
-	order := h.store.CreateOrder(r.Context(), req.UserID, cart.Items, total, status)
-
+	order, err := h.store.CreateOrder(r.Context(), req.UserID, idempotencyKey, cart.Items, total, status)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	if paymentResult.Success {
-		h.store.DeleteUserCart(r.Context(), req.UserID)
+		err := h.store.DeleteUserCart(r.Context(), req.UserID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 	}
 
 	responseData := map[string]any{
@@ -384,58 +373,63 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 }
 
 // CreateOrder handles POST /orders — creates an order with mock payment.
-func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var req CreateOrderRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "Invalid request body", http.StatusBadRequest)
-		return
-	}
-
-	// Validate and calculate total
-	total := 0
-	orderItems := make([]models.LineItem, 0, len(req.Items))
-	for _, item := range req.Items {
-		storeItem, err := h.store.GetItem(r.Context(), item.ItemID)
-		if err != nil {
-			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
-			return
-		}
-		itemTotal := storeItem.Price * item.Quantity
-		total += itemTotal
-		orderItems = append(orderItems, models.LineItem{
-			ItemID:   item.ItemID,
-			Quantity: item.Quantity,
-			Price:    storeItem.Price,
-		})
-	}
-
-	// Process payment (mock)
-	paymentResult := mockProcessPayment(total)
-
-	status := "paid"
-	if !paymentResult.Success {
-		status = "failed"
-	}
-
-	order := h.store.CreateOrder(r.Context(), req.UserID, orderItems, total, status)
-
-	if paymentResult.Success {
-		writeJSON(w, http.StatusCreated, map[string]any{
-			"order":   order,
-			"payment": paymentResult,
-		})
-	} else {
-		writeJSON(w, http.StatusPaymentRequired, map[string]any{
-			"order":   order,
-			"payment": paymentResult,
-		})
-	}
-}
+//func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
+//	if r.Method() != http.MethodPost {
+//		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+//		return
+//	}
+//
+//
+//
+//	var req CreateOrderRequest
+//	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+//		http.Error(w, "Invalid request body", http.StatusBadRequest)
+//		return
+//	}
+//
+//	// Validate and calculate total
+//	total := 0
+//	orderItems := make([]models.LineItem, 0, len(req.Items))
+//	for _, item := range req.Items {
+//		storeItem, err := h.store.GetItem(r.Context(), item.ItemID)
+//		if err != nil {
+//			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
+//			return
+//		}
+//		itemTotal := storeItem.Price * item.Quantity
+//		total += itemTotal
+//		orderItems = append(orderItems, models.LineItem{
+//			ItemID:   item.ItemID,
+//			Quantity: item.Quantity,
+//			Price:    storeItem.Price,
+//		})
+//	}
+//
+//	// Process payment (mock)
+//	paymentResult := mockProcessPayment(total)
+//
+//	status := "paid"
+//	if !paymentResult.Success {
+//		status = "failed"
+//	}
+//
+//	order, err := h.store.CreateOrder(r.Context(), req.UserID, orderItems, total, status)
+//	if err != nil {
+//		http.Error(w, err.Error(), http.StatusBadRequest)
+//		return
+//	}
+//	if paymentResult.Success {
+//		writeJSON(w, http.StatusCreated, map[string]any{
+//			"order":   order,
+//			"payment": paymentResult,
+//		})
+//	} else {
+//		writeJSON(w, http.StatusPaymentRequired, map[string]any{
+//			"order":   order,
+//			"payment": paymentResult,
+//		})
+//	}
+//}
 
 func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {

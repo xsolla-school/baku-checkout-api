@@ -4,6 +4,7 @@ import (
 	"checkout-api/models"
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -60,11 +61,43 @@ func (s *PostgresStore) GetItem(ctx context.Context, itemID int) (*models.Item, 
 
 	return &item, nil
 }
+func (s *PostgresStore) SaveIdempotencyKey(ctx context.Context, tx pgx.Tx, key string, order *models.Order) error {
+	_, err := tx.Exec(ctx, "INSERT INTO idempotency_keys (key, userid, orderid) values($1, $2, $3)", key, order.UserID, order.ID)
+	if err != nil {
+		return err
+	}
 
-func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
+	return nil
+}
+
+func (s *PostgresStore) GetIdempotencyKey(ctx context.Context, idempotencyKey string) (int, error) {
+	var orderID int
+	var expireDate time.Time
+
+	err := s.conn.QueryRow(ctx, "SELECT orderid, expiredate  FROM idempotency_keys WHERE key = $1 ", idempotencyKey).Scan(&orderID, &expireDate)
+	if err != nil {
+		return 0, err
+	}
+	if time.Since(expireDate) > 30*time.Minute {
+		if _, err := s.conn.Exec(ctx, "DELETE FROM idempotency_keys WHERE key = $1", idempotencyKey); err != nil {
+			return 0, err
+		}
+
+		return 0, fmt.Errorf("IdemKey expired")
+	}
+	return orderID, nil
+}
+
+func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, idempotencyKey string, items []models.LineItem, total int, status string) (*models.Order, error) {
 	// TODO: create an order in a transaction
 	// Use a context.Context passed as the first argument from your method
 	// Use transaction with conn.Begin(), conn.Exec()
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	defer tx.Rollback(ctx)
 
 	userOrder := models.Order{
 		UserID: userID,
@@ -72,13 +105,6 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []mod
 		Status: status,
 		Items:  items,
 	}
-
-	tx, err := s.conn.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	defer tx.Rollback(ctx)
 
 	row := tx.QueryRow(ctx, "INSERT INTO orders (user_id, total, status) values($1, $2, $3) RETURNING id", userID, total, status)
 
@@ -91,12 +117,49 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []mod
 		if err != nil {
 			return nil, fmt.Errorf("error occurred in adding items into order: %w", err)
 		}
+	}
 
+	if err := s.SaveIdempotencyKey(ctx, tx, idempotencyKey, &userOrder); err != nil {
+		return nil, fmt.Errorf("error occured when saving idempotency record: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("error in committing the order changes in DB: %w", err)
 	}
+
+	return &userOrder, nil
+}
+
+func (s *PostgresStore) GetUserOrder(ctx context.Context, orderID int) (*models.Order, error) {
+	var userOrder models.Order
+	found := false
+	rows, err := s.conn.Query(ctx, "SELECT o.id, o.user_id, o.total, o.status, oi.item_id, oi.price, oi.quantity FROM orders o JOIN order_items oi ON o.id = oi.order_id WHERE o.id = $1", orderID)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		found = true
+		var lineItem models.LineItem
+		if err := rows.Scan(
+			&userOrder.ID,
+			&userOrder.UserID,
+			&userOrder.Total,
+			&userOrder.Status,
+			&lineItem.ItemID,
+			&lineItem.Price,
+			&lineItem.Quantity); err != nil {
+			return nil, err
+		}
+		userOrder.Items = append(userOrder.Items, lineItem)
+	}
+	if !found {
+		return nil, fmt.Errorf(" order not found! ")
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	defer rows.Close()
 
 	return &userOrder, nil
 }
