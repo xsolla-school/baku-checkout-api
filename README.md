@@ -1,225 +1,93 @@
 # Checkout API
 
-Xsolla School training project — a simplified checkout API built with Go.
+Xsolla School training project — a simplified checkout API in Go, built up across lectures from a bare HTTP server to a service with Postgres persistence, JWT auth and idempotent ordering.
 
-Students build this service incrementally across lectures, starting from a basic HTTP server and evolving it into a production-ready system with persistence, authentication, observability, and more.
+## Setup
 
-## Prerequisites
-
-- Go 1.21+
-- curl or Postman (for testing endpoints)
-- A code editor (VS Code, GoLand, etc.)
-
-## Quick Start
+Requires Go 1.26, PostgreSQL and [golang-migrate](https://github.com/golang-migrate/migrate).
 
 ```bash
-go run main.go
+cp .env.example .env          # then fill in DATABASE_URL and JWT_SECRET
+migrate -path migrations -database "$DATABASE_URL" up
+go run .
 ```
 
-The server starts on http://localhost:8080.
+`JWT_SECRET` must be at least 32 characters — the server refuses to start otherwise. `JWT_TTL` (default `15m`) and `REFRESH_TTL` (default `168h`) are optional.
 
-Seed catalog (prices are in cents):
+## Auth
 
-| ID | Name | Category | Price |
-|----|------|----------|-------|
-| 1 | Laptop | electronics | 120000 |
-| 2 | Mouse | accessories | 2500 |
-| 3 | Keyboard | accessories | 8000 |
+`POST /users` and `POST /sessions` both return a token pair:
+
+```json
+{ "token": "eyJ...", "refresh_token": "dc97...", "user": { "id": 11, "email": "a@b.com" } }
+```
+
+- **Access token** — a 15-minute JWT whose subject is the user id. Send it as `Authorization: Bearer <token>` on every protected endpoint.
+- **Refresh token** — 32 random bytes, stored only as a SHA-256 hash, so a database leak yields nothing usable.
+
+Rotation is available two ways, both running the same code: `GET /token` (refresh token as the bearer credential) and `POST /sessions/refresh` (in the body). Each rotation issues a new pair and revokes the old refresh token in the same transaction.
+
+Presenting an already-rotated token means two parties hold it, so **every** refresh token for that user is revoked. The user can log in again with a password; the account is not locked.
 
 ## Endpoints
 
-| Method | Path | Purpose |
-|--------|------|---------|
-| GET | `/items` | List catalog items (`?category=`, `?sort=id\|name\|price`) |
-| GET | `/items/{id}` | One catalog item |
-| POST | `/orders` | Place an order from items in the request body |
-| GET | `/users/{id}/orders` | Order history |
-| GET | `/user/cart` | The caller's cart (`X-User-ID` header) |
-| POST | `/user/cart` | Create a cart |
-| PATCH | `/user/cart/items/{id}` | Update a line item's quantity |
-| DELETE | `/user/cart/items/{id}` | Remove a line item |
-| POST | `/user/orders` | Place an order from the cart (idempotent) |
+| Method | Path | Auth | Purpose |
+|--------|------|------|---------|
+| POST | `/users` | — | Sign up; returns a token pair |
+| POST | `/sessions` | — | Log in; returns a token pair |
+| POST | `/sessions/refresh` | — | Rotate the pair (token in body) |
+| GET | `/token` | refresh | Rotate the pair (token as bearer) |
+| GET | `/items` | — | List catalog items |
+| GET | `/items/{id}` | — | One catalog item |
+| GET | `/users/{email}` | access | Look up a user |
+| GET | `/users/{id}/orders` | access | Order history (own id only) |
+| POST | `/orders` | access | Order from items in the body |
+| GET | `/user/cart` | access | The caller's cart |
+| POST | `/user/cart` | access | Create a cart |
+| PATCH | `/user/cart/items/{id}` | access | Update a line item's quantity |
+| DELETE | `/user/cart/items/{id}` | access | Remove a line item |
+| POST | `/user/orders` | access | Order from the cart (idempotent) |
 
-## Cart
+Every endpoint takes the user from the token. No request body carries a `user_id`, and the JSON decoder rejects unknown fields, so a stale one is a `400` rather than a silent impersonation attempt.
 
-A cart expires after **30 minutes of inactivity**. Every cart operation —
-create, read, update, delete — resets the timer, so only an idle cart ages
-out. Once expired it is dropped entirely: the next read reports no cart, and
-creating a new one succeeds rather than returning `409`.
+## Behaviour worth knowing
 
-### Create a cart
+**Prices** are read from the catalog when an item is added, never from the client.
 
-```bash
-curl -X POST localhost:8080/user/cart \
-  -d '{"user_id":1,"items":[{"item_id":1,"quantity":1},{"item_id":2,"quantity":2}]}'
-```
+**Carts** expire after 30 minutes of inactivity; every cart operation resets the timer. Removing the last line deletes the cart, and a user with no cart reads back an empty one (`200`, not `404`).
 
-```json
-{"id":"cart_1785437563535754000","user_id":1,"items":[{"item_id":1,"quantity":1,"price":120000},{"item_id":2,"quantity":2,"price":2500}]}
-```
+**Idempotency** — `POST /user/orders` requires an `Idempotency-Key` header. Records are kept 24 hours and scoped to `(user_id, key)`, so one user's key can never return another's order. A failed payment is cached too: retrying that key replays the `402`, and a fresh key is needed to try again.
 
-Line prices are captured from the catalog at add time, so the client cannot set them.
+**Payment** is simulated and fails roughly 1 call in 3, with 4 attempts and exponential backoff — so a `402` is reachable in practice, about 1.2% of the time.
 
-### Read the cart
+## Testing
 
-```bash
-curl -H 'X-User-ID: 1' localhost:8080/user/cart
-```
-
-### PATCH — update the quantity
+The Postman collection (`checkout-api.postman_collection.json`, gitignored) covers all of the above — 52 requests, 116 assertions, runnable top to bottom against a fresh database:
 
 ```bash
-curl -X PATCH localhost:8080/user/cart/items/2 \
-  -d '{"user_id":1,"quantity":3}'
+newman run checkout-api.postman_collection.json
 ```
-
-`200 OK` with the updated cart — item 2 is now quantity 3:
-
-```json
-{"id":"cart_1785437563535754000","user_id":1,"items":[{"item_id":1,"quantity":1,"price":120000},{"item_id":2,"quantity":3,"price":2500}]}
-```
-
-A non-positive quantity is rejected:
 
 ```bash
-curl -X PATCH localhost:8080/user/cart/items/2 \
-  -d '{"user_id":1,"quantity":0}'
-```
-
-```
-400 Bad Request
-quantity must be positive
-```
-
-Other failures: `404 cart not found` when the user has no cart, `404 item not in cart` when the item isn't in it.
-
-### DELETE — remove the item
-
-```bash
-curl -i -X DELETE localhost:8080/user/cart/items/2 \
-  -d '{"user_id":1}'
-```
-
-```
-HTTP/1.1 204 No Content
-```
-
-`204` carries no body. The cart afterwards:
-
-```json
-{"id":"cart_1785437563535754000","user_id":1,"items":[{"item_id":1,"quantity":1,"price":120000}]}
-```
-
-**Removing the last item deletes the whole cart** — a subsequent `GET /user/cart` reports an empty cart with a blank id rather than the stored one.
-
-## Orders
-
-### POST /user/orders — place the order
-
-Turns the caller's cart into an order. Requires an `Idempotency-Key` header so a retry cannot charge twice.
-
-**Missing key → 400**
-
-```bash
-curl -X POST localhost:8080/user/orders -d '{"user_id":1}'
-```
-
-```
-400 Bad Request
-missing Idempotency-Key header
-```
-
-**Placing the order → 201, and the cart is deleted**
-
-```bash
-curl -X POST localhost:8080/user/orders \
-  -H 'Idempotency-Key: 9f1c-order-001' \
-  -d '{"user_id":1}'
-```
-
-```json
-{"id":1,"user_id":1,"items":[{"item_id":1,"quantity":1,"price":120000}],"total_price":120000,"status":"paid"}
-```
-
-**Retry with the same key → the saved response**
-
-```bash
-curl -X POST localhost:8080/user/orders \
-  -H 'Idempotency-Key: 9f1c-order-001' \
-  -d '{"user_id":1}'
-```
-
-```json
-{"id":1,"user_id":1,"items":[{"item_id":1,"quantity":1,"price":120000}],"total_price":120000,"status":"paid"}
-```
-
-Identical response, `201`, **no second charge** — note the same order `id`. The cart no longer exists at this point, which is exactly why the cached response is consulted before the cart is looked up.
-
-Confirm only one order was created:
-
-```bash
-curl localhost:8080/users/1/orders
-```
-
-```json
-[{"id":1,"user_id":1,"items":[{"item_id":1,"quantity":1,"price":120000}],"total_price":120000,"status":"paid"}]
-```
-
-### Idempotency notes
-
-- Records are cached for **24 hours**; an older record is treated as if the key were never used.
-- Keys are scoped to `(user_id, key)`, so one user's key can never return another user's order.
-- A failed payment (`402`) is cached too — retrying that key replays the `402`. Use a fresh key to attempt payment again.
-- Payment is simulated and fails roughly 1 call in 3, with up to 4 attempts and exponential backoff, so `402` is reachable in practice.
-
-### On returning 409 for a reused key with a different body
-
-Not implemented, because this API's shape makes it unreachable. The request
-body is `{"user_id":N}` and nothing else, and `user_id` is already part of the
-cache key `(user_id, Idempotency-Key)`. Two requests carrying the same key but
-a genuinely different body would therefore differ in `user_id` — which makes
-them different cache keys, so they never collide.
-
-The only way to trigger a conflict would be to hash the raw bytes, and then
-`{"user_id":1}` and `{"user_id": 1}` would conflict over a single space —
-a false positive rather than a real one. The check becomes worth adding as
-soon as the body carries something outside the key, such as a shipping
-address or a client-supplied order reference.
-
-## Verifying Your Work
-
-```bash
-go test ./...
 go vet ./...
 gofmt -l .
 ```
 
-## Branch Guide
-
-Each lecture has two branches:
-
-| Branch | Purpose |
-|--------|---------|
-| `week-XX/lecture-XX` | **Starter** — scaffold with TODOs and pre-written tests. Fork from here at the start of class. |
-| `week-XX/lecture-XX-final` | **Final** — completed code matching the lecture. Compare your work against this. |
-
-### Available Branches
-
-- `week-01/lecture-01` — Intro to HTTP and JSON APIs (starter)
-- `week-01/lecture-01-final` — Intro to HTTP and JSON APIs (completed)
-
-## Project Structure
+## Project structure
 
 ```
 checkout-api/
-├── main.go                    # HTTP server entry point
-├── models/models.go           # Domain models (Item, LineItem, Order, Cart)
-├── store/store.go             # In-memory storage + idempotency records
-├── handlers/handlers.go       # HTTP handlers
-├── handlers/requests.go       # Request types and their validation
-├── handlers/routes.go         # Route table (method-aware ServeMux)
-└── handlers/handlers_test.go  # Pre-written tests
+├── main.go             # wiring: config, pool, store, handlers
+├── config/             # .env loading and validation
+├── auth/               # JWT issuing/parsing, refresh token generation
+├── handlers/           # HTTP handlers, middleware, request/response types
+├── store/              # Postgres queries
+├── models/             # domain models
+├── migrations/         # golang-migrate SQL
+└── practice_redis/     # standalone Redis exercise, not used by the API
 ```
+
+Each lecture has a `week-XX/lecture-XX` starter branch and a `week-XX/lecture-XX-final` reference branch.
 
 ## License
 

@@ -8,6 +8,8 @@ func (h *Handler) Routes() http.Handler {
 	// public
 	mux.HandleFunc("POST /users", h.CreateUser)
 	mux.HandleFunc("POST /sessions", h.Login)
+	mux.HandleFunc("POST /sessions/refresh", h.Refresh)
+	mux.HandleFunc("GET /token", h.RefreshFromHeader)
 	mux.HandleFunc("GET /items", h.GetItems)
 	mux.HandleFunc("GET /items/{id}", h.GetItemByID)
 

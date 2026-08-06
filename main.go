@@ -39,7 +39,7 @@ func run() error {
 	}
 
 	itemStore := store.NewStore(pool)
-	tokens := auth.NewIssuer(cfg.JWTSecret, cfg.JWTTTL)
+	tokens := auth.NewIssuer(cfg.JWTSecret, cfg.JWTTTL, cfg.RefreshTTL)
 	handler := handlers.NewHandler(itemStore, tokens)
 
 	log.Printf("listening on :%s", cfg.Port)

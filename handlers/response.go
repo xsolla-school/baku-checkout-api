@@ -11,7 +11,8 @@ type ErrorMessageResponse struct {
 }
 
 type TokenResponse struct {
-	Token string `json:"token"`
+	Token        string `json:"token"`
+	RefreshToken string `json:"refresh_token"`
 }
 
 type UserResponse struct {
@@ -23,6 +24,18 @@ func newUserResponse(user *models.User) UserResponse {
 	return UserResponse{
 		ID:    user.ID,
 		Email: user.Email,
+	}
+}
+
+type CreateUserResponse struct {
+	TokenResponse
+	User UserResponse `json:"user"`
+}
+
+func newCreateUserResponse(user *models.User, tokens TokenResponse) CreateUserResponse {
+	return CreateUserResponse{
+		TokenResponse: tokens,
+		User:          newUserResponse(user),
 	}
 }
 

@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -209,6 +210,40 @@ func (q *Query) InsertUser(ctx context.Context, email string, hash []byte) pgx.R
 		VALUES ($1, $2)
 		RETURNING id, email
 	`, email, hash)
+}
+
+func (q *Query) InsertRefreshToken(ctx context.Context, userID int, hash []byte, expiresAt time.Time) (pgconn.CommandTag, error) {
+	return q.DBTX.Exec(ctx, `
+		INSERT INTO refresh_tokens (user_id, token_hash, expires_at)
+		VALUES ($1, $2, $3)
+	`, userID, hash, expiresAt)
+}
+
+func (q *Query) GetRefreshTokenForUpdate(ctx context.Context, hash []byte) pgx.Row {
+	return q.DBTX.QueryRow(ctx, `
+		SELECT id, user_id, expires_at, revoked_at
+		FROM refresh_tokens
+		WHERE token_hash = $1
+		FOR UPDATE
+	`, hash)
+}
+
+func (q *Query) RevokeRefreshToken(ctx context.Context, id int) (pgconn.CommandTag, error) {
+	return q.DBTX.Exec(ctx, `
+		UPDATE refresh_tokens
+		SET revoked_at = NOW()
+		WHERE id = $1
+		  AND revoked_at IS NULL
+	`, id)
+}
+
+func (q *Query) RevokeUserRefreshTokens(ctx context.Context, userID int) (pgconn.CommandTag, error) {
+	return q.DBTX.Exec(ctx, `
+		UPDATE refresh_tokens
+		SET revoked_at = NOW()
+		WHERE user_id = $1
+		  AND revoked_at IS NULL
+	`, userID)
 }
 
 func (q *Query) GetUserByEmail(ctx context.Context, email string) pgx.Row {

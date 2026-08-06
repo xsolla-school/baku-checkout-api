@@ -1,10 +1,13 @@
 package handlers
 
 import (
-	"checkout-api/models"
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
+
+	"checkout-api/auth"
+	"checkout-api/models"
 )
 
 type ItemStore interface {
@@ -21,11 +24,15 @@ type ItemStore interface {
 	SaveIdempotentOrder(ctx context.Context, userID int, key string, order *models.Order) error
 	CreateUser(ctx context.Context, email string, hash []byte) (*models.User, error)
 	GetUserByEmail(ctx context.Context, email string) (*models.User, error)
+	CreateRefreshToken(ctx context.Context, userID int, hash []byte, expiresAt time.Time) error
+	RotateRefreshToken(ctx context.Context, oldHash, newHash []byte, expiresAt time.Time) (int, error)
 }
 
 type TokenIssuer interface {
 	Issue(userID int) (string, error)
 	Parse(raw string) (int, error)
+	IssueRefresh() (auth.RefreshToken, error)
+	HashRefresh(token string) []byte
 }
 
 type Handler struct {

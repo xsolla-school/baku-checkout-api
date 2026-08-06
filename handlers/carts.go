@@ -26,7 +26,6 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		})
 	}
 
-	// The store fills in prices from the catalog and rejects an existing cart.
 	created, err := h.itemStore.CreateCart(r.Context(), &models.Cart{
 		UserID: userID,
 		Items:  cartItems,

@@ -15,14 +15,16 @@ var (
 )
 
 type Issuer struct {
-	secret []byte
-	ttl    time.Duration
+	secret     []byte
+	ttl        time.Duration
+	refreshTTL time.Duration
 }
 
-func NewIssuer(secret []byte, ttl time.Duration) *Issuer {
+func NewIssuer(secret []byte, ttl, refreshTTL time.Duration) *Issuer {
 	return &Issuer{
-		secret: secret,
-		ttl:    ttl,
+		secret:     secret,
+		ttl:        ttl,
+		refreshTTL: refreshTTL,
 	}
 }
 

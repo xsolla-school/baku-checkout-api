@@ -50,9 +50,20 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetOrderHistory(w http.ResponseWriter, r *http.Request) {
+	authUserID, err := userIDFromContext(r.Context())
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+
 	userID, err := strconv.Atoi(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid user id")
+		return
+	}
+
+	if userID != authUserID {
+		writeError(w, http.StatusForbidden, "cannot read another user's orders")
 		return
 	}
 

@@ -39,6 +39,17 @@ func (r LoginRequest) Validate() error {
 	return nil
 }
 
+type RefreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+func (r RefreshRequest) Validate() error {
+	if r.RefreshToken == "" {
+		return errors.New("refresh_token is required")
+	}
+	return nil
+}
+
 type ItemRequest struct {
 	ItemID   int `json:"item_id"`
 	Quantity int `json:"quantity"`

@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	defaultJWTTTL   = 15 * time.Minute
-	minJWTSecretLen = 32
+	defaultJWTTTL     = 15 * time.Minute
+	defaultRefreshTTL = 7 * 24 * time.Hour
+	minJWTSecretLen   = 32
 )
 
 type Config struct {
@@ -19,6 +20,7 @@ type Config struct {
 	Port        string
 	JWTSecret   []byte
 	JWTTTL      time.Duration
+	RefreshTTL  time.Duration
 }
 
 func Load() (*Config, error) {
@@ -56,11 +58,24 @@ func Load() (*Config, error) {
 		jwtTTL = parsed
 	}
 
+	refreshTTL := defaultRefreshTTL
+	if raw := os.Getenv("REFRESH_TTL"); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil {
+			return nil, fmt.Errorf("REFRESH_TTL is invalid: %w", err)
+		}
+		if parsed <= 0 {
+			return nil, errors.New("REFRESH_TTL must be positive")
+		}
+		refreshTTL = parsed
+	}
+
 	config := &Config{
 		DatabaseURL: databaseURL,
 		Port:        port,
 		JWTSecret:   []byte(jwtSecret),
 		JWTTTL:      jwtTTL,
+		RefreshTTL:  refreshTTL,
 	}
 
 	return config, nil
