@@ -10,7 +10,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 )
 
-// Define a unexported custom type to prevent context key collisions
 type contextKey string
 
 const UserIDKey contextKey = "userID"
@@ -48,7 +47,6 @@ func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		// ✅ FIX 1: Convert claim dynamically (JSON numbers parse as float64)
 		var userID int
 		switch v := claims["user_id"].(type) {
 		case float64:
@@ -65,13 +63,11 @@ func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		// ✅ FIX 2: Store userID in context using the typed key
 		ctx := context.WithValue(r.Context(), UserIDKey, userID)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	}
 }
 
-// GetUserIDFromContext retrieves the authenticated user ID from request context
 func GetUserIDFromContext(ctx context.Context) (int, bool) {
 	userID, ok := ctx.Value(UserIDKey).(int)
 	return userID, ok
