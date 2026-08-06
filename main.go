@@ -3,13 +3,24 @@ package main
 import (
 	"checkout-api/handlers"
 	"checkout-api/store"
+	"context"
 	"log"
 	"net/http"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func main() {
-	itemStore := store.NewStore()
-	handler := handlers.NewHandler(itemStore)
+	//itemStore := store.PostgresStore{}.NewPostgres
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, "postgresql://postgres:ParlO78h**@localhost:5433/postgres")
+	if err != nil {
+		panic(err)
+	}
+
+	defer conn.Close(ctx)
+	postgreStore := store.NewPostgresStore(conn)
+	handler := handlers.NewHandler(postgreStore)
 
 	http.HandleFunc("/user/cart",
 		func(w http.ResponseWriter, r *http.Request) {
@@ -37,6 +48,7 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
-
+	http.HandleFunc("/user/signup", handler.SignUp)
+	log.Println("Server :8080 portunda işə düşdü...")
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

@@ -16,6 +16,20 @@ type PostgresStore struct {
 	conn *pgx.Conn
 }
 
+func (s *PostgresStore) GetOrderHistory(ctx context.Context, userId int) []*models.Order {
+	//TODO implement me
+	panic("implement me")
+}
+func (s *PostgresStore) GetIdempotencyRecord(ctx context.Context, key string) (*IdempotencyRecord, bool) {
+	//TODO implement me
+	panic("implement me")
+}
+
+func (s *PostgresStore) SaveIdempotencyRecord(ctx context.Context, key string, rec *IdempotencyRecord) {
+	//TODO implement me
+	panic("implement me")
+}
+
 // NewPostgresStore creates a Store pre-loaded with seed data.
 func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
 	s := &PostgresStore{
@@ -25,8 +39,8 @@ func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
 }
 
 // GetItems returns all available items.
-func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
-	rows, err := s.conn.Query(ctx, "select * from items")
+func (s *PostgresStore) GetItems(ctx context.Context, sortBy, category string) ([]*models.Item, error) {
+	rows, err := s.conn.Query(ctx, "select id, name, description, price, stock_size, created_at from items")
 	if err != nil {
 		return nil, fmt.Errorf("%w: failed to run query on GetItems", err)
 	}
@@ -54,14 +68,13 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 func (s *PostgresStore) GetItem(ctx context.Context, id int) *models.Item {
 	// TODO: query a single item with conn.QueryRow()
 	var item models.Item
-	query := "SELECT id, name, price, stock FROM items WHERE id =$1"
-	err := s.conn.QueryRow(ctx, query, id).Scan(&item.ID, &item.Name, &item.Price, &item.StockSize, &item.CreatedAt)
+	query := "SELECT id, name, description, price, stock_size, category,created_at FROM items WHERE id =$1"
+	err := s.conn.QueryRow(ctx, query, id).Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.StockSize, &item.Category, &item.CreatedAt)
 	if err != nil {
 		return nil
 	}
 	return &item
 }
-
 func (s *PostgresStore) mockPayment() error {
 	if rand.Float32() < 0.5 {
 		return errors.New("payment service is unavailable")
@@ -88,7 +101,7 @@ func (s *PostgresStore) processPaymentWithRetry() error {
 
 }
 
-func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, itemID int, items []models.LineItem, total int, status string) (*models.Order, error) {
+func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, status string) (*models.Order, error) {
 	// TODO: create an order in a transaction
 	// Use a context.Context passed as the first argument from your method
 	// Use transaction with conn.Begin(), conn.Exec()
@@ -173,15 +186,15 @@ func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) e
 	return nil
 }
 
-func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) *models.Cart {
+func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
 	// TODO: implement
 	var cart models.Cart
 	query := "SELECT id, userID, Items,LasActivity FROM carts WHERE userID=$1"
-	err := s.conn.QueryRow(ctx, query, userID)
+	err := s.conn.QueryRow(ctx, query, userID).Scan(&cart.ID, &cart.UserID, &cart.LastActivity)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return &cart
+	return &cart, nil
 }
 
 func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) (bool, error) {
@@ -194,28 +207,42 @@ func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) (bool, e
 	return result.RowsAffected() > 0, nil
 }
 
-func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) bool {
+func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (*models.Cart, error) {
 	// TODO: implement
 	if quantity < 0 {
-		return false
+		return nil, nil
 	}
 	query := "UPDATE cart_items SET quantity=$3 WHERE user_id=$1 AND item_id=$2"
-	result, err := s.conn.Exec(ctx, query, userID, itemID, quantity)
+	_, err := s.conn.Exec(ctx, query, userID, itemID, quantity)
 	if err != nil {
-		return false
+		return nil, err
 	}
-	return result.RowsAffected() == 0
+	return s.GetUserCart(ctx, userID)
 }
 
-func (s *PostgresStore) DeleteCartItem(ctx context.Context, userID int, itemID int) bool {
+func (s *PostgresStore) DeleteCartItem(ctx context.Context, userID int, itemID int) error {
 	// TODO: implement
 	query := "DELETE FROM carts WHERE userID=$1 AND itemID=$2"
-	result, err := s.conn.Exec(ctx, query, userID, itemID)
-	if err != nil {
-		return false
+	_, err := s.conn.Exec(ctx, query, userID, itemID)
+	return err
+}
+
+func (s *PostgresStore) CreateUser(ctx context.Context, req models.SignUpRequest) (*models.User, error) {
+	if req.Username == "" || req.Password == "" {
+		return nil, errors.New("username or password can not be empty")
 	}
 
-	return result.RowsAffected() > 0
+	//hashedPassword, err := bcrypt.GenerateFromPassword
+
+	query := "INSERT INTO users (username,password) VALUES ($1,$2) RETURNING id, created_at"
+	user := &models.User{
+		Username: req.Username,
+	}
+	err := s.conn.QueryRow(ctx, query, req.Username, req.Password).Scan(&user.ID, &user.CreatedAt)
+	if err != nil {
+		return nil, errors.New("username is incorrect")
+	}
+	return user, nil
 }
 
 // get order history

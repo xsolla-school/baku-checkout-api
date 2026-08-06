@@ -20,19 +20,20 @@ import (
 // - CreateOrder: POST /orders → decode request, validate items, calculate total, mock payment, create order
 
 type ItemStore interface {
-	GetItems(ctx context.Context, sort, category string) []*models.Item
+	GetItems(ctx context.Context, sort, category string) ([]*models.Item, error)
 	GetItem(ctx context.Context, id int) *models.Item
 	CreateOrder(ctx context.Context, userID int, items []models.LineItem, status string) (*models.Order, error)
 
 	GetOrderHistory(ctx context.Context, userId int) []*models.Order
 
-	CreateUserCart(ctx context.Context, cart *models.Cart)
-	UpdateCartItemQuantity(ctx context.Context, userId int, itemId int, newQuantity int) (*models.Cart, error)
+	CreateUserCart(ctx context.Context, cart *models.Cart) error
+	UpdateCartItem(ctx context.Context, userId int, itemId int, newQuantity int) (*models.Cart, error)
 	DeleteCartItem(ctx context.Context, userID int, itemID int) error
 	GetIdempotencyRecord(ctx context.Context, key string) (*store.IdempotencyRecord, bool)
 	SaveIdempotencyRecord(ctx context.Context, key string, rec *store.IdempotencyRecord)
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	DeleteUserCart(ctx context.Context, userID int) (bool, error)
+	CreateUser(ctx context.Context, req models.SignUpRequest) (*models.User, error)
 }
 
 type Handler struct {
@@ -119,6 +120,7 @@ func (handler *Handler) CreateUserCartAndAddItems(writer http.ResponseWriter, re
 }
 
 func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
+	fmt.Print("get started")
 	if request.Method != "GET" {
 		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
 			http.StatusMethodNotAllowed)
@@ -133,7 +135,7 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 	sortBy := request.URL.Query().Get("sort")
 	category := request.URL.Query().Get("category")
 
-	items := handler.itemStore.GetItems(request.Context(), category, sortBy)
+	items, _ := handler.itemStore.GetItems(request.Context(), category, sortBy)
 	writeJson(writer, http.StatusOK, items)
 }
 
@@ -158,6 +160,7 @@ func (handler *Handler) GetItemById(writer http.ResponseWriter, request *http.Re
 	item := handler.itemStore.GetItem(request.Context(), id)
 	if item == nil {
 		http.Error(writer, "item not found", http.StatusNotFound)
+		return
 	}
 	writeJson(writer, http.StatusOK, item)
 }
@@ -234,7 +237,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 }
 
 func (handler *Handler) GetOrderHistory(writer http.ResponseWriter, request *http.Request) {
-	if request.Method != "GET" {
+	if request.Method != http.MethodGet {
 		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
 			http.StatusMethodNotAllowed)
 		return
@@ -310,7 +313,7 @@ func (handler *Handler) UpdateCartItem(writer http.ResponseWriter, request *http
 		http.Error(writer, "quantity must be greater than 0", http.StatusBadRequest)
 		return
 	}
-	updatedCart, err := handler.itemStore.UpdateCartItemQuantity(request.Context(), req.UserID, itemId, req.Quantity)
+	updatedCart, err := handler.itemStore.UpdateCartItem(request.Context(), req.UserID, itemId, req.Quantity)
 	if err != nil {
 		http.Error(writer, err.Error(), http.StatusBadRequest)
 		return
@@ -336,4 +339,27 @@ func (handler *Handler) DeleteCartItem(writer http.ResponseWriter, request *http
 		return
 	}
 	writer.WriteHeader(http.StatusNoContent)
+}
+
+func (handler *Handler) SignUp(writer http.ResponseWriter, request *http.Request) {
+	fmt.Print("sign up started")
+	if request.Method != http.MethodPost {
+		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		return
+	}
+	var req models.SignUpRequest
+	err := json.NewDecoder(request.Body).Decode(&req)
+
+	if err != nil {
+		http.Error(writer, "Invalid request", http.StatusBadRequest)
+		return
+	}
+	user, err := handler.itemStore.CreateUser(request.Context(), req)
+	if err != nil {
+		http.Error(writer, "Invalid request", http.StatusBadRequest)
+		return
+	}
+	writer.Header().Set("content-type", "application/json")
+	writer.WriteHeader(http.StatusCreated)
+	json.NewEncoder(writer).Encode(user)
 }

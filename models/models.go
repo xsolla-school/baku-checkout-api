@@ -35,3 +35,13 @@ type Cart struct {
 	Items        []LineItem `json:"items"`
 	LastActivity time.Time  `json:"-"`
 }
+type User struct {
+	ID        string    `json:"id"`
+	Username  string    `json:"username"`
+	Password  string    `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+}
+type SignUpRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
