@@ -5,16 +5,23 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 
 	"checkout-api/handlers"
 	"checkout-api/store"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/joho/godotenv"
 )
 
 func main() {
+	err := godotenv.Load()
+	if err != nil {
+		log.Fatal(".env file not found")
+	}
 	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	dbURL := os.Getenv("DATABASE_URL")
+	conn, err := pgx.Connect(ctx, dbURL)
 	if err != nil {
 		panic(err)
 	}
