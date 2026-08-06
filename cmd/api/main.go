@@ -45,7 +45,6 @@ func main() {
 
 	mux := http.NewServeMux()
 
-	// Public Endpoints
 	mux.HandleFunc("/items", handler.GetItems)
 	mux.HandleFunc("/items/", handler.GetItemById)
 	mux.HandleFunc("/register", handler.Register)

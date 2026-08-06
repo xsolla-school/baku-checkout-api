@@ -29,7 +29,7 @@ func generateJWT(userID int) (string, error) {
 }
 
 func generateSecureRefreshToken() (string, error) {
-	b := make([]byte, 32) // 256 bits
+	b := make([]byte, 32)
 	_, err := rand.Read(b)
 	if err != nil {
 		return "", err
