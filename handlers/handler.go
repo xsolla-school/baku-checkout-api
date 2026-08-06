@@ -1,6 +1,10 @@
 package handlers
 
-import "checkout-api/models"
+import (
+	"checkout-api/models"
+	"checkout-api/store"
+	"time"
+)
 
 type ItemStore interface {
 	GetItems() []*models.Item
@@ -13,6 +17,10 @@ type ItemStore interface {
 	SaveIdempotencyRecord(key string, statusCode int, body []byte)
 	CreateUser(username, email, password string) (*models.User, error)
 	GetUserByEmail(email string) (*models.User, error)
+	SaveRefreshToken(userID int, token string, expiresAt time.Time) error
+	GetRefreshToken(token string) (*store.RefreshTokenRecord, error)
+	RevokeRefreshToken(token string) error
+	GetUserCart(userID int) (*models.Cart, int, error)
 }
 
 type Handler struct {

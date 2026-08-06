@@ -45,14 +45,16 @@ func main() {
 
 	mux := http.NewServeMux()
 
+	// Public Endpoints
 	mux.HandleFunc("/items", handler.GetItems)
 	mux.HandleFunc("/items/", handler.GetItemById)
 	mux.HandleFunc("/register", handler.Register)
 	mux.HandleFunc("/login", handler.Login)
+	mux.HandleFunc("/token", handler.RefreshToken)
 
+	mux.HandleFunc("/user/cart", middleware.AuthMiddleware(handler.GetUserCart))
 	mux.HandleFunc("/user/cart/items/", middleware.AuthMiddleware(handler.CartItems))
 	mux.HandleFunc("/user/orders", middleware.AuthMiddleware(handler.PlaceUserOrder))
-
 	mux.HandleFunc("/user/orders/history", middleware.AuthMiddleware(handler.GetUserOrders))
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

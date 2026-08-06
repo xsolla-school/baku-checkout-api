@@ -45,7 +45,7 @@
 
         <!-- 0. Authentication Panel -->
         <div class="panel">
-            <h2>0. Authentication & Token</h2>
+            <h2>0. Authentication & Tokens</h2>
             <div class="form-group">
                 <label for="authUsername">Username (Register)</label>
                 <input type="text" id="authUsername" value="john_doe">
@@ -63,9 +63,14 @@
                 <button class="primary" onclick="apiLogin()">Login</button>
             </div>
             <div class="form-group" style="border-top: 1px dashed #333; padding-top: 8px;">
-                <label for="jwtToken">Active Bearer JWT Token</label>
+                <label for="jwtToken">Active Bearer JWT Access Token</label>
                 <input type="text" id="jwtToken" placeholder="Paste token or Login to auto-fill">
             </div>
+            <div class="form-group">
+                <label for="refreshToken">Active Refresh Token</label>
+                <input type="text" id="refreshToken" placeholder="Auto-filled on Login/Register">
+            </div>
+            <button onclick="apiRefreshToken()" style="width: 100%; margin-top: 4px;">POST /token (Refresh Access Token)</button>
         </div>
 
         <!-- 1. Catalog APIs -->
@@ -94,7 +99,9 @@
         <!-- 2. Cart APIs -->
         <div class="panel">
             <h2>2. Protected Cart APIs</h2>
-            <div class="form-group">
+            <button class="primary" onclick="apiGetUserCart()" style="width: 100%; margin-bottom: 8px;">GET /user/cart</button>
+
+            <div class="form-group" style="border-top: 1px dashed #333; padding-top: 8px;">
                 <label for="cartItemID">Item ID</label>
                 <input type="number" id="cartItemID" value="1">
             </div>
@@ -170,9 +177,9 @@
     }
 
     async function sendRequest(url, method, headers = {}, body = null) {
-        // Auto-attach JWT Bearer token if present
+        // Auto-attach JWT Bearer token if present (except for public routes and token refresh)
         const token = document.getElementById('jwtToken').value.trim();
-        if (token) {
+        if (token && !headers['Authorization']) {
             headers['Authorization'] = `Bearer ${token}`;
         }
 
@@ -200,9 +207,14 @@
                 resHeaders["X-Cache-Hit"] = res.headers.get("X-Cache-Hit");
             }
 
-            // Auto-populate token input if authentication succeeded
+            // Auto-populate JWT token input if returned
             if (resData && resData.token) {
                 document.getElementById('jwtToken').value = resData.token;
+            }
+
+            // Auto-populate Refresh token input if returned
+            if (resData && resData.refresh_token) {
+                document.getElementById('refreshToken').value = resData.refresh_token;
             }
 
             logResponse(res.status, resHeaders, resData);
@@ -225,6 +237,11 @@
         sendRequest('/login', 'POST', {}, { email, password });
     }
 
+    function apiRefreshToken() {
+        const refreshToken = document.getElementById('refreshToken').value.trim();
+        sendRequest('/token', 'POST', { 'X-Refresh-Token': refreshToken });
+    }
+
     // 1. Catalog APIs
     function apiGetItems() {
         const cat = document.getElementById('categoryFilter').value;
@@ -238,6 +255,10 @@
     }
 
     // 2. Cart APIs
+    function apiGetUserCart() {
+        sendRequest('/user/cart', 'GET');
+    }
+
     function apiUpdateCart() {
         const itemId = document.getElementById('cartItemID').value;
         const qty = parseInt(document.getElementById('cartQuantity').value, 10);

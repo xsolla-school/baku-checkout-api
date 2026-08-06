@@ -4,6 +4,7 @@ import (
 	"checkout-api/models"
 	"database/sql"
 	"fmt"
+	"net/http"
 	"time"
 )
 
@@ -133,4 +134,47 @@ func (store *Store) RemoveCartItem(userID int, itemID int) (int, error) {
 	}
 
 	return 204, nil
+}
+func (store *Store) GetUserCart(userID int) (*models.Cart, int, error) {
+	query := `
+		SELECT c.updated_at, ci.item_id, i.price, ci.quantity
+		FROM carts c
+		LEFT JOIN cart_items ci ON c.user_id = ci.user_id
+		LEFT JOIN items i ON ci.item_id = i.id
+		WHERE c.user_id = $1`
+
+	rows, err := store.db.Query(query, userID)
+	if err != nil {
+		return nil, http.StatusInternalServerError, err
+	}
+	defer rows.Close()
+
+	cart := &models.Cart{
+		UserID:    userID,
+		Items:     []models.LineItem{},
+		UpdatedAt: time.Now(),
+	}
+
+	for rows.Next() {
+		var updatedAt time.Time
+		var itemID sql.NullInt64
+		var price sql.NullInt64
+		var quantity sql.NullInt64
+
+		if err := rows.Scan(&updatedAt, &itemID, &price, &quantity); err != nil {
+			return nil, http.StatusInternalServerError, err
+		}
+
+		cart.UpdatedAt = updatedAt
+
+		if itemID.Valid {
+			cart.Items = append(cart.Items, models.LineItem{
+				ItemID:   int(itemID.Int64),
+				Quantity: int(quantity.Int64),
+				Price:    int(price.Int64),
+			})
+		}
+	}
+
+	return cart, http.StatusOK, nil
 }
