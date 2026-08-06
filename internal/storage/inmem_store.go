@@ -8,23 +8,25 @@ import (
 
 // InMemStore is an in-memory store for items and orders.
 type InMemStore struct {
-	items       map[int]*models.Item
-	orders      map[int]*models.Order
-	carts       map[int]*models.Cart
-	users       map[string]*models.User
-	nextOrderID int
-	nextUserID  int
+	items              map[int]*models.Item
+	orders             map[int]*models.Order
+	carts              map[int]*models.Cart
+	users              map[string]*models.User
+	idempotencyRecords map[string]*models.IdempotencyRecord
+	nextOrderID        int
+	nextUserID         int
 }
 
 // NewInMemStore creates a Store pre-loaded with seed data.
 func NewInMemStore() *InMemStore {
 	s := &InMemStore{
-		items:       make(map[int]*models.Item),
-		orders:      make(map[int]*models.Order),
-		carts:       make(map[int]*models.Cart),
-		users:       make(map[string]*models.User),
-		nextOrderID: 1,
-		nextUserID:  1,
+		items:              make(map[int]*models.Item),
+		orders:             make(map[int]*models.Order),
+		carts:              make(map[int]*models.Cart),
+		users:              make(map[string]*models.User),
+		idempotencyRecords: make(map[string]*models.IdempotencyRecord),
+		nextOrderID:        1,
+		nextUserID:         1,
 	}
 
 	s.items[1] = &models.Item{ID: 1, Name: "Laptop", Description: "A fast laptop", Price: 120000, Stock: 10}
@@ -47,7 +49,7 @@ func (s *InMemStore) GetItems(_ context.Context) ([]*models.Item, error) {
 func (s *InMemStore) GetItem(_ context.Context, id int) (*models.Item, error) {
 	item := s.items[id]
 	if item == nil {
-		return nil, nil
+		return nil, ErrItemNotFound
 	}
 	return item, nil
 }
@@ -83,7 +85,7 @@ func (s *InMemStore) CreateUserCart(_ context.Context, cart *models.Cart) error 
 func (s *InMemStore) GetUserCart(_ context.Context, userID int) (*models.Cart, error) {
 	cart, ok := s.carts[userID]
 	if !ok {
-		return nil, nil
+		return nil, ErrCartNotFound
 	}
 	return cart, nil
 
@@ -97,7 +99,7 @@ func (s *InMemStore) DeleteUserCart(_ context.Context, userID int) error {
 func (s *InMemStore) UpdateCartItem(_ context.Context, userID int, itemID int, quantity int) (bool, error) {
 	cart := s.carts[userID]
 	if cart == nil {
-		return false, nil
+		return false, ErrCartNotFound
 	}
 
 	for i := range cart.Items {
@@ -107,12 +109,12 @@ func (s *InMemStore) UpdateCartItem(_ context.Context, userID int, itemID int, q
 		}
 	}
 
-	return false, nil
+	return false, ErrCartItemNotFound
 }
 func (s *InMemStore) RemoveCartItem(_ context.Context, userID int, itemID int) (bool, error) {
 	cart := s.carts[userID]
 	if cart == nil {
-		return false, nil
+		return false, ErrCartNotFound
 	}
 
 	for i, item := range cart.Items {
@@ -122,13 +124,13 @@ func (s *InMemStore) RemoveCartItem(_ context.Context, userID int, itemID int) (
 		}
 	}
 
-	return false, nil
+	return false, ErrCartItemNotFound
 }
 
 func (s *InMemStore) GetUserByUsername(_ context.Context, username string) (*models.User, error) {
 	user := s.users[username]
 	if user == nil {
-		return nil, nil
+		return nil, ErrUserNotFound
 	}
 
 	return user, nil
@@ -144,4 +146,18 @@ func (s *InMemStore) CreateUser(_ context.Context, username string, password str
 	s.nextUserID++
 
 	return user, nil
+}
+
+func (s *InMemStore) GetIdempotencyRecord(_ context.Context, key string) (*models.IdempotencyRecord, error) {
+	record := s.idempotencyRecords[key]
+	if record == nil {
+		return nil, nil
+	}
+
+	return record, nil
+}
+
+func (s *InMemStore) SaveIdempotencyRecord(_ context.Context, key string, record *models.IdempotencyRecord) error {
+	s.idempotencyRecords[key] = record
+	return nil
 }

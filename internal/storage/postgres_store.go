@@ -34,8 +34,6 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 		var item models.Item
 		err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
 		if err != nil {
-			// Handle the scan error, potentially breaking the loop or logging and continuing
-			fmt.Printf("unable to scan row: %vgi", err)
 			return nil, fmt.Errorf("unable to scan row: %w", err)
 		}
 		items = append(items, &item)
@@ -56,7 +54,7 @@ func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, erro
 	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return nil, nil
+			return nil, ErrItemNotFound
 		}
 		return nil, fmt.Errorf("%w: failed to run query on GetItem", err)
 	}
@@ -64,14 +62,31 @@ func (s *PostgresStore) GetItem(ctx context.Context, id int) (*models.Item, erro
 }
 
 func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error) {
-	// TODO: create an order in a transaction
-	// Use a context.Context passed as the first argument from your method
-	// Use transaction with conn.Begin(), conn.Exec()
 	tx, err := s.conn.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
+
+	if status == "paid" {
+		for _, item := range items {
+			var stock int
+			err = tx.QueryRow(
+				ctx,
+				"select stock from items where id = $1 for update",
+				item.ItemID,
+			).Scan(&stock)
+			if err != nil {
+				if err == pgx.ErrNoRows {
+					return nil, fmt.Errorf("%w: %d", ErrItemNotFound, item.ItemID)
+				}
+				return nil, fmt.Errorf("failed to lock item stock: %w", err)
+			}
+			if stock < item.Quantity {
+				return nil, fmt.Errorf("%w: item_id=%d", ErrInsufficientStock, item.ItemID)
+			}
+		}
+	}
 
 	var orderID int
 	err = tx.QueryRow(
@@ -101,17 +116,14 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []mod
 
 	if status == "paid" {
 		for _, item := range items {
-			result, err := tx.Exec(
+			_, err := tx.Exec(
 				ctx,
-				"update items set stock = stock - $1 where id = $2 and stock >= $1",
+				"update items set stock = stock - $1 where id = $2",
 				item.Quantity,
 				item.ItemID,
 			)
 			if err != nil {
 				return nil, fmt.Errorf("failed to update item stock: %w", err)
-			}
-			if result.RowsAffected() == 0 {
-				return nil, fmt.Errorf("failed to update item stock: item_id=%d", item.ItemID)
 			}
 		}
 	}
@@ -174,7 +186,7 @@ func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Ca
 		Scan(&cart.ID, &cart.UserID)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return nil, nil
+			return nil, ErrCartNotFound
 		}
 		return nil, fmt.Errorf("%w: failed to run query on GetUserCart", err)
 	}
@@ -227,7 +239,7 @@ func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID i
 	}
 
 	if result.RowsAffected() == 0 {
-		return false, nil
+		return false, ErrCartItemNotFound
 	}
 
 	return true, nil
@@ -247,7 +259,7 @@ func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID i
 	}
 
 	if result.RowsAffected() == 0 {
-		return false, nil
+		return false, ErrCartItemNotFound
 	}
 
 	return true, nil
@@ -260,7 +272,7 @@ func (s *PostgresStore) GetUserByUsername(ctx context.Context, username string) 
 	err := row.Scan(&user.ID, &user.Username, &user.Password, &user.CreatedAt)
 	if err != nil {
 		if err == pgx.ErrNoRows {
-			return nil, nil
+			return nil, ErrUserNotFound
 		}
 		return nil, fmt.Errorf("failed to get user by username: %w", err)
 	}
@@ -283,4 +295,45 @@ func (s *PostgresStore) CreateUser(ctx context.Context, username string, passwor
 	}
 
 	return &user, nil
+}
+
+func (s *PostgresStore) GetIdempotencyRecord(ctx context.Context, key string) (*models.IdempotencyRecord, error) {
+	row := s.conn.QueryRow(
+		ctx,
+		"select response_body, status_code, expires_at from idempotency_keys where idempotency_key = $1",
+		key,
+	)
+
+	var record models.IdempotencyRecord
+	err := row.Scan(&record.Response, &record.StatusCode, &record.Expiry)
+	if err != nil {
+		if err == pgx.ErrNoRows {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to get idempotency record: %w", err)
+	}
+
+	return &record, nil
+}
+
+func (s *PostgresStore) SaveIdempotencyRecord(ctx context.Context, key string, record *models.IdempotencyRecord) error {
+	_, err := s.conn.Exec(
+		ctx,
+		`insert into idempotency_keys (idempotency_key, response_body, status_code, expires_at)
+		values ($1, $2, $3, $4)
+		on conflict (idempotency_key)
+		do update set
+			response_body = excluded.response_body,
+			status_code = excluded.status_code,
+			expires_at = excluded.expires_at`,
+		key,
+		record.Response,
+		record.StatusCode,
+		record.Expiry,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to save idempotency record: %w", err)
+	}
+
+	return nil
 }
