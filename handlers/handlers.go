@@ -1,8 +1,11 @@
 package handlers
 
 import (
+	"checkout-api/auth"
 	"checkout-api/dtos"
+	"checkout-api/middleware"
 	"checkout-api/models"
+	"checkout-api/store"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -35,14 +38,19 @@ type ItemStore interface {
 	SaveIdempotencyRecord(rec *models.IdempotencyRecord)
 	GetUserByUsername(username string) *models.User
 	CreateUser(username, hashedPassword, firstName, lastName string) *models.User
+	SaveRefreshToken(refreshToken *models.RefreshToken) error
+	GetRefreshToken(token string) *models.RefreshToken
+	DeactivateRefreshToken(token string) error
 }
 
 type Handler struct {
 	itemStore ItemStore
+	auth      *auth.Manager
+	cache     *store.RedisCache
 }
 
-func NewHandler(itemStore ItemStore) *Handler {
-	return &Handler{itemStore: itemStore}
+func NewHandler(itemStore ItemStore, authManager *auth.Manager, cache *store.RedisCache) *Handler {
+	return &Handler{itemStore: itemStore, auth: authManager, cache: cache}
 }
 
 func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
@@ -85,12 +93,20 @@ func (handler *Handler) GetItemById(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
+	if cached := handler.cache.GetItem(id); cached != nil {
+		writer.Header().Set("X-Cache", "HIT")
+		writeJson(writer, http.StatusOK, cached)
+		return
+	}
+
 	item := handler.itemStore.GetItemById(id)
 	if item == nil {
 		writeJson(writer, http.StatusNotFound, map[string]string{"error": "item not found"})
 		return
 	}
 
+	handler.cache.SetItem(item) // populate cache for next time
+	writer.Header().Set("X-Cache", "MISS")
 	writeJson(writer, http.StatusOK, item)
 }
 
@@ -149,15 +165,13 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		//if expired, treat this as a fresh request
 	}
 
-	var req dtos.CreateOrderRequest
-	if err := json.Unmarshal(bodyBytes, &req); err != nil {
-		writeJson(writer, http.StatusBadRequest, map[string]string{
-			"error": err.Error(),
-		})
+	userID, ok := middleware.UserIDFromContext(request)
+	if !ok {
+		writeJson(writer, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
 		return
 	}
 
-	cart := handler.itemStore.GetUserCart(req.UserId)
+	cart := handler.itemStore.GetUserCart(userID)
 	if cart == nil {
 		writeJson(writer, http.StatusNotFound, map[string]string{
 			"error": "cart not found",
@@ -218,9 +232,8 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	//homework #4.
-	// It returns nil if any item no longer has enough stock.
-	newOrder := handler.itemStore.CreateOrder(req.UserId, lineItems, total, "paid")
+	//homework4
+	newOrder := handler.itemStore.CreateOrder(userID, lineItems, total, "paid")
 	if newOrder == nil {
 		writeJson(writer, http.StatusConflict, map[string]string{
 			"error": "one or more items went out of stock, order not placed",
@@ -228,7 +241,7 @@ func (handler *Handler) CreateOrder(writer http.ResponseWriter, request *http.Re
 		return
 	}
 
-	handler.itemStore.DeleteUserCart(req.UserId)
+	handler.itemStore.DeleteUserCart(userID)
 
 	body, err := json.Marshal(newOrder)
 	if err != nil {
@@ -298,13 +311,19 @@ func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http
 		return
 	}
 
+	userID, ok := middleware.UserIDFromContext(r)
+	if !ok {
+		writeJson(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
+		return
+	}
+
 	var req dtos.CreateUserCartRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	if handler.itemStore.GetUserCart(req.UserID) != nil {
+	if handler.itemStore.GetUserCart(userID) != nil {
 		http.Error(w, "cart already exists", http.StatusConflict)
 		return
 	}
@@ -333,7 +352,7 @@ func (handler *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http
 	}
 
 	userCart := &models.Cart{
-		UserID:         req.UserID,
+		UserID:         userID,
 		Items:          orderItems,
 		LastActivityAt: time.Now(),
 	}
@@ -348,15 +367,9 @@ func (handler *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userIDStr := r.Header.Get("X-User-ID")
-	if userIDStr == "" {
-		http.Error(w, "missing X-User-ID header", http.StatusBadRequest)
-		return
-	}
-
-	userID, err := strconv.Atoi(userIDStr)
-	if err != nil {
-		http.Error(w, "invalid X-User-ID header", http.StatusBadRequest)
+	userID, ok := middleware.UserIDFromContext(r)
+	if !ok {
+		writeJson(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
 		return
 	}
 
@@ -379,6 +392,11 @@ func (handler *Handler) UpdateUserCartItemQuantity(w http.ResponseWriter, r *htt
 		return
 	}
 
+	userID, ok := middleware.UserIDFromContext(r)
+	if !ok {
+		writeJson(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
+		return
+	}
 	itemIDStr := r.PathValue("id")
 	itemID, err := strconv.Atoi(itemIDStr)
 	if err != nil {
@@ -397,7 +415,7 @@ func (handler *Handler) UpdateUserCartItemQuantity(w http.ResponseWriter, r *htt
 		return
 	}
 
-	cart := handler.itemStore.GetUserCart(req.UserID)
+	cart := handler.itemStore.GetUserCart(userID)
 	if cart == nil {
 		http.Error(w, "cart not found", http.StatusNotFound)
 		return
@@ -417,7 +435,7 @@ func (handler *Handler) UpdateUserCartItemQuantity(w http.ResponseWriter, r *htt
 	}
 
 	updatedCart := handler.itemStore.UpdateCartItemQuantity(
-		req.UserID,
+		userID,
 		itemID,
 		req.Quantity,
 	)
@@ -439,13 +457,13 @@ func (handler *Handler) DeleteUserCartItem(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	var req dtos.DeleteCartItemRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
+	userID, ok := middleware.UserIDFromContext(r)
+	if !ok {
+		writeJson(w, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
 		return
 	}
 
-	cart := handler.itemStore.GetUserCart(req.UserID)
+	cart := handler.itemStore.GetUserCart(userID)
 	if cart == nil {
 		http.Error(w, "cart not found", http.StatusNotFound)
 		return
@@ -464,13 +482,13 @@ func (handler *Handler) DeleteUserCartItem(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	handler.itemStore.RemoveCartItem(req.UserID, itemID)
+	handler.itemStore.RemoveCartItem(userID, itemID)
 
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // Signup Homework2 asks for username + password (text, but passwords are always bcrypt-hashed)
-// or the database — nothing plaintext is ever persisted or logged.
+// or the database
 func (handler *Handler) Signup(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -508,4 +526,91 @@ func (handler *Handler) Signup(w http.ResponseWriter, r *http.Request) {
 	// user.Password is tagged `json:"-"` in the model, so the hash never
 	// gets serialized back to the client.
 	writeJson(w, http.StatusCreated, user)
+}
+
+func (handler *Handler) Login(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req dtos.LoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJson(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	user := handler.itemStore.GetUserByUsername(req.Username)
+	if user == nil || bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.Password)) != nil {
+		writeJson(w, http.StatusUnauthorized, map[string]string{"error": "invalid username or password"})
+		return
+	}
+
+	accessToken, expiresAt, err := handler.auth.GenerateAccessToken(user.ID)
+	if err != nil {
+		writeJson(w, http.StatusInternalServerError, map[string]string{"error": "failed to generate token"})
+		return
+	}
+	refreshToken, err := auth.GenerateRefreshToken()
+	if err != nil {
+		writeJson(w, http.StatusInternalServerError, map[string]string{"error": "failed to generate refresh token"})
+		return
+	}
+	if err := handler.itemStore.SaveRefreshToken(&models.RefreshToken{
+		UserID: user.ID, Token: refreshToken, ExpiresAt: time.Now().Add(30 * 24 * time.Hour),
+	}); err != nil {
+		writeJson(w, http.StatusInternalServerError, map[string]string{"error": "failed to persist refresh token"})
+		return
+	}
+
+	writeJson(w, http.StatusOK, models.TokenPairResponse{
+		AccessToken: accessToken, RefreshToken: refreshToken,
+		ExpiresIn: int(time.Until(expiresAt).Seconds()),
+	})
+}
+
+func (handler *Handler) RefreshToken(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	// GETs conventionally carry no body, so the token comes in as a query param.
+	refreshTokenStr := r.URL.Query().Get("refresh_token")
+	if refreshTokenStr == "" {
+		writeJson(w, http.StatusBadRequest, map[string]string{"error": "missing refresh_token"})
+		return
+	}
+
+	stored := handler.itemStore.GetRefreshToken(refreshTokenStr)
+	if stored == nil || !stored.Active || time.Now().After(stored.ExpiresAt) {
+		writeJson(w, http.StatusUnauthorized, map[string]string{"error": "invalid, revoked, or expired refresh token"})
+		return
+	}
+
+	// rotation: burn the old token so it can't be replayed if it was stolen
+	if err := handler.itemStore.DeactivateRefreshToken(stored.Token); err != nil {
+		writeJson(w, http.StatusInternalServerError, map[string]string{"error": "failed to rotate token"})
+		return
+	}
+
+	accessToken, expiresAt, err := handler.auth.GenerateAccessToken(stored.UserID)
+	if err != nil {
+		writeJson(w, http.StatusInternalServerError, map[string]string{"error": "failed to generate token"})
+		return
+	}
+	newRefreshToken, err := auth.GenerateRefreshToken()
+	if err != nil {
+		writeJson(w, http.StatusInternalServerError, map[string]string{"error": "failed to generate refresh token"})
+		return
+	}
+	if err := handler.itemStore.SaveRefreshToken(&models.RefreshToken{
+		UserID: stored.UserID, Token: newRefreshToken, ExpiresAt: time.Now().Add(30 * 24 * time.Hour),
+	}); err != nil {
+		writeJson(w, http.StatusInternalServerError, map[string]string{"error": "failed to persist refresh token"})
+		return
+	}
+
+	writeJson(w, http.StatusOK, models.TokenPairResponse{
+		AccessToken: accessToken, RefreshToken: newRefreshToken,
+		ExpiresIn: int(time.Until(expiresAt).Seconds()),
+	})
 }

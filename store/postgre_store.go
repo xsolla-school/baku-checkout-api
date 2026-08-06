@@ -403,3 +403,37 @@ func (s *PostgresStore) CreateUser(username, hashedPassword, firstName, lastName
 	}
 	return &u
 }
+
+//token
+
+func (s *PostgresStore) SaveRefreshToken(rt *models.RefreshToken) error {
+	ctx := context.Background()
+	_, err := s.conn.Exec(ctx, `
+		INSERT INTO refresh_tokens (user_id, token, expires_at)
+		VALUES ($1, $2, $3)`,
+		rt.UserID, rt.Token, rt.ExpiresAt,
+	)
+	return err
+}
+
+func (s *PostgresStore) GetRefreshToken(token string) *models.RefreshToken {
+	ctx := context.Background()
+	var rt models.RefreshToken
+	err := s.conn.QueryRow(ctx, `
+		SELECT id, user_id, token, active, expires_at, created_at
+		FROM refresh_tokens WHERE token = $1`, token,
+	).Scan(&rt.ID, &rt.UserID, &rt.Token, &rt.Active, &rt.ExpiresAt, &rt.CreatedAt)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			log.Printf("GetRefreshToken: %v", err)
+		}
+		return nil
+	}
+	return &rt
+}
+
+func (s *PostgresStore) DeactivateRefreshToken(token string) error {
+	ctx := context.Background()
+	_, err := s.conn.Exec(ctx, `UPDATE refresh_tokens SET active = FALSE WHERE token = $1`, token)
+	return err
+}

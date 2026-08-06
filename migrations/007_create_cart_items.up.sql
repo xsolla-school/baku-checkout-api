@@ -1,4 +1,3 @@
--- 007_create_cart_items_up.sql
 BEGIN;
 
 CREATE TABLE cart_items (

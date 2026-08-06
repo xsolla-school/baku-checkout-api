@@ -62,3 +62,11 @@ type TokenPairResponse struct {
 	RefreshToken string `json:"refresh_token"`
 	ExpiresIn    int    `json:"expires_in"` // seconds until access token expiry
 }
+type RefreshToken struct {
+	ID        int
+	UserID    int
+	Token     string
+	Active    bool
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
