@@ -36,6 +36,10 @@ type User struct {
 	ID        int    `json:"id"`
 	FirstName string `json:"first_name"`
 	LastName  string `json:"last_name"`
+	Email     string `json:"email"`
+	Password  string `json:"password"`
+	Role      string `json:"role"`
+	CreatedAt string `json:"created_at"`
 }
 
 type CartItem struct {
@@ -66,13 +70,17 @@ type RefreshToken struct {
 	Revoked   bool      `json:"revoked"`
 }
 
-type LoginRequest struct {
-	Username string `json:"username"`
+type AuthRequest struct {
+	Email    string `json:"email"`
 	Password string `json:"password"`
 }
 
 type AuthResponse struct {
 	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+}
+
+type RefreshRequest struct {
 	RefreshToken string `json:"refresh_token"`
 }
 

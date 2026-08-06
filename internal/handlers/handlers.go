@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"checkout-api/config"
 	"checkout-api/internal/models"
+	"checkout-api/internal/service"
 	"context"
 	"encoding/json"
 	"log"
@@ -9,8 +11,6 @@ import (
 	"strconv"
 	"strings"
 )
-
-// timestamps related with different zone
 
 type Store interface {
 	GetItems(ctx context.Context, filterRequest models.FilterRequest) ([]*models.Item, error)
@@ -26,15 +26,19 @@ type Store interface {
 	UpdateStock(ctx context.Context, id int, stock int) error
 	CheckIdempotencyKey(ctx context.Context, userID int, key string) (int, []byte, error)
 	AddIdempotencyKey(ctx context.Context, userID int, key string, statusCode int, body []byte) error
+	GetUserByEmail(ctx context.Context, email string) (*models.User, error)
+	CreateUser(ctx context.Context, user *models.User) error
 }
 
 type Handler struct {
-	store Store
+	service *service.Service
+	cfg     *config.Config
 }
 
-func NewHandler(s Store) *Handler {
+func NewHandler(service *service.Service, cfg *config.Config) *Handler {
 	return &Handler{
-		store: s,
+		service: service,
+		cfg:     cfg,
 	}
 }
 
@@ -49,7 +53,7 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 	filterRequest.Category = queryParams.Get("category")
 	filterRequest.Sort = queryParams.Get("sort")
 
-	items, err := h.store.GetItems(r.Context(), filterRequest)
+	items, err := h.service.GetItems(r.Context(), filterRequest)
 
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -76,7 +80,7 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	item, err := h.store.GetItemByID(r.Context(), id)
+	item, err := h.service.GetItemByID(r.Context(), id)
 
 	if err != nil {
 		http.Error(w, "Item not found", http.StatusNotFound)
@@ -106,7 +110,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	statusCode, cachedBody, err := h.store.CheckIdempotencyKey(r.Context(), userID, idempotencyKey)
+	statusCode, cachedBody, err := h.service.CheckIdempotencyKey(r.Context(), userID, idempotencyKey)
 	if err != nil {
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 		return
@@ -119,7 +123,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	createdOrder, err := h.store.CreateOrder(r.Context(), userID)
+	createdOrder, err := h.service.CreateOrder(r.Context(), userID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -131,7 +135,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.store.AddIdempotencyKey(r.Context(), userID, idempotencyKey, http.StatusCreated, responseBody); err != nil {
+	if err := h.service.AddIdempotencyKey(r.Context(), userID, idempotencyKey, http.StatusCreated, responseBody); err != nil {
 		log.Printf("failed to save idempotency key: %v", err)
 	}
 
@@ -155,7 +159,7 @@ func (h *Handler) GetOrderByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	order, err := h.store.GetOrderByID(r.Context(), id)
+	order, err := h.service.GetOrderByID(r.Context(), id)
 
 	if err != nil {
 		http.Error(w, "Order not found", http.StatusNotFound)
@@ -180,7 +184,7 @@ func (h *Handler) GetUserOrders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userOrders, err := h.store.GetUserOrders(r.Context(), id)
+	userOrders, err := h.service.GetUserOrders(r.Context(), id)
 
 	if err != nil {
 		http.Error(w, "User order not found", http.StatusNotFound)
@@ -206,7 +210,7 @@ func (h *Handler) CancelOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	er := h.store.CancelOrder(r.Context(), id)
+	er := h.service.CancelOrder(r.Context(), id)
 
 	if er != nil {
 		http.Error(w, "Order not found", http.StatusNotFound)
@@ -238,7 +242,7 @@ func (h *Handler) UpdateStock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	er := h.store.UpdateStock(r.Context(), id, req.Stock)
+	er := h.service.UpdateStock(r.Context(), id, req.Stock)
 	if er != nil {
 		http.Error(w, er.Error(), http.StatusBadRequest)
 		return
@@ -260,7 +264,7 @@ func (h *Handler) CreateCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart, err := h.store.CreateCart(r.Context(), req.UserID, req.CartItems)
+	cart, err := h.service.CreateCart(r.Context(), req.UserID, req.CartItems)
 
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -284,7 +288,7 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cart, err := h.store.GetUserCart(r.Context(), id)
+	cart, err := h.service.GetUserCart(r.Context(), id)
 
 	if err != nil {
 		http.Error(w, "Cart not found", http.StatusNotFound)
@@ -313,7 +317,7 @@ func (h *Handler) UpdateCartItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updatedCart, err := h.store.UpdateCartItems(r.Context(), userID, req.ItemID, req.Quantity)
+	updatedCart, err := h.service.UpdateCartItems(r.Context(), userID, req.ItemID, req.Quantity)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -337,7 +341,7 @@ func (h *Handler) DeleteCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = h.store.DeleteCart(r.Context(), id)
+	err = h.service.DeleteCart(r.Context(), id)
 
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

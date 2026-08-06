@@ -1,71 +1,23 @@
 package main
 
 import (
+	"checkout-api/config"
 	"checkout-api/internal/handlers"
 	"checkout-api/internal/service"
 	"checkout-api/internal/store"
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
-	"os"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/joho/godotenv"
 )
-
-type Config struct {
-	Port          string
-	DbURL         string
-	JWTSecret     string
-	RefreshSecret string
-}
-
-func loadConfig() (*Config, error) {
-
-	err := godotenv.Load(".env")
-
-	if err != nil {
-		log.Fatal("Error loading .env file")
-	}
-
-	port := os.Getenv("PORT")
-
-	if port == "" {
-		port = "8080"
-	}
-
-	dbURL := os.Getenv("DB_URL")
-	if dbURL == "" {
-		return nil, errors.New("DATABASE_URL environment variable not set")
-	}
-
-	jwtSecret := os.Getenv("JWT_SECRET")
-	if jwtSecret == "" {
-		return nil, errors.New("JWT_SECRET environment variable not set")
-	}
-
-	refreshSecret := os.Getenv("REFRESH_TOKEN_SECRET")
-	if refreshSecret == "" {
-		return nil, errors.New("REFRESH_SECRET environment variable not set")
-	}
-
-	cfg := &Config{
-		Port:          port,
-		DbURL:         dbURL,
-		JWTSecret:     jwtSecret,
-		RefreshSecret: refreshSecret,
-	}
-
-	return cfg, nil
-}
 
 func main() {
 
 	fmt.Sprintln("Starting server on port 8080...")
 
-	cfg, err := loadConfig()
+	cfg, err := config.LoadConfig()
 
 	if err != nil {
 		log.Fatalf("Error loading config: %v", err)
@@ -84,8 +36,8 @@ func main() {
 	fmt.Println("successfully connected to db")
 
 	newStore := store.NewStore(conn)
-	svc := service.NewService(newStore)
-	h := handlers.NewHandler(svc)
+	svc := service.NewService(newStore, cfg)
+	h := handlers.NewHandler(svc, cfg)
 
 	mux := http.NewServeMux()
 
@@ -93,16 +45,26 @@ func main() {
 	mux.HandleFunc("GET /items/{id}", h.GetItemByID)
 	mux.HandleFunc("PATCH /items/{id}", h.UpdateStock)
 
-	mux.HandleFunc("POST /user/orders", h.CreateOrder)
+	//mux.HandleFunc("POST /user/orders", h.CreateOrder)
 	mux.HandleFunc("GET /orders/{id}", h.GetOrderByID)
 	mux.HandleFunc("GET /users/{id}/orders", h.GetUserOrders)
 	mux.HandleFunc("POST /orders/{id}", h.CancelOrder)
 
 	mux.HandleFunc("POST /user/cart", h.CreateCart)
-	mux.HandleFunc("GET /user/cart", h.GetUserCart)
+	//mux.HandleFunc("GET /user/cart", h.GetUserCart)
 	mux.HandleFunc("PATCH /user/cart/items/{id}", h.UpdateCartItems)
 
 	mux.HandleFunc("DELETE /user/cart", h.DeleteCart)
+
+	mux.HandleFunc("POST /auth/signup", h.SignUpHandler)
+	mux.HandleFunc("POST /auth/login", h.LoginHandler)
+	mux.HandleFunc("POST /auth/refresh", h.RefreshHandler)
+
+	cartHandler := http.HandlerFunc(h.GetUserCart)
+	mux.Handle("GET /cart", h.AuthMiddleware(cartHandler))
+
+	orderHandler := http.HandlerFunc(h.CreateOrder)
+	mux.Handle("POST /orders", h.AuthMiddleware(orderHandler))
 
 	registerDocsRoutes(mux)
 
