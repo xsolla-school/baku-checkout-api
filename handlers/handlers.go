@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/crypto/bcrypt"
 	"net/http"
@@ -29,6 +28,9 @@ type ItemStore interface {
 	SaveUser(ctx context.Context, email string, hash []byte) error
 	FindUserByEmail(ctx context.Context, email string) (models.User, error)
 	SaveRefreshToken(ctx context.Context, userID int, tokenHash string, expiresAt time.Time) error
+	FindRefreshTokenByHash(ctx context.Context, tokenHash string) (models.RefreshToken, error)
+	DeactivateRefreshToken(ctx context.Context, tokenHash string) (bool, error)
+	DeactivateRefreshTokensForUser(ctx context.Context, userID int) error
 }
 
 var SigningSecret string = "5298365169"
@@ -333,14 +335,7 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// issue jwt
-	fifteenAfter := time.Now().Add(15 * time.Minute)
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		ExpiresAt: jwt.NewNumericDate(fifteenAfter),
-		Subject:   strconv.Itoa(user.ID),
-		IssuedAt:  jwt.NewNumericDate(time.Now()),
-	})
-
-	signedString, err := token.SignedString([]byte(SigningSecret))
+	signedString, err := signJWT(user.ID)
 	if err != nil {
 		fmt.Printf("cannot generate signed string %q", err.Error())
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
@@ -413,11 +408,76 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) IssueJWT(w http.ResponseWriter, r *http.Request) {
-	// TODO: implement issueing of new JWT with refresh token
-	// check if refresh_token exists in the db and still active
-	// generate a new JWT
-	// generate a new random string (bonus: if you use a CSPRNG to generate a random sequence of bytes) as refresh_token
-	// save new refresh token in db
-	// deactivate old refresh token
+	raw := r.URL.Query().Get("refresh_token")
+	if raw == "" {
+		http.Error(w, "refresh_token is required", http.StatusBadRequest)
+		return
+	}
 
+	rt, err := h.store.FindRefreshTokenByHash(r.Context(), hashToken(raw))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		fmt.Printf("cannot query refresh token %q", err.Error())
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	if !rt.IsActive {
+		// token was already rotated/revoked -> likely theft: revoke the whole family
+		if err := h.store.DeactivateRefreshTokensForUser(r.Context(), rt.UserID); err != nil {
+			fmt.Printf("cannot revoke refresh tokens for user %d %q", rt.UserID, err.Error())
+		}
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	if time.Now().After(rt.ExpiresAt) {
+		// natural expiry: client must re-login; no family revocation
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	// rotate: issue a new refresh token and JWT
+	newRaw, err := generateRefreshToken()
+	if err != nil {
+		fmt.Printf("cannot generate refresh token %q", err.Error())
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	newJWT, err := signJWT(rt.UserID)
+	if err != nil {
+		fmt.Printf("cannot generate signed string %q", err.Error())
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	deactivated, err := h.store.DeactivateRefreshToken(r.Context(), rt.TokenHash)
+	if err != nil {
+		fmt.Printf("cannot deactivate refresh token %q", err.Error())
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+	if !deactivated {
+		// already consumed concurrently -> treat as reuse
+		if err := h.store.DeactivateRefreshTokensForUser(r.Context(), rt.UserID); err != nil {
+			fmt.Printf("cannot revoke refresh tokens for user %d %q", rt.UserID, err.Error())
+		}
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	if err := h.store.SaveRefreshToken(r.Context(), rt.UserID, hashToken(newRaw), time.Now().Add(refreshTokenTTL)); err != nil {
+		fmt.Printf("cannot store refresh token %q", err.Error())
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, AuthResponse{
+		JWT:          newJWT,
+		RefreshToken: newRaw,
+	})
 }

@@ -183,3 +183,25 @@ func (s *PostgresStore) SaveRefreshToken(ctx context.Context, userID int, tokenH
 	_, err := s.DB().InsertRefreshToken(ctx, userID, tokenHash, expiresAt)
 	return err
 }
+
+func (s *PostgresStore) FindRefreshTokenByHash(ctx context.Context, tokenHash string) (models.RefreshToken, error) {
+	var rt models.RefreshToken
+	err := s.DB().GetRefreshTokenByHash(ctx, tokenHash).Scan(&rt.ID, &rt.UserID, &rt.TokenHash, &rt.IsActive, &rt.ExpiresAt, &rt.CreatedAt)
+	if err != nil {
+		return models.RefreshToken{}, err
+	}
+	return rt, nil
+}
+
+func (s *PostgresStore) DeactivateRefreshToken(ctx context.Context, tokenHash string) (bool, error) {
+	tag, err := s.DB().DeactivateRefreshToken(ctx, tokenHash)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+func (s *PostgresStore) DeactivateRefreshTokensForUser(ctx context.Context, userID int) error {
+	_, err := s.DB().DeactivateRefreshTokensForUser(ctx, userID)
+	return err
+}

@@ -149,3 +149,31 @@ func (s *InMemStore) SaveRefreshToken(_ context.Context, userID int, tokenHash s
 	s.nextRefreshID++
 	return nil
 }
+
+func (s *InMemStore) FindRefreshTokenByHash(_ context.Context, tokenHash string) (models.RefreshToken, error) {
+	rt, ok := s.refreshTokens[tokenHash]
+	if !ok {
+		return models.RefreshToken{}, pgx.ErrNoRows
+	}
+	return rt, nil
+}
+
+func (s *InMemStore) DeactivateRefreshToken(_ context.Context, tokenHash string) (bool, error) {
+	rt, ok := s.refreshTokens[tokenHash]
+	if !ok || !rt.IsActive {
+		return false, nil
+	}
+	rt.IsActive = false
+	s.refreshTokens[tokenHash] = rt
+	return true, nil
+}
+
+func (s *InMemStore) DeactivateRefreshTokensForUser(_ context.Context, userID int) error {
+	for hash, rt := range s.refreshTokens {
+		if rt.UserID == userID && rt.IsActive {
+			rt.IsActive = false
+			s.refreshTokens[hash] = rt
+		}
+	}
+	return nil
+}

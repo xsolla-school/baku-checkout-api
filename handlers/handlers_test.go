@@ -130,16 +130,16 @@ func TestGetUserCart(t *testing.T) {
 			wantBody:   `"items":[{"id":1,"name":"Laptop"`,
 		},
 		{
-			name:       "missing user ID header",
+			name:       "missing authorization header",
 			userID:     "",
 			setupCart:  false,
-			wantStatus: http.StatusBadRequest,
+			wantStatus: http.StatusUnauthorized,
 		},
 		{
-			name:       "invalid user ID header",
+			name:       "invalid subject claim",
 			userID:     "invalid",
 			setupCart:  false,
-			wantStatus: http.StatusBadRequest,
+			wantStatus: http.StatusUnauthorized,
 		},
 	}
 
@@ -154,16 +154,16 @@ func TestGetUserCart(t *testing.T) {
 				createReq.Header.Set("Content-Type", "application/json")
 				createReq.SetPathValue("item_id", "1")
 				createW := httptest.NewRecorder()
-				h.UpsertCartItem(createW, createReq)
+				h.RequireAuth(h.UpsertCartItem)(createW, createReq)
 			}
 
 			req := httptest.NewRequest(http.MethodGet, "/user/cart", nil)
 			if tt.userID != "" {
-				req.Header.Set("X-User-ID", tt.userID)
+				req.Header.Set("Authorization", "Bearer "+testJWT(t, tt.userID))
 			}
 			w := httptest.NewRecorder()
 
-			h.GetUserCart(w, req)
+			h.RequireAuth(h.GetUserCart)(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)
@@ -200,11 +200,11 @@ func TestCreateOrder(t *testing.T) {
 			wantStatus: http.StatusBadRequest,
 		},
 		{
-			name:       "missing X-User-ID header",
+			name:       "missing authorization header",
 			userID:     "",
 			idempotKey: "key-003",
 			body:       `{"line_items":[{"item_id":1,"quantity":1,"price":120000}],"total":120000}`,
-			wantStatus: http.StatusBadRequest,
+			wantStatus: http.StatusUnauthorized,
 		},
 		{
 			name:       "missing idempotency key",
@@ -231,14 +231,14 @@ func TestCreateOrder(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/orders", strings.NewReader(tt.body))
 			req.Header.Set("Content-Type", "application/json")
 			if tt.userID != "" {
-				req.Header.Set("X-User-ID", tt.userID)
+				req.Header.Set("Authorization", "Bearer "+testJWT(t, tt.userID))
 			}
 			if tt.idempotKey != "" {
 				req.Header.Set("Idempotency-Key", tt.idempotKey)
 			}
 			w := httptest.NewRecorder()
 
-			h.CreateOrder(w, req)
+			h.RequireAuth(h.CreateOrder)(w, req)
 
 			if w.Code != tt.wantStatus {
 				t.Errorf("status = %d, want %d", w.Code, tt.wantStatus)

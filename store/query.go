@@ -86,3 +86,15 @@ func (q *Query) GetUserByEmail(ctx context.Context, email string) pgx.Row {
 func (q *Query) InsertRefreshToken(ctx context.Context, userID int, tokenHash string, expiresAt time.Time) (pgconn.CommandTag, error) {
 	return q.DBTX.Exec(ctx, "insert into refresh_tokens (user_id, token_value, expires_at) values ($1, $2, $3)", userID, tokenHash, expiresAt)
 }
+
+func (q *Query) GetRefreshTokenByHash(ctx context.Context, tokenHash string) pgx.Row {
+	return q.DBTX.QueryRow(ctx, "select id, user_id, token_value, is_active, expires_at, created_at from refresh_tokens where token_value = $1", tokenHash)
+}
+
+func (q *Query) DeactivateRefreshToken(ctx context.Context, tokenHash string) (pgconn.CommandTag, error) {
+	return q.DBTX.Exec(ctx, "update refresh_tokens set is_active = false where token_value = $1 and is_active = true", tokenHash)
+}
+
+func (q *Query) DeactivateRefreshTokensForUser(ctx context.Context, userID int) (pgconn.CommandTag, error) {
+	return q.DBTX.Exec(ctx, "update refresh_tokens set is_active = false where user_id = $1 and is_active = true", userID)
+}
