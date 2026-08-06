@@ -8,6 +8,7 @@ import (
 
 	"checkout-api/internal/models"
 	storage "checkout-api/internal/storage"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type UserStore interface {
@@ -44,7 +45,12 @@ func (s *UserService) SignUp(ctx context.Context, username string, password stri
 		return nil, fmt.Errorf("sign up: %w", ErrUsernameTaken)
 	}
 
-	user, err := s.store.CreateUser(ctx, username, password)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, fmt.Errorf("hash password: %w", err)
+	}
+
+	user, err := s.store.CreateUser(ctx, username, string(hash))
 	if err != nil {
 		return nil, fmt.Errorf("create user: %w", err)
 	}

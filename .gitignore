@@ -12,6 +12,7 @@ checkout-api
 vendor/
 .gocache/
 .gotmp
+.gomodcache
 
 # Environment
 .env
