@@ -37,7 +37,7 @@ func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Ca
 		return nil, fmt.Errorf("failed to get cart: %w", err)
 	}
 
-	rows, err := s.conn.Query(ctx, "SELECT item_id, quantity, price FROM cart_items WHERE cart_id = $1", cartID)
+	rows, err := s.conn.Query(ctx, "SELECT item_id, quantity, price FROM cart_items ci JOIN items i ON ci.item_id = i.id WHERE cart_id = $1", cartID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get cart items: %w", err)
 	}
@@ -103,32 +103,71 @@ func (s *PostgresStore) AddToCart(ctx context.Context, userID int, item models.L
 	defer tx.Rollback(ctx)
 
 	var cartID int
-	err = tx.QueryRow(ctx, "SELECT id FROM carts WHERE user_id = $1", userID).Scan(&cartID)
+
+	err = tx.QueryRow(
+		ctx,
+		"SELECT id FROM carts WHERE user_id = $1",
+		userID,
+	).Scan(&cartID)
+
 	if err != nil {
-		// Create cart if not exists
-		err = tx.QueryRow(ctx, "INSERT INTO carts (user_id) VALUES ($1) RETURNING id", userID).Scan(&cartID)
+		err = tx.QueryRow(
+			ctx,
+			"INSERT INTO carts (user_id) VALUES ($1) RETURNING id",
+			userID,
+		).Scan(&cartID)
+
 		if err != nil {
 			return fmt.Errorf("failed to create cart: %w", err)
 		}
 	}
 
-	_, err = tx.Exec(
+	var existingQuantity int
+
+	err = tx.QueryRow(
 		ctx,
 		`
-    INSERT INTO cart_items 
-    (cart_id, item_id, quantity, price)
-    VALUES ($1, $2, $3, $4)
-    ON CONFLICT (cart_id, item_id)
-    DO UPDATE SET 
-        quantity = cart_items.quantity + EXCLUDED.quantity
-    `,
+		SELECT quantity
+		FROM cart_items
+		WHERE cart_id = $1 AND item_id = $2
+		`,
 		cartID,
 		item.ItemID,
-		item.Quantity,
-		item.Price,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to add item to cart: %w", err)
+	).Scan(&existingQuantity)
+
+	if err == nil {
+		_, err = tx.Exec(
+			ctx,
+			`
+			UPDATE cart_items
+			SET quantity = quantity + $1
+			WHERE cart_id = $2 AND item_id = $3
+			`,
+			item.Quantity,
+			cartID,
+			item.ItemID,
+		)
+
+		if err != nil {
+			return fmt.Errorf("failed to update cart item: %w", err)
+		}
+
+	} else {
+		_, err = tx.Exec(
+			ctx,
+			`
+			INSERT INTO cart_items
+			(cart_id, item_id, quantity)
+			VALUES ($1, $2, $3)
+			`,
+			cartID,
+			item.ItemID,
+			item.Quantity,
+		)
+
+		if err != nil {
+			return fmt.Errorf("failed to add item to cart: %w", err)
+		}
 	}
 
 	return tx.Commit(ctx)

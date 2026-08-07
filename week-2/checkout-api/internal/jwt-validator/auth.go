@@ -10,7 +10,7 @@ import (
 
 type contextKey string
 
-const UserIDKey contextKey = "userID"
+const UserIDKey contextKey = "user_id"
 
 func JWTAuth(secret []byte) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
