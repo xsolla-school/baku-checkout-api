@@ -5,14 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/golang-jwt/jwt/v5"
-	"github.com/jackc/pgx/v5"
-	"golang.org/x/crypto/bcrypt"
 	"net/http"
 	"net/mail"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/crypto/bcrypt"
 
 	"checkout-api/models"
 )
@@ -401,6 +402,9 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 	// TODO: do it yourself
 	// generate a random string(bonus: if you use a CSPRNG to generate a random sequence of bytes)
 	// insert into refresh_tokens (token_value, is_active) values ("sOmERANdomlYGeNERATEDstRing", 1)
+
+
+
 
 	writeJSON(w, http.StatusOK, AuthResponse{
 		JWT:          signedString,

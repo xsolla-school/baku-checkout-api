@@ -177,3 +177,25 @@ func (s *PostgresStore) SaveUser(ctx context.Context, email string, hash []byte)
 	_, err := s.DB().InsertUser(ctx, email, hash)
 	return err
 }
+
+func (s *PostgresStore) SaveRefreshToken(ctx context.Context, userID int, token string) error {
+	_, err := s.DB().InsertRefreshToken(ctx, userID, token)
+	return err
+}
+
+func (s *PostgresStore) FindRefreshToken(ctx context.Context, token string) (int, bool, error) {
+	var userID int
+	var active bool
+
+	err := s.DB().GetRefreshToken(ctx, token).Scan(&userID, &active)
+	if err != nil {
+		return 0, false, err
+	}
+
+	return userID, active, nil
+}
+
+func (s *PostgresStore) DeactivateRefreshToken(ctx context.Context, token string) error {
+	_, err := s.DB().DeactivateRefreshToken(ctx, token)
+	return err
+}
