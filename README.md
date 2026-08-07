@@ -1,74 +1,224 @@
-# Checkout API
+# Week 2 - Lecture 2
+## Application Security
 
-Xsolla School training project — a simplified checkout API built with Go.
+### Overview
 
-Students build this service incrementally across lectures, starting from a basic HTTP server and evolving it into a production-ready system with persistence, authentication, observability, and more.
+This lecture focuses on securing the application using JWT authentication, refresh tokens, middleware, bcrypt, and environment variables.
 
-## Prerequisites
+---
 
-- Go 1.21+
-- curl or Postman (for testing endpoints)
-- A code editor (VS Code, GoLand, etc.)
+## Technologies
 
-## Quick Start
+- Go
+- PostgreSQL
+- JWT
+- bcrypt
+- crypto/rand
+- godotenv
+
+---
+
+## Features
+
+- User registration
+- User login
+- Password hashing
+- JWT authentication
+- Refresh Tokens
+- Refresh Token Rotation
+- JWT Middleware
+- Protected Routes
+- Environment Variables
+- Secure Random Token Generation
+
+---
+
+## Project Structure
+
+```
+handlers/
+    Authentication endpoints
+
+middleware/
+    JWT middleware
+
+store/
+    Database operations
+
+models/
+    Application models
+```
+
+---
+
+## Environment Variables
+
+Create a `.env` file.
+
+Example:
+
+```env
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/week02_lecture02?sslmode=disable
+
+JWT_SECRET=your_secret_here
+```
+
+---
+
+## Database Setup
+
+Create the database.
+
+```sql
+CREATE DATABASE week02_lecture02;
+```
+
+Run migrations.
 
 ```bash
-go run main.go
+migrate -path migrations \
+-database "postgres://postgres:postgres@localhost:5432/week02_lecture02?sslmode=disable" \
+up
 ```
 
-The server starts on http://localhost:8080.
+---
 
-## API Endpoints
-
-### GET /items
-
-Returns all available items.
+## Run
 
 ```bash
-curl http://localhost:8080/items
+go mod tidy
+
+go run .
 ```
 
-### POST /orders
-
-Creates an order with mock payment processing.
-
-```bash
-curl -X POST http://localhost:8080/orders \
-  -H "Content-Type: application/json" \
-  -d '{"user_id": 1, "items": [{"item_id": 1, "quantity": 2}]}'
-```
-
-## Running Tests
-
-```bash
-go test -v ./handlers/
-```
-
-## Branch Guide
-
-Each lecture has two branches:
-
-| Branch | Purpose |
-|--------|---------|
-| `week-XX/lecture-XX` | **Starter** — scaffold with TODOs and pre-written tests. Fork from here at the start of class. |
-| `week-XX/lecture-XX-final` | **Final** — completed code matching the lecture. Compare your work against this. |
-
-### Available Branches
-
-- `week-01/lecture-01` — Intro to HTTP and JSON APIs (starter)
-- `week-01/lecture-01-final` — Intro to HTTP and JSON APIs (completed)
-
-## Project Structure (Week 1)
+Server:
 
 ```
-checkout-api/
-├── main.go                  # HTTP server entry point
-├── models/models.go         # Domain models (Item, LineItem, Order)
-├── store/store.go           # In-memory data storage
-├── handlers/handlers.go     # HTTP route handlers
-└── handlers/handlers_test.go # Table-driven handler tests
+localhost:8080
 ```
 
-## License
+---
 
-Internal — Xsolla School use only.
+## Authentication Flow
+
+### Register
+
+```
+POST /signup
+```
+
+Creates a new user.
+
+---
+
+### Login
+
+```
+POST /login
+```
+
+Returns:
+
+- JWT Access Token
+- Refresh Token
+
+Passwords are stored using bcrypt.
+
+---
+
+### Refresh JWT
+
+```
+GET /token
+```
+
+Uses a valid refresh token to:
+
+- generate a new JWT
+- generate a new refresh token
+- deactivate the previous refresh token
+
+(Token Rotation)
+
+---
+
+## Protected Endpoints
+
+These endpoints require a valid JWT.
+
+```
+GET /user/cart
+
+DELETE /user/cart/items/{id}
+
+POST /orders
+```
+
+Authorization header:
+
+```
+Authorization: Bearer <jwt>
+```
+
+---
+
+## Middleware
+
+The JWT middleware:
+
+- reads the Authorization header
+- validates the JWT
+- extracts the authenticated user ID
+- stores it inside `context.Context`
+- passes the request to the handler
+
+Handlers retrieve it using:
+
+```go
+userID := GetUserID(r.Context())
+```
+
+---
+
+## Request Flow
+
+```
+HTTP Request
+      │
+      ▼
+JWT Middleware
+      │
+      ▼
+Handler
+      │
+      ▼
+Store
+      │
+      ▼
+PostgreSQL
+      │
+      ▼
+JSON Response
+```
+
+---
+
+## Security Concepts
+
+- bcrypt password hashing
+- JWT authentication
+- Refresh Tokens
+- Token Rotation
+- Cryptographically Secure Random Number Generation (`crypto/rand`)
+- Middleware
+- Request Context
+
+---
+
+## Notes
+
+Refresh tokens are stored in PostgreSQL.
+
+JWTs are **not** stored in the database.
+
+JWTs are verified using the server's signing secret.
