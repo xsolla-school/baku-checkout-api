@@ -241,6 +241,37 @@ curl http://localhost:8080/user/cart -H "X-User-ID: 1"
 ```
 _(Expected: Returns {"id":"","user_id":1,"items":[]} because the background sweeper has evicted the expired cart from memory)._
 
+## Context Timeouts & Database Cancellation
+
+To ensure the server remains highly available and doesn't exhaust its connection pool during heavy load or database degradation, all routes are wrapped in a global `WithTimeout` middleware. 
+
+If a request takes longer than **3 seconds**, the Go server instantly cancels the request context. This cancellation signal is propagated directly down to the PostgreSQL driver, aggressively killing the hanging SQL query mid-execution.
+
+### How to Test Context Cancellation
+
+You can verify that the server successfully kills hanging database queries by artificially slowing down PostgreSQL using `pg_sleep`.
+
+**1. Inject an artificial delay:**
+Open `internal/storage/query.go` and temporarily modify the `GetItems` query to sleep for 5 seconds:
+```go
+func (q *Query) GetItems(ctx context.Context) (pgx.Rows, error) {
+    // pg_sleep(5) forces the database to pause for 5 seconds
+    return q.DBTX.Query(ctx, "SELECT pg_sleep(5), id, name, description, price, stock, created_at FROM items")
+}
+```
+
+**2. Restart the server and trigger the route:**
+Send a GET request to the items endpoint:
+```bash
+curl -i -X GET http://localhost:8080/items
+```
+
+**3. Verify the Expected Result:**
+* The HTTP response will fail at exactly **3 seconds**, returning a `500 Internal Server Error`.
+* In your server terminal logs, you will see the PostgreSQL engine actively killing the query: 
+  `failed to run query on GetItems: ERROR: canceling statement due to user request`
+
+
 ## Running Tests
 
 ```bash

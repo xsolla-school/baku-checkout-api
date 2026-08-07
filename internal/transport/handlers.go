@@ -48,3 +48,18 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 		fmt.Printf("Failed to encode json response: %v\n", err)
 	}
 }
+
+// WithTimeout is a middleware that cancels the request context after a given duration.
+func WithTimeout(timeout time.Duration, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		// Create the timed context
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		defer cancel() // Automatically clean up resources when the request finishes
+
+		// Replace the original request with a new one that contains the timed context
+		rWithTimedCtx := r.WithContext(ctx)
+
+		// Call the next handler in the chain
+		next(w, rWithTimedCtx)
+	}
+}
