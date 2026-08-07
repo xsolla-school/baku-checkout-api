@@ -99,6 +99,8 @@ func (s *PostgresStore) GetItemsByCategory(category string) []*models.Item {
 	return items
 }
 
+//TODO:Create item and IncreaseItemQuantity funcs
+
 // orders
 func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
 	ctx := context.Background()

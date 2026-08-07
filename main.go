@@ -61,8 +61,17 @@ func main() {
 			}
 		})))
 
-	http.Handle("/users/orders", requireAuth(http.HandlerFunc(handler.CreateOrder)))
-	http.HandleFunc("/users/{id}/orders", handler.GetOrdersByUserId)
+	http.Handle("/users/orders", requireAuth(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodPost:
+				handler.CreateOrder(w, r)
+			case http.MethodGet:
+				handler.GetOrdersByUserId(w, r)
+			default:
+				http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			}
+		})))
 	//TODO: take id from the jwt token
 	http.Handle("/users/cart/items/{id}", requireAuth(http.HandlerFunc(
 		func(w http.ResponseWriter, r *http.Request) {

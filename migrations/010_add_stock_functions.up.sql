@@ -6,6 +6,8 @@ CREATE OR REPLACE FUNCTION is_item_in_stock(p_item_id INTEGER, p_quantity INTEGE
 RETURNS BOOLEAN AS $$
 DECLARE
 v_stock INTEGER;
+
+
 BEGIN
 SELECT stock_size INTO v_stock FROM items WHERE id = p_item_id;
 IF NOT FOUND THEN

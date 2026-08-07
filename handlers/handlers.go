@@ -271,14 +271,13 @@ func (handler *Handler) GetOrdersByUserId(writer http.ResponseWriter, request *h
 		return
 	}
 
-	idStr := request.PathValue("id")
-	id, err := strconv.Atoi(idStr)
-	if err != nil {
-		writeJson(writer, http.StatusBadRequest, map[string]string{"error": "invalid ID format, must be an integer"})
+	userID, ok := middleware.UserIDFromContext(request)
+	if !ok {
+		writeJson(writer, http.StatusUnauthorized, map[string]string{"error": "unauthenticated"})
 		return
 	}
 
-	orders := handler.itemStore.GetOrdersByUserId(id)
+	orders := handler.itemStore.GetOrdersByUserId(userID)
 	if orders == nil {
 		writeJson(writer, http.StatusNotFound, map[string]string{"error": "orders not found"})
 		return
@@ -555,6 +554,7 @@ func (handler *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		writeJson(w, http.StatusInternalServerError, map[string]string{"error": "failed to generate refresh token"})
 		return
 	}
+	//refresh token time
 	if err := handler.itemStore.SaveRefreshToken(&models.RefreshToken{
 		UserID: user.ID, Token: refreshToken, ExpiresAt: time.Now().Add(30 * 24 * time.Hour),
 	}); err != nil {
