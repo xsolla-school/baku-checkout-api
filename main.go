@@ -1,6 +1,7 @@
 package main
 
 import (
+	"checkout-api/nosql"
 	"context"
 	"fmt"
 	"log"
@@ -14,6 +15,7 @@ import (
 
 func main() {
 	ctx := context.Background()
+	nosql.RunRedisDemo()
 
 	connStr := "postgresql://postgres:12345@localhost:5432/Checkout_Api"
 
@@ -40,7 +42,7 @@ func main() {
 	// Users
 	mux.HandleFunc("GET /users", h.GetUsers)
 	mux.HandleFunc("GET /users/{id}", h.GetUserByID)
-	mux.HandleFunc("POST /signup", h.SignUp) // SignUp əvvəlki CreateUser əvəzinə
+	mux.HandleFunc("POST /signup", h.SignUp)
 
 	// Orders
 	mux.HandleFunc("GET /orders", h.GetOrders)

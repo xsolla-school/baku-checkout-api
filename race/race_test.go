@@ -1,4 +1,4 @@
-package race // ← ayrı package
+package race
 
 import (
 	"context"
@@ -45,7 +45,7 @@ func runTest(t *testing.T, useLock bool) {
 
 			query := "SELECT stock FROM items WHERE id = $1"
 			if useLock {
-				query += " FOR UPDATE" // kilid
+				query += " FOR UPDATE"
 			}
 
 			var stock int

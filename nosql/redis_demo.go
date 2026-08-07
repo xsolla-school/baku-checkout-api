@@ -12,7 +12,8 @@ func RunRedisDemo() {
 	ctx := context.Background()
 
 	rdb := redis.NewClient(&redis.Options{
-		Addr: "localhost:6379",
+		Addr:     "localhost:6379",
+		Password: "",
 	})
 	defer rdb.Close()
 
