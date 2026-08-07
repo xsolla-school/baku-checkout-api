@@ -37,8 +37,6 @@ func (s *CartService) GetCart(ctx context.Context, userID int) (*models2.Cart, e
 		return nil, err
 	}
 
-	// Business rule:
-	// if user has no cart, return empty cart
 	if cart == nil {
 		return &models2.Cart{
 			UserID: userID,

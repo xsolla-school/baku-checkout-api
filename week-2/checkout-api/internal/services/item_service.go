@@ -9,9 +9,6 @@ import (
 type ItemStore interface {
 	GetItems(ctx context.Context) ([]*models.Item, error)
 	GetItemByID(ctx context.Context, id int) (*models.Item, error)
-	CreateItem(ctx context.Context, item *models.Item) error
-	UpdateItem(ctx context.Context, item *models.Item) error
-	DeleteItem(ctx context.Context, id int) error
 }
 
 type ItemService struct {
@@ -45,16 +42,4 @@ func (s *ItemService) GetItemByID(ctx context.Context, id int) (*models.Item, er
 	}
 
 	return item, nil
-}
-
-func (s *ItemService) CreateItem(ctx context.Context, item *models.Item) error {
-	return s.store.CreateItem(ctx, item)
-}
-
-func (s *ItemService) UpdateItem(ctx context.Context, item *models.Item) error {
-	return s.store.UpdateItem(ctx, item)
-}
-
-func (s *ItemService) DeleteItem(ctx context.Context, id int) error {
-	return s.store.DeleteItem(ctx, id)
 }

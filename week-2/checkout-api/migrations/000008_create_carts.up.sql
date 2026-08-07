@@ -1,4 +1,3 @@
--- +migrate Up
 
 CREATE TABLE carts (
                        id SERIAL PRIMARY KEY,

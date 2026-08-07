@@ -17,7 +17,6 @@ import (
 )
 
 func main() {
-	// Load .env file if it exists, but don't fail if it's missing (env vars might be set elsewhere)
 	_ = godotenv.Load("../../.env")
 
 	dbURL := os.Getenv("DB_URL")
@@ -50,11 +49,10 @@ func main() {
 	orderHandler := transport.NewOrderHandler(orderService, cartService)
 	userHandler := transport.NewUserHandler(userService)
 
-	// Public routes
 	http.HandleFunc("/signup", userHandler.SignUp)
 	http.HandleFunc("/login", userHandler.Login)
+	http.HandleFunc("/token", userHandler.RefreshToken)
 
-	// Protected routes
 	authMiddleware := middleware.JWTAuth(jwtSecret)
 
 	http.Handle("/user/cart", authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -90,13 +88,10 @@ func main() {
 		}
 	})))
 
-	// Items routes (some could be protected, but for now keeping them as they were)
 	http.HandleFunc("/items", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
 			itemHandler.GetItems(w, r)
-		case http.MethodPost:
-			itemHandler.CreateItem(w, r)
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
@@ -106,16 +101,11 @@ func main() {
 		switch r.Method {
 		case http.MethodGet:
 			itemHandler.GetItemByID(w, r)
-		case http.MethodPut:
-			itemHandler.UpdateItem(w, r)
-		case http.MethodDelete:
-			itemHandler.DeleteItem(w, r)
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
 	})
 
-	// User management routes (protected)
 	http.Handle("/users", authMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:

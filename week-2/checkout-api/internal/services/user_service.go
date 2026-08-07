@@ -103,7 +103,6 @@ func (s *UserService) Login(ctx context.Context, username, password string) (str
 		return "", "", fmt.Errorf("invalid username or password")
 	}
 
-	// Access token (short-lived)
 	accessClaims := jwt.MapClaims{
 		"user_id":  user.ID,
 		"username": user.Username,
@@ -116,7 +115,6 @@ func (s *UserService) Login(ctx context.Context, username, password string) (str
 		return "", "", err
 	}
 
-	// Refresh token (long-lived)
 	refreshClaims := jwt.MapClaims{
 		"user_id": user.ID,
 		"exp":     time.Now().Add(7 * 24 * time.Hour).Unix(),
@@ -128,7 +126,6 @@ func (s *UserService) Login(ctx context.Context, username, password string) (str
 		return "", "", err
 	}
 
-	// Store refresh token as a session in DB
 	session := &models.Session{
 		ID:        refreshTokenString,
 		UserID:    user.ID,
@@ -139,4 +136,73 @@ func (s *UserService) Login(ctx context.Context, username, password string) (str
 	}
 
 	return accessTokenString, refreshTokenString, nil
+}
+func (s *UserService) RefreshToken(
+	ctx context.Context,
+	refreshTokenString string,
+) (string, string, error) {
+
+	session, err := s.store.GetSession(ctx, refreshTokenString)
+	if err != nil || session == nil {
+		return "", "", fmt.Errorf("invalid refresh token")
+	}
+
+	if time.Now().After(session.ExpiresAt) {
+		_ = s.store.DeleteSession(ctx, refreshTokenString)
+		return "", "", fmt.Errorf("refresh token expired")
+	}
+
+	user, err := s.store.GetUser(ctx, session.UserID)
+	if err != nil || user == nil {
+		return "", "", fmt.Errorf("user not found")
+	}
+
+	accessClaims := jwt.MapClaims{
+		"user_id":  user.ID,
+		"username": user.Username,
+		"exp":      time.Now().Add(15 * time.Minute).Unix(),
+		"iat":      time.Now().Unix(),
+	}
+
+	accessToken := jwt.NewWithClaims(
+		jwt.SigningMethodHS256,
+		accessClaims,
+	)
+
+	newAccessToken, err := accessToken.SignedString(s.jwtSecret)
+	if err != nil {
+		return "", "", err
+	}
+
+	refreshClaims := jwt.MapClaims{
+		"user_id": user.ID,
+		"exp":     time.Now().Add(7 * 24 * time.Hour).Unix(),
+		"iat":     time.Now().Unix(),
+	}
+
+	refreshToken := jwt.NewWithClaims(
+		jwt.SigningMethodHS256,
+		refreshClaims,
+	)
+
+	newRefreshToken, err := refreshToken.SignedString(s.jwtSecret)
+	if err != nil {
+		return "", "", err
+	}
+
+	if err := s.store.DeleteSession(ctx, refreshTokenString); err != nil {
+		return "", "", err
+	}
+
+	newSession := &models.Session{
+		ID:        newRefreshToken,
+		UserID:    user.ID,
+		ExpiresAt: time.Now().Add(7 * 24 * time.Hour),
+	}
+
+	if err := s.store.CreateSession(ctx, newSession); err != nil {
+		return "", "", err
+	}
+
+	return newAccessToken, newRefreshToken, nil
 }

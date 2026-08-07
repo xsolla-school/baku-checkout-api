@@ -79,7 +79,6 @@ func (s *OrderService) CreateOrder(ctx context.Context, userID int, items []stru
 	if paymentResult.Success {
 		for _, item := range lineItems {
 			if err := s.store.DecrementStock(ctx, item.ItemID, item.Quantity); err != nil {
-				// LOG: In a real system, we should handle this serious inconsistency (paid but failed to decrement stock)
 				fmt.Printf("CRITICAL: Failed to decrement stock for item %d after payment: %v\n", item.ItemID, err)
 			}
 		}

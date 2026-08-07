@@ -81,7 +81,6 @@ func (s *PostgresStore) GetOrdersByUserID(ctx context.Context, userID int) ([]*m
 			return nil, fmt.Errorf("failed to scan order: %w", err)
 		}
 
-		// Fetch items for each order (inefficient for large lists, but okay for this scope)
 		itemsRows, err := s.conn.Query(ctx, "SELECT item_id, quantity, price FROM order_items WHERE order_id = $1", order.ID)
 		if err == nil {
 			for itemsRows.Next() {

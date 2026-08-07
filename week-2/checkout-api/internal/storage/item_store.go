@@ -6,7 +6,6 @@ import (
 	"fmt"
 )
 
-// GetItems returns all available items.
 func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 	rows, err := s.conn.Query(ctx, "SELECT id, name, description, price, stock, created_at FROM items")
 	if err != nil {
