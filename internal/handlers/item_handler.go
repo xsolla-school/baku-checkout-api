@@ -73,7 +73,7 @@ func (h *Handler) UpdateStock(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.Atoi(idStr)
 
 	if err != nil {
-		http.Error(w, "Invalid order ID", http.StatusBadRequest)
+		http.Error(w, "Invalid Item ID", http.StatusBadRequest)
 		return
 	}
 

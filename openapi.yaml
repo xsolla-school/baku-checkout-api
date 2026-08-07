@@ -331,7 +331,6 @@ components:
     CartItem:
       type: object
       properties:
-        item_id: { type: integer }
         quantity: { type: integer }
 
     Cart:

@@ -30,10 +30,17 @@ func (s *Service) GetItemByID(ctx context.Context, id int) (*models.Item, error)
 
 func (s *Service) UpdateStock(ctx context.Context, id int, stock int) error {
 
+	_, err2 := s.store.GetItemByID(ctx, id)
+	if err2 != nil {
+		return fmt.Errorf("get item by id: %w", err2)
+	}
+
 	if stock < 0 {
 		return fmt.Errorf("stock must be greater than 0")
 	}
+
 	err := s.store.UpdateStock(ctx, id, stock)
+
 	if err != nil {
 		return fmt.Errorf("update stock: %w", err)
 

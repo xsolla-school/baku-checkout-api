@@ -11,7 +11,7 @@ type CartStore interface {
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	GetCartItems(ctx context.Context, cartID int) ([]models.CartItem, error)
 	DeleteCart(ctx context.Context, userID int) error
-	UpdateCartItems(ctx context.Context, userID int, itemID int, quantity int) ([]models.CartItem, error)
+	UpdateCartItems(ctx context.Context, userID int, itemID int, quantity int) (*models.Cart, error)
 }
 
 func (s *Service) CreateCart(ctx context.Context, userID int, cartItems []models.CartItem) (*models.Cart, error) {
@@ -58,29 +58,25 @@ func (s *Service) GetUserCart(ctx context.Context, userID int) (*models.Cart, er
 	return cart, nil
 }
 
-func (s *Service) UpdateCartItems(ctx context.Context, userID int, itemID int, quantity int) ([]models.CartItem, error) {
+func (s *Service) UpdateCartItems(ctx context.Context, userID int, itemID int, quantity int) (*models.Cart, error) {
+
 	if quantity < 0 {
 		return nil, fmt.Errorf("quantity cannot be negative")
 	}
 
-	item, err := s.GetItemByID(ctx, itemID)
+	item, err := s.store.GetItemByID(ctx, itemID)
 	if err != nil {
-		return nil, fmt.Errorf("get item: %w", err)
+		return nil, fmt.Errorf("item not found: %w", err)
 	}
 
 	if quantity > 0 && item.Stock < quantity {
-		return nil, fmt.Errorf("item %d has insufficient stock (available: %d)", itemID, item.Stock)
+		return nil, fmt.Errorf("insufficient stock for item %d (available: %d)", itemID, item.Stock)
 	}
 
-	_, err = s.GetUserCart(ctx, userID)
+	updatedCart, err := s.store.UpdateCartItems(ctx, userID, itemID, quantity)
 	if err != nil {
-		return nil, fmt.Errorf("get user cart: %w", err)
+		return nil, fmt.Errorf("update cart item error: %w", err)
 	}
 
-	updatedItems, err := s.store.UpdateCartItems(ctx, userID, itemID, quantity)
-	if err != nil {
-		return nil, fmt.Errorf("update items: %w", err)
-	}
-
-	return updatedItems, nil
+	return updatedCart, nil
 }

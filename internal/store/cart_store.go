@@ -67,7 +67,7 @@ func (s *Store) CreateCart(ctx context.Context, userID int, cartItems []models.C
 	return cart, nil
 }
 
-func (s *Store) UpdateCartItems(ctx context.Context, userID int, itemID int, quantity int) ([]models.CartItem, error) {
+func (s *Store) UpdateCartItems(ctx context.Context, userID int, itemID int, quantity int) (*models.Cart, error) {
 
 	cart, err := s.GetUserCart(ctx, userID)
 	if err != nil {
@@ -83,20 +83,19 @@ func (s *Store) UpdateCartItems(ctx context.Context, userID int, itemID int, qua
 	} else {
 
 		upsertQuery := `
-	          INSERT INTO cart_items (cart_id, item_id, quantity)
-	          VALUES ($1, $2, $3)
-	          ON CONFLICT (cart_id, item_id)
-	          DO UPDATE SET quantity = EXCLUDED.quantity
-	      `
+			INSERT INTO cart_items (cart_id, item_id, quantity)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (cart_id, item_id)
+			DO UPDATE SET quantity = EXCLUDED.quantity
+		`
 		_, err := s.conn.Exec(ctx, upsertQuery, cart.ID, itemID, quantity)
 		if err != nil {
 			return nil, fmt.Errorf("upsert cart item: %w", err)
 		}
 	}
 
-	return s.GetCartItems(ctx, cart.ID)
+	return s.GetUserCart(ctx, userID)
 }
-
 func (s *Store) GetOrderByID(ctx context.Context, id int) (*models.Order, error) {
 
 	query := "SELECT id, user_id, total, status, created_at FROM orders WHERE id = $1"

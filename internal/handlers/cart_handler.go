@@ -14,13 +14,19 @@ func (h *Handler) CreateCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	userID, ok := GetUserIDFromContext(r.Context())
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	var req models.Cart
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	cart, err := h.service.CreateCart(r.Context(), req.UserID, req.CartItems)
+	cart, err := h.service.CreateCart(r.Context(), userID, req.CartItems)
 
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -30,22 +36,18 @@ func (h *Handler) CreateCart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
-
 	if r.Method != http.MethodGet {
 		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
 		return
 	}
 
-	idStr := r.Header.Get("X-User-Id")
-	id, err := strconv.Atoi(idStr)
-
-	if err != nil {
-		http.Error(w, "Invalid cart ID", http.StatusBadRequest)
+	userID, ok := GetUserIDFromContext(r.Context())
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
-	cart, err := h.service.GetUserCart(r.Context(), id)
-
+	cart, err := h.service.GetUserCart(r.Context(), userID)
 	if err != nil {
 		http.Error(w, "Cart not found", http.StatusNotFound)
 		return
@@ -55,33 +57,40 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) UpdateCartItems(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPatch && r.Method != http.MethodPut {
+
+	if r.Method != http.MethodPatch {
 		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
 		return
 	}
 
-	idStr := r.Header.Get("X-User-Id")
-	userID, err := strconv.Atoi(idStr)
-	if err != nil {
-		http.Error(w, "Invalid user ID", http.StatusBadRequest)
+	userID, ok := GetUserIDFromContext(r.Context())
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
-	var req models.CartItem
+	itemIDStr := r.PathValue("id")
+	itemID, err := strconv.Atoi(itemIDStr)
+	if err != nil {
+		http.Error(w, "Invalid item ID", http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		Quantity int `json:"quantity"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid request body", http.StatusBadRequest)
 		return
 	}
 
-	updatedCart, err := h.service.UpdateCartItems(r.Context(), userID, req.ItemID, req.Quantity)
+	updatedCart, err := h.service.UpdateCartItems(r.Context(), userID, itemID, req.Quantity)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(updatedCart)
+	writeJson(w, http.StatusOK, updatedCart)
 }
 
 func (h *Handler) DeleteCart(w http.ResponseWriter, r *http.Request) {
@@ -89,15 +98,14 @@ func (h *Handler) DeleteCart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid method", http.StatusMethodNotAllowed)
 		return
 	}
-	idStr := r.Header.Get("X-User-Id")
-	id, err := strconv.Atoi(idStr)
 
-	if err != nil {
-		http.Error(w, "Invalid user ID", http.StatusBadRequest)
+	userID, ok := GetUserIDFromContext(r.Context())
+	if !ok {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return
 	}
 
-	err = h.service.DeleteCart(r.Context(), id)
+	err := h.service.DeleteCart(r.Context(), userID)
 
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

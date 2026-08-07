@@ -17,6 +17,9 @@ func (s *Store) GetItems(ctx context.Context, category, sort string) ([]*models.
 	if sort == "price" {
 		query += " ORDER BY price"
 	}
+	if sort == "id" {
+		query += " ORDER BY id"
+	}
 
 	rows, err := s.conn.Query(ctx, query, args...)
 	if err != nil {
