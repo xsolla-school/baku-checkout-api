@@ -50,145 +50,143 @@ checkout-api/
 ├── handlers/handlers.go     # HTTP route handlers
 └── handlers/handlers_test.go # Pre-written tests (run after implementing)
 ```
-# E-Commerce API Documentation & Test Guide
+# E-Commerce REST API Service
 
-This project is a RESTful API service simulating user cart operations, item catalog management, orders, and payment processing.
-
----
-
-##  Quick Start
-
-To start the server locally:
-
-```bash
-go run main.go
-```
-
-Base URL: `http://localhost:8080`
+A backend REST API service built with Go (Golang) and PostgreSQL. The application provides JWT authentication, item catalog management, user cart handling, and order processing.
 
 ---
 
-## Endpoint Map & `curl` Examples
+## 🚀 Features
+
+* **User Management (Auth):** Registration (`Sign Up`) and Bearer Token / JWT-based security.
+* **Items:** Retrieve product lists, fetch by ID, filter by category, and sort by price (`sort`).
+* **Cart:** View cart contents, add items, update quantities (`PATCH`), and remove items (`DELETE`).
+* **Orders:** Create new orders based on cart items.
 
 ---
 
-### 1. Items
+## 🛠️ Tech Stack
 
-#### 🔹 Fetch All Items (Filtering & Caching)
-Filters items by category and sorts by price. Returns a `Cache-Control` header in the response.
-
-```bash
-curl -i "http://localhost:8080/items?category=electronics&sort=price"
-```
-
-#### 🔹 Get Single Item (`GET /items/{id}`)
-```bash
-curl -i http://localhost:8080/items/1
-```
+* **Language:** Go (Golang 1.20+)
+* **Database:** PostgreSQL
+* **Authentication:** JWT (JSON Web Token) / Bearer Token
 
 ---
 
-### 2. Cart Management
+## ⚙️ Setup and Installation
 
-#### 🔹 Fetch Cart (`GET /user/cart`)
-```bash
-curl -i http://localhost:8080/user/cart -H "X-User-ID: 1"
-```
+1. Clone the repository:
+   ```bash
+   git clone [https://github.com/your-username/your-repo-name.git](https://github.com/your-username/your-repo-name.git)
+   cd your-repo-name
+   ```
 
-#### 🔹 Create Cart & Add Items (`POST /user/cart`)
+2. Configure environment variables (`.env`) or PostgreSQL connection settings.
+
+3. Run the application:
+   ```bash
+   go run main.go
+   ```
+
+By default, the server runs on `http://localhost:8080`.
+
+---
+
+## 📚 API Documentation & cURL Commands
+
+> **Note:** Cart and Order endpoints require the `Authorization: Bearer <YOUR_ACCESS_TOKEN>` header.
+
+### 1. Authentication (Auth)
+
+#### 🔹 Sign Up
 ```bash
-curl -i -X POST http://localhost:8080/user/cart \
+curl -X POST http://localhost:8080/user/signup \
   -H "Content-Type: application/json" \
-  -d "{\"user_id\": 1, \"items\": [{\"item_id\": 1, \"quantity\": 2}]}"
-```
-
-#### 🔹 Update Item Quantity in Cart (`PATCH /user/cart/items/{id}`)
-* Returns `400 Bad Request` if `quantity <= 0`.
-* On success, returns the updated cart JSON.
-
-```bash
-curl -i -X PATCH http://localhost:8080/user/cart/items/1 \
-  -H "Content-Type: application/json" \
-  -d "{\"user_id\": 1, \"quantity\": 3}"
-```
-
-#### 🔹 Remove Item from Cart (`DELETE /user/cart/items/{id}`)
-* If the last item is removed, the entire cart is deleted.
-* On success, returns `204 No Content`.
-
-```bash
-curl -i -X DELETE http://localhost:8080/user/cart/items/1 \
-  -H "Content-Type: application/json" \
-  -d "{\"user_id\": 1}"
+  -d '{
+    "username": "abbasov",
+    "password": "password123"
+  }'
 ```
 
 ---
 
-### 3. Orders & Payment (`POST /user/orders`)
+### 2. Items
 
-####  a) Missing Idempotency Key (`400 Bad Request`)
+#### 🔹 Get All Items
 ```bash
-curl -i -X POST http://localhost:8080/user/orders \
-  -H "Content-Type: application/json" \
-  -d "{\"user_id\": 1}"
-```
-*Expected Response:* `400 Bad Request` (`idempotency key required`)
-
-####  b) Successful Order (`201 Created`)
-When an order is created successfully, the user's cart is automatically deleted.
-```bash
-curl -i -X POST http://localhost:8080/user/orders \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: order-key-100" \
-  -d "{\"user_id\": 1, \"items\": [{\"item_id\": 2, \"quantity\": 1}]}"
+curl -X GET http://localhost:8080/items
 ```
 
-####  c) Retry Request - Idempotency Logic (24h Cached Response)
-Retrying with the same `Idempotency-Key` and **identical body** does not re-process payment; it returns the previously cached response:
+#### 🔹 Get Item by ID
 ```bash
-curl -i -X POST http://localhost:8080/user/orders \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: order-key-100" \
-  -d "{\"user_id\": 1, \"items\": [{\"item_id\": 2, \"quantity\": 1}]}"
+curl -X GET http://localhost:8080/items/1
 ```
 
-####  d) Same Key, Different Body (`409 Conflict`)
-Using the same `Idempotency-Key` with a **different request body** triggers a conflict error:
+#### 🔹 Filter & Sort Items
 ```bash
-curl -i -X POST http://localhost:8080/user/orders \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: order-key-100" \
-  -d "{\"user_id\": 1, \"items\": [{\"item_id\": 3, \"quantity\": 5}]}"
-```
-*Expected Response:* `409 Conflict`
-
-####  e) Payment Failed (`402 Payment Required`)
-If the mock payment service fails, it returns `402 Payment Required` (retries internally using exponential backoff: 100ms → 200ms → 400ms).
-
----
-
-### 4. Order History
-
-#### 🔹 Fetch User Order History (`GET /users/{id}/orders`)
-```bash
-curl -i http://localhost:8080/users/1/orders
+curl -X GET "http://localhost:8080/items?category=electronics&sort=price"
 ```
 
 ---
 
-## ⚙️ Business Rules & Features
+### 3. User Cart
 
-1. **Cart TTL / Aging:**
-   * Resets and deletes the cart state after **30 minutes of inactivity**.
-   * Any subsequent request to a deleted cart returns `404 Not Found`.
+#### 🔹 Get User Cart
+```bash
+curl -X GET http://localhost:8080/user/cart \
+  -H "Authorization: Bearer <YOUR_ACCESS_TOKEN>"
+```
 
-2. **Idempotency Mechanism:**
-   * Order placement requires an `Idempotency-Key` header.
-   * Successful responses are cached for 24 hours.
+#### 🔹 Add Item to Cart
+```bash
+curl -X POST http://localhost:8080/user/cart \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <YOUR_ACCESS_TOKEN>" \
+  -d '{
+    "items": [
+      {
+        "item_id": 1,
+        "quantity": 1
+      }
+    ]
+  }'
+```
 
-3. **HTTP Caching:**
-   * Item collection requests return a `Cache-Control` header for HTTP caching on the client side.
+#### 🔹 Update Cart Item Quantity
+```bash
+curl -X PATCH http://localhost:8080/user/cart/items/1 \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <YOUR_ACCESS_TOKEN>" \
+  -d '{
+    "quantity": 9
+  }'
+```
 
+#### 🔹 Delete Item from Cart
+```bash
+curl -X DELETE http://localhost:8080/user/cart/items/1 \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <YOUR_ACCESS_TOKEN>"
+```
+
+---
+
+### 4. Orders
+
+#### 🔹 Create Order
+```bash
+curl -X POST http://localhost:8080/orders \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <YOUR_ACCESS_TOKEN>" \
+  -d '{
+    "items": [
+      {
+        "item_id": 2,
+        "quantity": 1
+      }
+    ]
+  }'
+```
 ## License
 
 Internal — Xsolla School use only.
