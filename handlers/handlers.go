@@ -407,10 +407,21 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 	// TODO: do it yourself
 	// generate a random string(bonus: if you use a CSPRNG to generate a random sequence of bytes)
 	// insert into refresh_tokens (token_value, is_active) values ("sOmERANdomlYGeNERATEDstRing", 1)
+	refreshToken, err := generateRefreshToken()
+	if err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	err = h.store.SaveRefreshToken(r.Context(), user.ID, refreshToken)
+	if err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, AuthResponse{
 		JWT:          signedString,
-		RefreshToken: "sOmERANdomlYGeNERATEDstRing",
+		RefreshToken: refreshToken,
 	})
 }
 
@@ -448,6 +459,13 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 
 	err = h.store.SaveUser(r.Context(), req.Email, hash)
 	if err != nil {
+		if strings.Contains(err.Error(), "duplicate key") {
+			writeJSON(w, http.StatusConflict, ErrorMessageResponse{
+				Message: "user already exists",
+			})
+			return
+		}
+
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
