@@ -88,14 +88,21 @@ func (handler *Handler) CreateUserCartAndAddItems(writer http.ResponseWriter, re
 		return
 	}
 
-	var req CreateUserCartRequest
-	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
-		http.Error(writer, "invalid request body", http.StatusBadRequest)
+	userIDStr, ok := request.Context().Value(middleware.UserIDKey).(string)
+	if userIDStr == "" || !ok {
+		http.Error(writer, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
 		return
 	}
 
-	if cart, _ := handler.itemStore.GetUserCart(request.Context(), req.UserID); cart != nil {
-		http.Error(writer, "cart already exists", http.StatusConflict)
+	userID, err := strconv.Atoi(userIDStr)
+	if err != nil {
+		http.Error(writer, "invalid user ID format", http.StatusBadRequest)
+		return
+	}
+
+	var req CreateUserCartRequest
+	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+		http.Error(writer, "invalid request body", http.StatusBadRequest)
 		return
 	}
 
@@ -119,13 +126,23 @@ func (handler *Handler) CreateUserCartAndAddItems(writer http.ResponseWriter, re
 	}
 
 	userCart := &models.Cart{
-		ID:     fmt.Sprintf("cart_%d", time.Now().UnixNano()),
-		UserID: req.UserID,
+		UserID: userID,
 		Items:  orderItems,
 	}
 
-	handler.itemStore.CreateUserCart(request.Context(), userCart)
-	writeJson(writer, http.StatusCreated, userCart)
+	err = handler.itemStore.CreateUserCart(request.Context(), userCart)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	updatedCart, err := handler.itemStore.GetUserCart(request.Context(), userID)
+	if err != nil {
+		http.Error(writer, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	writeJson(writer, http.StatusCreated, updatedCart)
 }
 
 func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {

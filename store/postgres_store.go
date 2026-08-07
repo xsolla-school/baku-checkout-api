@@ -189,12 +189,23 @@ func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) e
 
 func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
 	var cart models.Cart
-	query := "SELECT id, user_id,last_activity FROM carts WHERE user_id=$1 ORDER BY last_activity DESC LIMIT 1"
+	query := "SELECT id, user_id, last_activity FROM carts WHERE user_id=$1 ORDER BY last_activity DESC LIMIT 1"
 	err := s.conn.QueryRow(ctx, query, userID).Scan(&cart.ID, &cart.UserID, &cart.LastActivity)
 	if err != nil {
 		return nil, err
 	}
-	itemsQuery := "SELECT item_id, quantity FROM cart_items WHERE cart_id = $1"
+
+
+	itemsQuery := `
+        SELECT 
+            ci.item_id, 
+            ci.quantity, 
+            i.price, 
+            COALESCE(i.category, '')
+        FROM cart_items ci
+        JOIN items i ON ci.item_id = i.id
+        WHERE ci.cart_id = $1
+    `
 	rows, err := s.conn.Query(ctx, itemsQuery, cart.ID)
 	if err != nil {
 		return nil, err
@@ -204,7 +215,7 @@ func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Ca
 	cart.Items = make([]models.LineItem, 0)
 	for rows.Next() {
 		var item models.LineItem
-		if err := rows.Scan(&item.ItemID, &item.Quantity); err != nil {
+		if err := rows.Scan(&item.ItemID, &item.Quantity, &item.Price, &item.Category); err != nil {
 			return nil, err
 		}
 		cart.Items = append(cart.Items, item)
