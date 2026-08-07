@@ -12,11 +12,6 @@ import (
 	"time"
 )
 
-// Implement HTTP handlers:
-// - NewHandler(s *store.Store) — constructor
-// - GetItems: GET /items → return all items as JSON
-// - CreateOrder: POST /orders → decode request, validate items, calculate total, mock payment, create order
-
 type ItemStore interface {
 	GetItems() []*models.Item
 	GetItem(id int) *models.Item
@@ -42,28 +37,26 @@ func NewHandler(itemStore ItemStore) *Handler {
 }
 
 func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Request) {
-
 	writer.Header().Set("Cache-Control", "public, max-age=60")
-	if request.Method != "GET" {
-		http.Error(writer, http.StatusText(http.StatusMethodNotAllowed),
-			http.StatusMethodNotAllowed)
-		return
-	}
-	items := handler.itemStore.GetItems()
-	query := request.URL.Query()
-	categoryFiltering := query.Get("category")
-	sortBy := query.Get("sort")
 
-	if categoryFiltering != "" {
+	var (
+		query             = request.URL.Query()
+		category = query.Get("category")
+		sortBy            = query.Get("sort")
+
+		items             = handler.itemStore.GetItems()
+	)
+
+	if category != "" {
 		filteredItems := make([]*models.Item, 0)
 		for _, item := range items {
-			if strings.EqualFold(categoryFiltering, item.Category) {
+			if strings.EqualFold(category, item.Category) {
 				filteredItems = append(filteredItems, item)
 			}
-
 		}
 		items = filteredItems
 	}
+
 	if sortBy != "" {
 		sortedItems := make([]*models.Item, len(items))
 		copy(sortedItems, items)
@@ -86,8 +79,8 @@ func (handler *Handler) GetItems(writer http.ResponseWriter, request *http.Reque
 		}
 		items = sortedItems
 	}
-	writeJson(writer, http.StatusOK, items)
 
+	writeJson(writer, http.StatusOK, items)
 }
 
 func (handler *Handler) GetItemByID(writer http.ResponseWriter, request *http.Request) {
@@ -131,14 +124,14 @@ func MockPayment(payment int) PaymentResult {
 	if rand.Float32() < 0.5 {
 		return PaymentResult{
 			Success: false,
-			Error:   "Payment gateway timeout (transient error)",
+			Error:   "Payment declined",
 		}
 	}
 
 	if payment > 0 && payment < 1000000 {
 		return PaymentResult{
 			Success:       true,
-			TransactionId: fmt.Sprintf("Time: %d", time.Now().UnixNano()),
+			TransactionId: fmt.Sprintf("Time: %s", time.Now()),
 		}
 	}
 
@@ -199,7 +192,7 @@ func (handler *Handler) CreateOrder(w http.ResponseWriter, req *http.Request) {
 		}
 
 		if item.Quantity <= 0 || item.Quantity > product.StockSize {
-			http.Error(w, "Invalid quantity for item ID ", http.StatusBadRequest)
+			http.Error(w, "should be more than 0 less than stock size", http.StatusBadRequest)
 			return
 		}
 
@@ -411,11 +404,8 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 	}
 	cart := h.itemStore.GetUserCart(userID)
 	if cart == nil {
-		emptyCart := &models.Cart{
-			UserID: user.ID,
-			Items:  []models.LineItem{},
-		}
-		writeJson(w, http.StatusOK, emptyCart)
+
+		http.Error(w, "cart not found", http.StatusNotFound)
 		return
 	}
 
@@ -449,7 +439,7 @@ func (h *Handler) UpdateCartItemQuantity(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if req.Quantity <= 0 && req.Quantity > 400 {
+	if req.Quantity <= 0 || req.Quantity > 400 {
 		http.Error(w, "quantity must be greater than zero and less than 400", http.StatusBadRequest)
 		return
 	}

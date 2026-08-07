@@ -23,7 +23,7 @@ The server starts on http://localhost:8080.
 After implementing the handlers, run the pre-written tests:
 
 ```bash
-go test -v ./handlers/
+go test -v ./handler/
 ```
 
 ## Branch Guide
@@ -59,7 +59,7 @@ http://localhost:8080
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/items` | Get all items |
+| GET | `/items` | Get all items in stock |
 | GET | `/items/{id}` | Get item by ID |
 | POST | `/user` | Create user |
 | GET | `/users/{id}` | Get user by ID |

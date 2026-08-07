@@ -1,34 +1,34 @@
 package store
 
 import (
-	"checkout-api/models"
+	"checkout-api/model"
 	"time"
 )
 
 // Implement in-memory Store with NewStore() constructor.
 // Seed data: Laptop (120000), Mouse (2500), Keyboard (8000) — prices in cents.
-// Methods: GetItems(), GetItem(id int), CreateOrder(userID int, items []models.LineItem, total int, status string)
+// Methods: GetItems(), GetItem(id int), CreateOrder(userID int, items []model.LineItem, total int, status string)
 
 type Store struct {
-	Items       map[int]*models.Item //a map whose keys are int IDs and whose values are pointers to models.Item.
-	Orders      map[int]*models.Order
-	Users       map[int]*models.User
+	Items       map[int]*model.Item //a map whose keys are int IDs and whose values are pointers to model.Item.
+	Orders      map[int]*model.Order
+	Users       map[int]*model.User
 	NextOrderId int
-	Carts       map[int]*models.Cart
-	Idempotency map[string]*models.IdempotencyRecord
+	Carts       map[int]*model.Cart
+	Idempotency map[string]*model.IdempotencyRecord
 }
 
 func NewStore() *Store {
 	store := &Store{
-		Items:       make(map[int]*models.Item),
-		Orders:      make(map[int]*models.Order),
-		Users:       make(map[int]*models.User),
-		Carts:       make(map[int]*models.Cart),
-		Idempotency: make(map[string]*models.IdempotencyRecord),
+		Items:       make(map[int]*model.Item),
+		Orders:      make(map[int]*model.Order),
+		Users:       make(map[int]*model.User),
+		Carts:       make(map[int]*model.Cart),
+		Idempotency: make(map[string]*model.IdempotencyRecord),
 		NextOrderId: 1,
 	}
 
-	store.Items[1] = &models.Item{
+	store.Items[1] = &model.Item{
 		ID:          1,
 		Name:        "Krem",
 		Description: "Uz kremi",
@@ -36,7 +36,7 @@ func NewStore() *Store {
 		Price:       120000,
 		StockSize:   100,
 	}
-	store.Items[2] = &models.Item{
+	store.Items[2] = &model.Item{
 		ID:          2,
 		Name:        "Mouse",
 		Description: "Mouse",
@@ -44,7 +44,7 @@ func NewStore() *Store {
 		Price:       2500,
 		StockSize:   100,
 	}
-	store.Items[3] = &models.Item{
+	store.Items[3] = &model.Item{
 		ID:          3,
 		Name:        "Keyboard",
 		Description: "Keyboard",
@@ -56,20 +56,20 @@ func NewStore() *Store {
 	return store
 }
 
-func (store *Store) GetItems() []*models.Item {
-	items := make([]*models.Item, 0, len(store.Items))
+func (store *Store) GetItems() []*model.Item {
+	items := make([]*model.Item, 0, len(store.Items))
 	for _, item := range store.Items {
 		items = append(items, item)
 	}
 	return items
 }
-func (store *Store) GetItem(id int) *models.Item {
+func (store *Store) GetItem(id int) *model.Item {
 	return store.Items[id]
 }
 
-func (store *Store) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
+func (store *Store) CreateOrder(userID int, items []model.LineItem, total int, status string) *model.Order {
 
-	order := &models.Order{
+	order := &model.Order{
 		ID:         store.NextOrderId,
 		UserID:     userID,
 		Items:      items,
@@ -82,7 +82,7 @@ func (store *Store) CreateOrder(userID int, items []models.LineItem, total int, 
 
 }
 
-func (store *Store) GetUser(id int) *models.User {
+func (store *Store) GetUser(id int) *model.User {
 	for _, user := range store.Users {
 		if user.ID == id {
 			return user
@@ -91,9 +91,9 @@ func (store *Store) GetUser(id int) *models.User {
 	return nil
 }
 
-func (store *Store) CreateUser(id int, name string, age int) *models.User {
+func (store *Store) CreateUser(id int, name string, age int) *model.User {
 
-	user := &models.User{
+	user := &model.User{
 		ID:   id,
 		Name: name,
 		Age:  age,
@@ -103,8 +103,8 @@ func (store *Store) CreateUser(id int, name string, age int) *models.User {
 	return user
 }
 
-func (store *Store) GetUsersOrders(userId int) []*models.Order {
-	userOrders := make([]*models.Order, 0)
+func (store *Store) GetUsersOrders(userId int) []*model.Order {
+	userOrders := make([]*model.Order, 0)
 	for _, order := range store.Orders {
 		if order.UserID == userId {
 			userOrders = append(userOrders, order)
@@ -115,14 +115,15 @@ func (store *Store) GetUsersOrders(userId int) []*models.Order {
 
 }
 
-func (s *Store) CreateUserCart(cart *models.Cart) {
+func (s *Store) CreateUserCart(cart *model.Cart) {
 	s.Carts[cart.UserID] = cart
 }
 
-func (s *Store) GetUserCart(userID int) *models.Cart {
+func (s *Store) GetUserCart(userID int) *model.Cart {
 	if c, ok := s.Carts[userID]; ok {
 		return c
 	}
+
 	return nil
 }
 
@@ -130,19 +131,22 @@ func (s *Store) DeleteUserCart(userID int) {
 	delete(s.Carts, userID)
 }
 
-func (s *Store) GetIdempotency(key string) *models.IdempotencyRecord {
+func (s *Store) GetIdempotency(key string) *model.IdempotencyRecord {
 	record, ok := s.Idempotency[key]
 	if !ok {
 		return nil
 	}
+
 	if time.Since(record.CreatedAt) > 24*time.Hour {
 		delete(s.Idempotency, key)
 		return nil
+
 	}
+
 	return record
 }
 
-func (s *Store) SaveIdempotency(record *models.IdempotencyRecord,
+func (s *Store) SaveIdempotency(record *model.IdempotencyRecord,
 ) {
 	s.Idempotency[record.Key] = record
 }

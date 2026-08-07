@@ -1,7 +1,7 @@
 package main
 
 import (
-	"checkout-api/handlers"
+	"checkout-api/handler"
 	"checkout-api/store"
 	"log"
 	"net/http"
@@ -9,7 +9,7 @@ import (
 
 func main() {
 	itemStore := store.NewStore()
-	handler := handlers.NewHandler(itemStore)
+	handler := handler.NewHandler(itemStore)
 	http.HandleFunc("/items", handler.GetItems)
 	http.HandleFunc("/items/", handler.GetItemByID)
 	http.HandleFunc("/user", handler.CreateUser)
