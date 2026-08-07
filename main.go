@@ -10,42 +10,31 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/joho/godotenv"
 	"log"
 	"log/slog"
 	"net/http"
+	"os"
 )
 
 var logger = slog.Default()
 
 func main() {
-	//jdbc:postgresql://localhost:5432/checkout
-	//postgres://postgres:YOUR_PASSWORD@localhost:5432/checkout?sslmode=disable
-	//db, err := sql.Open("pgx", "host=localhost,port=5432,user=postgres,sslmode=disable,dbname=checkout")
-	//if err != nil {
-	//	panic(err)
-	//}
-	//db.Ping()
-	//defer db.Close()
-	//fmt.Println("Connected to PostgreSQL")
-	//
-	//itemStore := store.NewStore()
-	//r := chi.NewRouter()
-	//handler := handlers.NewHandler(itemStore)
-	//r.Get("/items", handler.GetItems)
-	//r.Get("/items/{id}", handler.GetItem)
-	//
-	ctx := context.Background()
+	err := godotenv.Load()
+	if err != nil {
+		log.Fatal("Error loading .env file")
+	}
 
-	conn, err := pgx.Connect(ctx,
-		"host=localhost port=5432 user=postgres password=12345 dbname=checkout sslmode=disable")
+	ctx := context.Background()
+	connString := fmt.Sprintf("host=localhost port=5432 user=%s password=%s dbname=checkout sslmode=disable",
+		os.Getenv("DB_USERNAME"), os.Getenv("DB_PASSWORD"))
+
+	conn, err := pgx.Connect(ctx, connString)
 	if err != nil {
 		panic(err)
 	}
 	defer conn.Close(ctx)
 
-	//var rdb *redis.Client
-	//rdb = cache.NewRedisClient("localhost:6379", "", 0)
-	//logger.Info("database connection established")
 	ctx = context.Background()
 
 	rdb := cache.NewRedisClient("localhost:6379", "", 0)
@@ -77,6 +66,9 @@ func main() {
 	r.Post("/user/cart", handler.CreateUserCartAndAddItems)
 	r.Patch("/user/cart/items/{id}", handler.UpdateQuantityOfItem)
 	r.Delete("/user/cart/items/{id}", handler.RemoveItem)
+	r.Post("/sign-up", handler.SignUp)
+	r.Post("/sign-in", handler.SignIn)
+	r.Post("/refresh", handler.Refresh)
 
 	//r.Post("/user/orders", handler.PlaceOrder)
 

@@ -41,3 +41,16 @@ type AuthRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
 }
+
+type ErrorMessageResponse struct {
+	Message string `json:"message"`
+}
+
+type AuthResponse struct {
+	JWT          string `json:"jwt"`
+	RefreshToken string `json:"refresh_token"`
+}
+
+type RefreshTokenRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}

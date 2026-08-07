@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/crypto/bcrypt"
 	"strings"
 	"time"
 )
@@ -350,7 +351,97 @@ WHERE id = $2
 
 }
 
-func (s *PostgresStore) newUser(ctx context.Context, email, password string) (*models.User, error) {
+func (s *PostgresStore) NewUser(ctx context.Context, email, password string) (*models.User, error) {
 	email = strings.ToLower(email)
 
+	hashedBytes, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, err
+	}
+	passwordHash := hashedBytes
+	user := models.User{
+		Email:        email,
+		PasswordHash: passwordHash,
+	}
+	row := s.conn.QueryRow(ctx,
+		`INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id`, email, passwordHash)
+	err = row.Scan(&user.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+func (s *PostgresStore) Authenticate(ctx context.Context, email, password string) (*models.User, error) {
+	email = strings.ToLower(email)
+	user := models.User{
+		Email: email,
+	}
+	err := s.conn.QueryRow(ctx,
+		`SELECT id,password_hash FROM users WHERE email = $1`, email).Scan(&user.ID, &user.PasswordHash)
+	if err != nil {
+		return nil, err
+	}
+	err = bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password))
+	if err != nil {
+		return nil, fmt.Errorf("password incorrect")
+	}
+	return &user, nil
+}
+
+func (s *PostgresStore) GetUserByEmail(ctx context.Context, email string) (*models.User, error) {
+	user := models.User{}
+	err := s.conn.QueryRow(ctx, `
+SELECT u.* FROM users u
+WHERE u.email = $1`, email).Scan(&user.ID, &user.Email, &user.PasswordHash, &user.CreatedAt, &user.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+
+func (s *PostgresStore) AddRefreshToken(ctx context.Context, token string, userId int) {
+	_, err := s.conn.Exec(ctx,
+		`
+INSERT INTO refresh_tokens (token_value, user_id)
+VALUES ($1,$2)
+`, token, userId)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
+func (s *PostgresStore) GetUserByRefreshToken(ctx context.Context, token string) (int, error) {
+	row := s.conn.QueryRow(ctx,
+		`
+SELECT r.user_id FROM refresh_tokens r WHERE r.token_value = $1`, token)
+	var userID int
+	err := row.Scan(&userID)
+	if err != nil {
+		return 0, err
+	}
+	if userID == 0 {
+		return 0, nil
+	}
+	return userID, nil
+
+}
+
+func (s *PostgresStore) RemoveRefreshToken(ctx context.Context, token string) {
+	_, err := s.conn.Exec(ctx,
+		`DELETE FROM refresh_tokens WHERE token_value = $1`, token)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
+func (s *PostgresStore) CreateIdempotencyRecord(ctx context.Context, idempotency_key string, order_id int) error {
+	_, err := s.conn.Exec(ctx, `
+INSERT INTO idempotency_records (idempotency_key, order_id)
+VALUES ($1, $2)
+`, idempotency_key, order_id)
+	if err != nil {
+		return err
+	}
+	return nil
 }

@@ -38,12 +38,16 @@ type Cart struct {
 }
 
 type IdempotencyRecord struct {
-	Response  *Order
-	CreatedAt time.Time
+	ID             int
+	IdempotencyKey string
+	OrderID        int
+	CreatedAt      time.Time
 }
 
 type User struct {
-	ID           int    `json:"id"`
-	Email        string `json:"email"`
-	PasswordHash string `json:"password_hash"`
+	ID           int       `json:"id"`
+	Email        string    `json:"email"`
+	PasswordHash []byte    `json:"password_hash"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
