@@ -4,6 +4,7 @@ import (
 	"checkout-api/internal/jwt_validator"
 	"encoding/json"
 	"net/http"
+	"net/mail"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,12 @@ func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
 	// basic validation
 	if strings.TrimSpace(req.Email) == "" || strings.TrimSpace(req.Password) == "" {
 		http.Error(w, "Email and password are required", http.StatusBadRequest)
+		return
+	}
+
+	// Validate email format using Go's built-in mail parser
+	if _, err := mail.ParseAddress(req.Email); err != nil {
+		http.Error(w, "Invalid email format", http.StatusBadRequest)
 		return
 	}
 
@@ -53,6 +60,12 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 	var req AuthRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "Invalid body", http.StatusBadRequest)
+		return
+	}
+
+	// Validate email format
+	if _, err := mail.ParseAddress(req.Email); err != nil {
+		http.Error(w, "Invalid email format", http.StatusBadRequest)
 		return
 	}
 
