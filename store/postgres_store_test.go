@@ -28,7 +28,7 @@ func TestBuyItemWithLock_RaceCondition(t *testing.T) {
 	itemID := 1
 	_, err := dbStore.conn.Exec(context.Background(), "UPDATE items SET stock_size = 1 WHERE id = $1", itemID)
 	if err != nil {
-		t.Fatalf("Stok yenilənərkən xəta: %v", err)
+		t.Fatalf("error updating stock: %v", err)
 	}
 
 	var wg sync.WaitGroup

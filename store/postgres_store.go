@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // PostgresStore is an in-memory store for items and orders.
@@ -19,32 +20,6 @@ type PostgresStore struct {
 
 func NewPostgresStore(conn *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{conn: conn}
-}
-
-func (s *PostgresStore) GetOrderHistory(ctx context.Context, userId int) []*models.Order {
-	//TODO implement me
-	panic("implement me")
-}
-func (s *PostgresStore) GetIdempotencyRecord(ctx context.Context, key string) (*IdempotencyRecord, error) {
-	var rec IdempotencyRecord
-
-	query := "SELECT response_code, response_body FROM idempotency_keys WHERE response_key = $1"
-
-	err := s.conn.QueryRow(ctx, query, key).Scan(&rec.StatusCode, &rec.ResponseBody)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) || err.Error() == "no rows in result set" {
-			return nil, nil
-		}
-		return nil, err
-	}
-
-	return &rec, nil
-}
-
-func (s *PostgresStore) SaveIdempotencyRecord(ctx context.Context, key string, rec *IdempotencyRecord) error {
-	query := " INSERT INTO idempotency_keys (response_key, response_code, response_body)\n        VALUES ($1, $2, $3)\n        ON CONFLICT (response_key) DO NOTHING"
-	_, err := s.conn.Exec(ctx, query, key, rec.StatusCode, rec.ResponseBody)
-	return err
 }
 
 // NewPostgresStore creates a Store pre-loaded with seed data.
@@ -76,7 +51,6 @@ func (s *PostgresStore) GetItems(ctx context.Context, sortBy, category string) (
 
 // GetItem returns a single item by ID, or nil if not found.
 func (s *PostgresStore) GetItem(ctx context.Context, id int) *models.Item {
-	// TODO: query a single item with conn.QueryRow()
 	var item models.Item
 	query := "SELECT id, name, description, price, stock_size, category,created_at FROM items WHERE id =$1"
 	err := s.conn.QueryRow(ctx, query, id).Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.StockSize, &item.Category, &item.CreatedAt)
@@ -198,7 +172,6 @@ func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) e
 }
 
 func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
-	// TODO: implement
 	var cart models.Cart
 	query := "SELECT id, user_id,last_activity FROM carts WHERE user_id=$1"
 	err := s.conn.QueryRow(ctx, query, userID).Scan(&cart.ID, &cart.UserID, &cart.LastActivity)
@@ -212,7 +185,6 @@ func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Ca
 	}
 	defer rows.Close()
 
-
 	cart.Items = make([]models.LineItem, 0)
 	for rows.Next() {
 		var item models.LineItem
@@ -225,7 +197,7 @@ func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Ca
 }
 
 func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) (bool, error) {
-	// TODO: implement
+
 	query := "DELETE FROM carts WHERE user_id=$1"
 	result, err := s.conn.Exec(ctx, query, userID)
 	if err != nil {
@@ -235,7 +207,6 @@ func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) (bool, e
 }
 
 func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (*models.Cart, error) {
-	// TODO: implement
 	if quantity < 0 {
 		return nil, nil
 	}
@@ -248,7 +219,6 @@ func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID i
 }
 
 func (s *PostgresStore) DeleteCartItem(ctx context.Context, userID int, itemID int) error {
-	// TODO: implement
 	query := "DELETE FROM cart_items WHERE item_id=$2 AND cart_id=(SELECT id FROM carts WHERE user_id=$1)"
 	_, err := s.conn.Exec(ctx, query, userID, itemID)
 	return err
@@ -259,15 +229,19 @@ func (s *PostgresStore) CreateUser(ctx context.Context, req models.SignUpRequest
 		return nil, errors.New("username or password can not be empty")
 	}
 
-	//hashedPassword, err := bcrypt.GenerateFromPassword
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, errors.New("failed to hash password")
+	}
 
-	query := "INSERT INTO users (username,password) VALUES ($1,$2) RETURNING id, created_at"
+	query := "INSERT INTO users (username, password) VALUES ($1, $2) RETURNING id, created_at"
 	user := &models.User{
 		Username: req.Username,
 	}
-	err := s.conn.QueryRow(ctx, query, req.Username, req.Password).Scan(&user.ID, &user.CreatedAt)
+
+	err = s.conn.QueryRow(ctx, query, req.Username, string(hashedPassword)).Scan(&user.ID, &user.CreatedAt)
 	if err != nil {
-		return nil, errors.New("username is incorrect")
+		return nil, err
 	}
 	return user, nil
 }
@@ -298,7 +272,85 @@ func (s *PostgresStore) BuyItemWithLock(ctx context.Context, itemID int) (bool, 
 
 }
 
-// get order history
-//func (s *PostgresStore) GetOrderHistory(ctx context.Context, userId int) []*models.Order {}
-//func (s *PostgresStore) GetIdempotencyRecord(ctx context.Context, key string) (*PostgresStore.IdempotencyRecord, bool) { }
-//func (s *PostgresStore) SaveIdempotencyRecord(ctx context.Context, key string, rec *store.IdempotencyRecord) { }
+func (s *PostgresStore) GetUserByEmail(ctx context.Context, email string) (*models.User, error) {
+	query := `SELECT id, email, password FROM users WHERE email = $1`
+	var user models.User
+	err := s.conn.QueryRow(ctx, query, email).Scan(&user.ID, &user.Username, &user.Password)
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+func (s *PostgresStore) SaveRefreshToken(ctx context.Context, userID string, token string, expiresAt time.Time) error {
+	query := "INSERT INTO refresh_tokens (user_id, token, expires_at)\n\t\tVALUES ($1, $2, $3)"
+	_, err := s.conn.Exec(ctx, query, userID, token, expiresAt)
+	return err
+}
+func (s *PostgresStore) GetUserByUsername(ctx context.Context, username string) (*models.User, error) {
+	var user models.User
+	query := "SELECT id, username, password FROM users WHERE username = $1"
+
+	err := s.conn.QueryRow(ctx, query, username).Scan(&user.ID, &user.Username, &user.Password)
+	if err != nil {
+		return nil, err
+	}
+	return &user, nil
+}
+func (s *PostgresStore) RotateRefreshToken(ctx context.Context, oldToken string, newToken string) (string, error) {
+	tx, err := s.conn.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+
+	var userID string
+	var expiresAt time.Time
+
+	err = tx.QueryRow(ctx, "SELECT user_id, expires_at FROM refresh_tokens WHERE token = $1", oldToken).Scan(&userID, &expiresAt)
+	if err != nil {
+		return "", errors.New("invalid refresh token")
+	}
+
+	if time.Now().After(expiresAt) {
+		return "", errors.New("refresh token expired")
+	}
+
+	_, err = tx.Exec(ctx, "DELETE FROM refresh_tokens WHERE token = $1", oldToken)
+	if err != nil {
+		return "", err
+	}
+
+	newExpiresAt := time.Now().Add(7 * 24 * time.Hour)
+	_, err = tx.Exec(ctx, "INSERT INTO refresh_tokens (user_id, token, expires_at) VALUES ($1, $2, $3)", userID, newToken, newExpiresAt)
+	if err != nil {
+		return "", err
+	}
+
+	return userID, tx.Commit(ctx)
+}
+
+func (s *PostgresStore) GetOrderHistory(ctx context.Context, userId int) []*models.Order {
+	//TODO implement me
+	panic("implement me")
+}
+func (s *PostgresStore) GetIdempotencyRecord(ctx context.Context, key string) (*IdempotencyRecord, error) {
+	var rec IdempotencyRecord
+
+	query := "SELECT response_code, response_body FROM idempotency_keys WHERE response_key = $1"
+
+	err := s.conn.QueryRow(ctx, query, key).Scan(&rec.StatusCode, &rec.ResponseBody)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || err.Error() == "no rows in result set" {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	return &rec, nil
+}
+
+func (s *PostgresStore) SaveIdempotencyRecord(ctx context.Context, key string, rec *IdempotencyRecord) error {
+	query := " INSERT INTO idempotency_keys (response_key, response_code, response_body)\n        VALUES ($1, $2, $3)\n        ON CONFLICT (response_key) DO NOTHING"
+	_, err := s.conn.Exec(ctx, query, key, rec.StatusCode, rec.ResponseBody)
+	return err
+}

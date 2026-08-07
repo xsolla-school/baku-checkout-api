@@ -39,7 +39,7 @@ func main() {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}
 	})))
-
+	http.HandleFunc("/login", handler.Login)
 	http.HandleFunc("/items", handler.GetItems)
 	http.HandleFunc("/items/", handler.GetItemById)
 	http.Handle("/user/orders", middleware.AuthMiddleware(http.HandlerFunc(handler.CreateOrder)))
@@ -56,7 +56,7 @@ func main() {
 		}
 	})))
 	http.HandleFunc("/user/signup", handler.SignUp)
-
+	http.HandleFunc("/token", handler.RefreshToken)
 	log.Println("Server :8080 portunda işə düşdü...")
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
