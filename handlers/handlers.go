@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +32,9 @@ type ItemStore interface {
 	RemoveCartItem(ctx context.Context, userID int, itemID int) error
 	SaveUser(ctx context.Context, email string, hash []byte) error
 	FindUserByEmail(ctx context.Context, email string) (models.User, error)
+	FindRefreshToken(ctx context.Context, token string) (int, bool, error)
+	SaveRefreshToken(ctx context.Context, userID int, token string) error
+	DeactivateRefreshToken(ctx context.Context, token string) error
 }
 
 var SigningSecret string = "5298365169"
@@ -403,9 +408,6 @@ func (h *Handler) LoginUser(w http.ResponseWriter, r *http.Request) {
 	// generate a random string(bonus: if you use a CSPRNG to generate a random sequence of bytes)
 	// insert into refresh_tokens (token_value, is_active) values ("sOmERANdomlYGeNERATEDstRing", 1)
 
-
-
-
 	writeJSON(w, http.StatusOK, AuthResponse{
 		JWT:          signedString,
 		RefreshToken: "sOmERANdomlYGeNERATEDstRing",
@@ -461,4 +463,68 @@ func (h *Handler) IssueJWT(w http.ResponseWriter, r *http.Request) {
 	// save new refresh token in db
 	// deactivate old refresh token
 
+	var req RefreshTokenRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid body", http.StatusBadRequest)
+		return
+	}
+
+	userID, active, err := h.store.FindRefreshToken(r.Context(), req.RefreshToken)
+	if err != nil {
+		http.Error(w, "invalid refresh token", http.StatusUnauthorized)
+		return
+	}
+
+	if !active {
+		http.Error(w, "refresh token inactive", http.StatusUnauthorized)
+		return
+	}
+
+	fifteenAfter := time.Now().Add(15 * time.Minute)
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		ExpiresAt: jwt.NewNumericDate(fifteenAfter),
+		Subject:   strconv.Itoa(userID),
+		IssuedAt:  jwt.NewNumericDate(time.Now()),
+	})
+
+	signedJWT, err := token.SignedString([]byte(SigningSecret))
+	if err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	newRefreshToken, err := generateRefreshToken()
+	if err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	err = h.store.SaveRefreshToken(r.Context(), userID, newRefreshToken)
+	if err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	err = h.store.DeactivateRefreshToken(r.Context(), req.RefreshToken)
+	if err != nil {
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, AuthResponse{
+		JWT:          signedJWT,
+		RefreshToken: newRefreshToken,
+	})
+}
+
+func generateRefreshToken() (string, error) {
+	bytes := make([]byte, 32)
+	_, err := rand.Read(bytes)
+	if err != nil {
+		return "", err
+	}
+
+	return hex.EncodeToString(bytes), nil
 }
