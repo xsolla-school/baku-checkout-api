@@ -48,3 +48,11 @@ type IdempotencyRecord struct {
 	Response    []byte
 	CreatedAt   time.Time
 }
+
+// User model
+type User struct {
+	ID           int       `json:"id"`
+	Username     string    `json:"username"`
+	PasswordHash string    `json:"-"`
+	CreatedAt    time.Time `json:"created_at"`
+}

@@ -1,19 +1,34 @@
 package handlers
 
 import (
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
 	"checkout-api/store"
+
+	_ "github.com/lib/pq"
 )
 
-// These tests are pre-written for you. After implementing the handlers,
 // run them with: go test -v ./handlers/
 
+func testStore(t *testing.T) *store.Store {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		url = "postgresql://checkout:checkout@localhost:5432/checkout?sslmode=disable"
+	}
+	conn, err := sql.Open("postgres", url)
+	if err != nil {
+		t.Fatalf("failed to connect: %v", err)
+	}
+	return store.NewStore(conn)
+}
+
 func TestGetItems(t *testing.T) {
-	s := store.NewStore()
+	s := testStore(t)
 	h := NewHandler(s)
 
 	tests := []struct {
@@ -53,7 +68,7 @@ func TestGetItems(t *testing.T) {
 }
 
 func TestGetItemByID(t *testing.T) {
-	s := store.NewStore()
+	s := testStore(t)
 	h := NewHandler(s)
 
 	tests := []struct {
@@ -145,7 +160,7 @@ func TestCreateOrder(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := store.NewStore()
+			s := testStore(t)
 			h := NewHandler(s)
 
 			req := httptest.NewRequest(tt.method, "/orders", strings.NewReader(tt.body))

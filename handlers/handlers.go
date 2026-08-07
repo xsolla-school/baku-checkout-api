@@ -12,12 +12,50 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Implement HTTP handlers:
 // - NewHandler(s *store.Store) — constructor
 // - GetItems: GET /items → return all items as JSON
 // - CreateOrder: POST /orders → decode request, validate items, calculate total, mock payment, create order
+
+type SignupRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+func (handler *Handler) Signup(writer http.ResponseWriter, request *http.Request) {
+	if request.Method != http.MethodPost {
+		http.Error(writer, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req SignupRequest
+	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
+		http.Error(writer, "Invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if req.Username == "" || req.Password == "" {
+		http.Error(writer, "Username and password are required", http.StatusBadRequest)
+		return
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		http.Error(writer, "Failed to process password", http.StatusInternalServerError)
+		return
+	}
+
+	user, err := handler.store.CreateUser(req.Username, string(hash))
+	if err != nil {
+		http.Error(writer, "Username already taken", http.StatusConflict)
+		return
+	}
+
+	writeJson(writer, http.StatusCreated, user)
+}
 
 type ItemStore interface {
 	GetItems() []*models.Item
