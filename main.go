@@ -15,7 +15,7 @@ func main() {
 	ctx := context.Background()
 
 	// switched to pgxpool for connection pooling and better performance, it returns *pgxpool.Pool
-	conn, err := pgxpool.New(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	conn, err := pgxpool.New(ctx, "postgresql://postgres:Abil125255@localhost:5432/postgres")
 	if err != nil {
 		panic(err)
 	}
