@@ -1,108 +1,181 @@
-# Checkout API
+# Week 2 - Lecture 1
+## PostgreSQL Integration, Transactions & Race Conditions
 
-Xsolla School training project — a simplified checkout API built with Go.
+### Overview
 
-Students build this service incrementally across lectures, starting from a basic HTTP server and evolving it into a production-ready system with persistence, authentication, observability, and more.
+This lecture focuses on integrating PostgreSQL into a Go application, implementing transactions, preventing race conditions, and understanding database fundamentals.
 
-## Prerequisites
+---
 
-- Go 1.21+
-- curl or Postman (for testing endpoints)
-- A code editor (VS Code, GoLand, etc.)
+## Technologies
 
-## Quick Start
+- Go
+- PostgreSQL
+- pgxpool
+- golang-migrate
+
+---
+
+## Features
+
+- PostgreSQL integration
+- Connection pooling with `pgxpool`
+- Transactional order creation
+- Row-level locking using `SELECT ... FOR UPDATE`
+- Database normalization
+- SQL Functions
+- SQL Procedures
+- SQL Triggers
+- SQL Migrations
+- Context propagation (`context.Context`)
+
+---
+
+## Project Structure
+
+```
+handlers/
+    HTTP handlers
+
+store/
+    Database layer (PostgreSQL)
+
+models/
+    Domain models
+
+migrations/
+    Database schema + SQL objects
+```
+
+---
+
+## Database Setup
+
+Create a PostgreSQL database.
+
+Example:
+
+```sql
+CREATE DATABASE week02_lecture01;
+```
+
+Run migrations:
 
 ```bash
-go run main.go
+migrate -path migrations \
+-database "postgres://postgres:postgres@localhost:5432/week02_lecture01?sslmode=disable" \
+up
 ```
 
-The server starts on http://localhost:8080.
+---
 
-## API Endpoints
-
-### GET /items
-
-Returns all available items.
+## Run the Application
 
 ```bash
-curl http://localhost:8080/items
+go mod tidy
+
+go run .
 ```
 
-### POST /orders
-
-Creates an order with mock payment processing.
-
-```bash
-curl -X POST http://localhost:8080/orders \
-  -H "Content-Type: application/json" \
-  -d '{"user_id": 1, "items": [{"item_id": 1, "quantity": 2}]}'
-```
-
-## Running Tests
-
-```bash
-go test -v ./handlers/
-```
-
-## Branch Guide
-
-Each lecture has two branches:
-
-| Branch | Purpose |
-|--------|---------|
-| `week-XX/lecture-XX` | **Starter** — scaffold with TODOs and pre-written tests. Fork from here at the start of class. |
-| `week-XX/lecture-XX-final` | **Final** — completed code matching the lecture. Compare your work against this. |
-
-### Available Branches
-
-- `week-01/lecture-01` — Intro to HTTP and JSON APIs (starter)
-- `week-01/lecture-01-final` — Intro to HTTP and JSON APIs (completed)
-
-## Project Structure (Week 1)
+Server starts on
 
 ```
-checkout-api/
-├── main.go                  # HTTP server entry point
-├── models/models.go         # Domain models (Item, LineItem, Order)
-├── store/store.go           # In-memory data storage
-├── handlers/handlers.go     # HTTP route handlers
-└── handlers/handlers_test.go # Table-driven handler tests
+localhost:8080
 ```
 
-## Useful Commands
+---
 
-### Create a migration
+## Demonstrating Race Condition Protection
 
-```bash
-migrate create -ext sql -dir db/migrations -seq create_items_table
+1. Set an item's stock to `1`.
+
+2. Send two concurrent:
+
+```
+POST /orders
 ```
 
-### Run migrations
+requests.
 
-```bash
-go install -tags postgres github.com/golang-migrate/migrate/v4/cmd/migrate@latest
+Result:
 
-migrate -database "$DATABASE_URL" -path db/migrations up
+- First request succeeds.
+- Second request waits for the lock.
+- Second request returns "not enough stock".
+- Stock never becomes negative.
+
+Implemented using:
+
+```sql
+SELECT ... FOR UPDATE
 ```
 
-### Roll back one migration
+inside a database transaction.
 
-```bash
-migrate -database "$DATABASE_URL" -path db/migrations down 1
+---
+
+## SQL Objects Implemented
+
+### Function
+
+Checks whether enough stock exists.
+
+```sql
+SELECT is_item_in_stock(1, 2);
 ```
 
-### Check PostgreSQL
+---
 
-```bash
-psql -U postgres -d xsolla_ecommerce
+### Procedure
+
+Increase stock.
+
+```sql
+CALL increase_item_stock(1, 5);
 ```
 
-### Seed Data to PostgreSQL
+---
 
-```bash
-psql xsolla_ecommerce < db/seeds/items.sql
+### Trigger
+
+Automatically updates
+
+```
+updated_at
 ```
 
-## License
+whenever an item is modified.
 
-Internal — Xsolla School use only.
+---
+
+## Request Flow
+
+```
+HTTP Request
+      │
+      ▼
+Handler
+      │
+      ▼
+Store
+      │
+      ▼
+PostgreSQL
+      │
+      ▼
+JSON Response
+```
+
+---
+
+## Key Concepts
+
+- Transactions
+- Commit / Rollback
+- Row locking
+- Connection Pooling
+- Context propagation
+- SQL Functions
+- SQL Procedures
+- SQL Triggers
+- Database Normalization
