@@ -383,7 +383,7 @@ func (s *PostgresStore) DeleteRefreshToken(ctx context.Context, token string) er
 
 func (s *PostgresStore) GetEmailByUserID(ctx context.Context, userID int) (string, error) {
 	var email string
-	err := s.conn.QueryRow(ctx, "SELECT email FROM users WHERE id = $1", userID).Scan(email)
+	err := s.conn.QueryRow(ctx, "SELECT email FROM users WHERE id = $1", userID).Scan(&email)
 	if err != nil {
 		return "", fmt.Errorf("failed to execute getUserByEmail query")
 	}

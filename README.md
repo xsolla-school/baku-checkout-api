@@ -103,6 +103,23 @@ psql -U postgres -d xsolla_ecommerce
 psql xsolla_ecommerce < db/seeds/items.sql
 ```
 
-## License
+### Signup
+should get status code: 200
+```curl
+curl --location 'localhost:8080/auth/signup' --header 'Content-Type: text/plain' --data-raw '{"email":"eren@example.com","password":"1234"}'
+```
 
+### Login
+should get status code: 200 response body: access_token and refresh_token
+```curl
+curl --location 'localhost:8080/auth/login' --header 'Content-Type: application/json' --data-raw '{"email":"eren@example.com","password":"1234"}'
+```
+
+### Refresh token
+should get status code: 200 response body: access_token and refresh_token
+```curl
+curl --location 'localhost:8080/token' --header 'Content-Type: application/json' --data '{"refresh_token":"JY-jnzwRBAos6gLT-IGdp3g4PkL4CYo_r6kjuY3-ogY="}'
+```
+
+## License
 Internal — Xsolla School use only.

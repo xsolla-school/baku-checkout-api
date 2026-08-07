@@ -21,6 +21,5 @@ COMMIT;
 CREATE TRIGGER trigger_update_items_timestamp
     BEFORE UPDATE ON items
     FOR EACH ROW
--- Ensures it only updates if data actually changes, preventing unnecessary writes
     WHEN (OLD.* IS DISTINCT FROM NEW.*)
 EXECUTE FUNCTION update_timestamp_column();
