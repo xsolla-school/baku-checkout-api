@@ -95,7 +95,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 
 	cart, err := h.store.GetUserCart(r.Context(), userID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	if cart != nil {
@@ -107,7 +107,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 	for _, item := range req.Items {
 		storeItem, err := h.store.GetItem(r.Context(), item.ItemID)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, nil)
+			http.Error(w, "internal server error", http.StatusInternalServerError)
 			return
 		}
 		if storeItem == nil {
@@ -128,7 +128,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 	}
 
 	if err := h.store.CreateUserCart(r.Context(), userCart); err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -167,7 +167,7 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 
 	ok, err := h.store.UpdateCartItem(r.Context(), userID, itemID, req.Quantity)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	if !ok {
@@ -181,7 +181,7 @@ func (h *Handler) UpdateCartItem(w http.ResponseWriter, r *http.Request) {
 
 	cart, err := h.store.GetUserCart(r.Context(), userID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, http.StatusOK, cart)
@@ -204,7 +204,7 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 
 	ok, err := h.store.RemoveCartItem(r.Context(), userID, itemID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	if !ok {
@@ -218,12 +218,12 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 
 	cart, err := h.store.GetUserCart(r.Context(), userID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	if cart != nil && len(cart.Items) == 0 {
 		if err := h.store.DeleteUserCart(r.Context(), userID); err != nil {
-			writeJSON(w, http.StatusInternalServerError, nil)
+			http.Error(w, "internal server error", http.StatusInternalServerError)
 			return
 		}
 	}
@@ -245,7 +245,7 @@ func (h *Handler) GetUserCart(w http.ResponseWriter, r *http.Request) {
 
 	cart, err := h.store.GetUserCart(r.Context(), userID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	if cart == nil {
@@ -279,7 +279,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 
 	record, err := h.store.GetIdempotencyRecord(r.Context(), idempotencyKey)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	if record != nil {
@@ -290,7 +290,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := h.store.DeleteIdempotencyRecord(r.Context(), idempotencyKey); err != nil {
-			writeJSON(w, http.StatusInternalServerError, nil)
+			http.Error(w, "internal server error", http.StatusInternalServerError)
 			return
 		}
 	}
@@ -305,7 +305,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 
 	cart, err := h.store.GetUserCart(r.Context(), userID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	if cart == nil {
@@ -332,13 +332,13 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 
 	order, err := h.store.CreateOrder(r.Context(), userID, cart.Items, total, status)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
 	if paymentResult.Success {
 		if err := h.store.DeleteUserCart(r.Context(), userID); err != nil {
-			writeJSON(w, http.StatusInternalServerError, nil)
+			http.Error(w, "internal server error", http.StatusInternalServerError)
 			return
 		}
 
@@ -364,7 +364,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		StatusCode: statusCode,
 		Expiry:     time.Now().Add(24 * time.Hour),
 	}); err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -388,7 +388,7 @@ func (h *Handler) GetItems(w http.ResponseWriter, r *http.Request) {
 	items, err := h.store.GetItems(r.Context())
 	if err != nil {
 		// return 500 to the client
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -421,7 +421,7 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 
 	item, err := h.store.GetItem(r.Context(), id)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 	if item == nil {
@@ -455,7 +455,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	for _, item := range req.Items {
 		storeItem, err := h.store.GetItem(r.Context(), item.ItemID)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, nil)
+			http.Error(w, "internal server error", http.StatusInternalServerError)
 			return
 		}
 		if storeItem == nil {
@@ -482,7 +482,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	userID := r.Context().Value("userID").(int)
 	order, err := h.store.CreateOrder(r.Context(), userID, orderItems, total, status)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -522,7 +522,7 @@ func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -533,7 +533,7 @@ func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "username already taken", http.StatusConflict)
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -558,11 +558,11 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 	user, err := h.store.GetUserByUsername(r.Context(), req.Username)
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, nil)
+		http.Error(w, "invalid credentials", http.StatusUnauthorized)
 		return
 	}
 	if bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.Password)) != nil {
-		writeJSON(w, http.StatusUnauthorized, nil)
+		http.Error(w, "invalid credentials", http.StatusUnauthorized)
 		return
 	}
 
@@ -589,12 +589,12 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 
 	userID, err := h.redis.GetRefreshTokenUserID(r.Context(), hash)
 	if err != nil {
-		writeJSON(w, http.StatusUnauthorized, nil)
+		http.Error(w, "invalid or expired refresh token", http.StatusUnauthorized)
 		return
 	}
 
 	if err := h.redis.DeleteRefreshToken(r.Context(), hash); err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
@@ -604,18 +604,18 @@ func (h *Handler) Refresh(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) writeTokenResponse(w http.ResponseWriter, ctx context.Context, userID int, status int) {
 	accessToken, err := auth.SignAccessToken(userID)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
 	refreshToken, err := auth.GenerateRefreshToken()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
 	if err := h.redis.SaveRefreshToken(ctx, userID, auth.HashRefreshToken(refreshToken), auth.RefreshTokenTTL); err != nil {
-		writeJSON(w, http.StatusInternalServerError, nil)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
 		return
 	}
 
