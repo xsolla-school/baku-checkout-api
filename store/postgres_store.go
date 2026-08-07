@@ -3,10 +3,11 @@ package store
 import (
 	"checkout-api/models"
 	"context"
+	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // PostgresStore is an in-memory store for items and orders.
@@ -70,22 +71,22 @@ func (s *PostgresStore) SaveIdempotencyKey(ctx context.Context, tx pgx.Tx, key s
 	return nil
 }
 
-func (s *PostgresStore) GetIdempotencyKey(ctx context.Context, idempotencyKey string) (int, error) {
-	var orderID int
-	var expireDate time.Time
+func (s *PostgresStore) GetIdempotencyKey(ctx context.Context, idempotencyKey string) (*models.IdemKeyStruct, error) {
+	var st models.IdemKeyStruct
 
-	err := s.conn.QueryRow(ctx, "SELECT orderid, expiredate  FROM idempotency_keys WHERE key = $1 ", idempotencyKey).Scan(&orderID, &expireDate)
+	err := s.conn.QueryRow(ctx, "SELECT orderid, expiredate, userid FROM idempotency_keys WHERE key = $1 ", idempotencyKey).Scan(&st.OrderId, &st.ExpiresAt, &st.UserId)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	if time.Since(expireDate) > 30*time.Minute {
-		if _, err := s.conn.Exec(ctx, "DELETE FROM idempotency_keys WHERE key = $1", idempotencyKey); err != nil {
-			return 0, err
-		}
 
-		return 0, fmt.Errorf("IdemKey expired")
+	return &st, nil
+}
+
+func (s *PostgresStore) DeleteIdempotencyKey(ctx context.Context, idempotencyKey string) error {
+	if _, err := s.conn.Exec(ctx, "DELETE FROM idempotency_keys WHERE key = $1", idempotencyKey); err != nil {
+		return err
 	}
-	return orderID, nil
+	return nil
 }
 
 func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, idempotencyKey string, items []models.LineItem, total int, status string) (*models.Order, error) {
@@ -104,6 +105,57 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, idempotency
 		Total:  total,
 		Status: status,
 		Items:  items,
+	}
+	if userOrder.Status != "paid" {
+		return nil, fmt.Errorf("order status is not paid")
+	}
+
+	for _, item := range items {
+
+		var stock int
+
+		err := tx.QueryRow(
+			ctx,
+			`SELECT stock
+			 FROM items
+			 WHERE id = $1
+			 FOR UPDATE`,
+			item.ItemID,
+		).Scan(&stock)
+
+		if err != nil {
+			return nil, fmt.Errorf(
+				"failed to get stock for item %d: %w",
+				item.ItemID,
+				err,
+			)
+		}
+
+		if stock < item.Quantity {
+			return nil, fmt.Errorf(
+				"not enough stock for item: remaining %d, requested %d",
+				stock,
+				item.Quantity,
+			)
+		}
+
+		// Decrease stock while the row is locked.
+		_, err = tx.Exec(
+			ctx,
+			`UPDATE items
+			 SET stock = stock - $1
+			 WHERE id = $2`,
+			item.Quantity,
+			item.ItemID,
+		)
+
+		if err != nil {
+			return nil, fmt.Errorf(
+				"failed to update stock for item %d: %w",
+				item.ItemID,
+				err,
+			)
+		}
 	}
 
 	row := tx.QueryRow(ctx, "INSERT INTO orders (user_id, total, status) values($1, $2, $3) RETURNING id", userID, total, status)
@@ -176,13 +228,21 @@ func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) e
 	res := tx.QueryRow(ctx, "INSERT INTO carts( userid, updatetime) values( $1, $2) RETURNING id", cart.UserID, cart.UpdateTime)
 
 	if err := res.Scan(&cart.ID); err != nil {
-		return fmt.Errorf("Error occured scanning: " + err.Error())
+		var pgxErr *pgconn.PgError
+		if errors.As(err, &pgxErr) && pgxErr.Code == "23503" {
+			return fmt.Errorf("user does not exist")
+		}
+		if errors.As(err, &pgxErr) && pgxErr.Code == "23505" {
+			return fmt.Errorf("cart already exists for this user")
+		}
+
+		return fmt.Errorf("Failed to create cart: " + err.Error())
 	}
 
 	for _, lineCart := range cart.Items {
 		_, err := tx.Exec(ctx, "INSERT INTO cart_items(cart_id, item_id, quantity) values($1, $2, $3)", cart.ID, lineCart.ItemID, lineCart.Quantity)
 		if err != nil {
-			return fmt.Errorf("Error occured in lineItem inserting" + err.Error())
+			return fmt.Errorf("Error occurred in lineItem inserting" + err.Error())
 		}
 	}
 
@@ -242,13 +302,16 @@ func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID i
 	return nil
 }
 
-func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID int) bool {
+func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID int) error {
 	// TODO: implement
-	_, err := s.conn.Exec(ctx, "DELETE FROM cart_items ci USING carts c whAere c.id = ci.cart_id AND ci.item_id = $1 AND c.userID = $2", itemID)
-	if err != nil {
-		return false
+	res, err := s.conn.Exec(ctx, "DELETE FROM cart_items ci USING carts c where c.id = ci.cart_id AND ci.item_id = $1 AND c.userID = $2", itemID, userID)
+	if res.RowsAffected() == 0 {
+		return fmt.Errorf("item not found in the user cart")
 	}
-	return true
+	if err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *PostgresStore) SignUp(ctx context.Context, username string, password string) (*models.User, error) {

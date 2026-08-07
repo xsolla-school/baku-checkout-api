@@ -20,14 +20,15 @@ type ItemStore interface {
 	GetItems(ctx context.Context) ([]*models.Item, error)
 	// TODO: refactor all methods to receive an extra context.Context as the first argument and return a second value of error type
 	GetItem(ctx context.Context, itemID int) (*models.Item, error)
-	GetIdempotencyKey(ctx context.Context, idempotencyKey string) (int, error)
+	GetIdempotencyKey(ctx context.Context, idempotencyKey string) (*models.IdemKeyStruct, error)
+	DeleteIdempotencyKey(ctx context.Context, idempotencyKey string) error
 	GetUserOrder(ctx context.Context, orderID int) (*models.Order, error)
 	CreateOrder(ctx context.Context, userID int, idempotencyKey string, items []models.LineItem, total int, status string) (*models.Order, error)
 	CreateUserCart(ctx context.Context, cart *models.Cart) error
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	DeleteUserCart(ctx context.Context, userID int) error
 	UpdateCartItem(ctx context.Context, int, itemID int, quantity int) error
-	RemoveCartItem(ctx context.Context, userID int, itemID int) bool
+	RemoveCartItem(ctx context.Context, userID int, itemID int) error
 
 	SignUp(ctx context.Context, username string, password string) (*models.User, error)
 }
@@ -182,8 +183,8 @@ func (h *Handler) RemoveCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.store.RemoveCartItem(r.Context(), req.UserID, itemID) {
-		writeJSON(w, http.StatusOK, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
+	if err := h.store.RemoveCartItem(r.Context(), req.UserID, itemID); err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"message": "item not found in cart or cart does not exist for this user"})
 		return
 	}
 
@@ -233,41 +234,48 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var newIdemStruct *models.IdemKeyStruct
+	var req CreateOrderFromCartRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
 	idempotencyKey := r.Header.Get("Idempotency-Key")
 	if idempotencyKey == "" {
 		http.Error(w, "Idempotency-Key header is required", http.StatusBadRequest)
 		return
 	}
 
-	//if record, exists := h.idempotencyCache[idempotencyKey]; exists {
-	//	if time.Now().Before(record.Expiry) {
-	//		w.Header().Set("Content-Type", "application/json")
-	//		w.WriteHeader(record.StatusCode)
-	//		w.Write(record.Response)
-	//		return
-	//	}
-	//	delete(h.idempotencyCache, idempotencyKey)
-	//}
-
-	orderID, err := h.store.GetIdempotencyKey(r.Context(), idempotencyKey)
+	newIdemStruct, err := h.store.GetIdempotencyKey(r.Context(), idempotencyKey)
 	if err == nil {
-		prevOrder, err := h.store.GetUserOrder(r.Context(), orderID)
+		prevOrder, err := h.store.GetUserOrder(r.Context(), newIdemStruct.OrderId)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+
+		if time.Since(newIdemStruct.ExpiresAt) > time.Minute*30 {
+			http.Error(w, "idempotency key expired!", http.StatusBadRequest)
+			err := h.store.DeleteIdempotencyKey(r.Context(), idempotencyKey)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			return
+		}
+		fmt.Println(prevOrder.UserID, req.UserID)
+		if prevOrder.UserID != req.UserID {
+			http.Error(w, "Conflict occurred!", http.StatusConflict)
+			return
+		}
+
 		writeJSON(w, http.StatusOK, prevOrder)
 		return
 	}
 
 	if !errors.Is(err, pgx.ErrNoRows) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	var req CreateOrderFromCartRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
 
@@ -371,65 +379,6 @@ func (h *Handler) GetItemByID(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, item)
 }
-
-// CreateOrder handles POST /orders — creates an order with mock payment.
-//func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
-//	if r.Method() != http.MethodPost {
-//		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-//		return
-//	}
-//
-//
-//
-//	var req CreateOrderRequest
-//	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-//		http.Error(w, "Invalid request body", http.StatusBadRequest)
-//		return
-//	}
-//
-//	// Validate and calculate total
-//	total := 0
-//	orderItems := make([]models.LineItem, 0, len(req.Items))
-//	for _, item := range req.Items {
-//		storeItem, err := h.store.GetItem(r.Context(), item.ItemID)
-//		if err != nil {
-//			http.Error(w, fmt.Sprintf("Item %d not found", item.ItemID), http.StatusBadRequest)
-//			return
-//		}
-//		itemTotal := storeItem.Price * item.Quantity
-//		total += itemTotal
-//		orderItems = append(orderItems, models.LineItem{
-//			ItemID:   item.ItemID,
-//			Quantity: item.Quantity,
-//			Price:    storeItem.Price,
-//		})
-//	}
-//
-//	// Process payment (mock)
-//	paymentResult := mockProcessPayment(total)
-//
-//	status := "paid"
-//	if !paymentResult.Success {
-//		status = "failed"
-//	}
-//
-//	order, err := h.store.CreateOrder(r.Context(), req.UserID, orderItems, total, status)
-//	if err != nil {
-//		http.Error(w, err.Error(), http.StatusBadRequest)
-//		return
-//	}
-//	if paymentResult.Success {
-//		writeJSON(w, http.StatusCreated, map[string]any{
-//			"order":   order,
-//			"payment": paymentResult,
-//		})
-//	} else {
-//		writeJSON(w, http.StatusPaymentRequired, map[string]any{
-//			"order":   order,
-//			"payment": paymentResult,
-//		})
-//	}
-//}
 
 func (h *Handler) SignUp(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {

@@ -40,3 +40,9 @@ type User struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 }
+
+type IdemKeyStruct struct {
+	OrderId   int       `json:"order_id"`
+	UserId    int       `json:"user_id"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
