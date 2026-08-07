@@ -57,9 +57,8 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 }
 
 // GetItem returns a single item by ID, or nil if not found.
-func (s *PostgresStore) GetItem(id int) *models.Item {
+func (s *PostgresStore) GetItem(ctx context.Context, id int) *models.Item {
 	// TODO: query a single item with conn.QueryRow()
-	ctx := context.Background()
 	row := s.conn.QueryRow(ctx, "select id, name, description, price, stock, created_at from items where id=$1", id)
 	var item models.Item
 	err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
@@ -69,11 +68,10 @@ func (s *PostgresStore) GetItem(id int) *models.Item {
 	return &item
 }
 
-func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
+func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) *models.Order {
 	// TODO: create an order in a transaction
 	// Use a context.Context passed as the first argument from your method
 	// Use transaction with conn.Begin(), conn.Exec()
-	ctx := context.Background()
 	tx, err := s.conn.Begin(ctx)
 	if err != nil {
 		return nil
@@ -139,8 +137,7 @@ func (s *PostgresStore) CreateOrder(userID int, items []models.LineItem, total i
 	}
 }
 
-func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
-	ctx := context.Background()
+func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) {
 	tx, err := s.conn.Begin(ctx)
 	if err != nil {
 		return
@@ -174,8 +171,7 @@ func (s *PostgresStore) CreateUserCart(cart *models.Cart) {
 
 }
 
-func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
-	ctx := context.Background()
+func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) *models.Cart {
 	var cartID int
 	err := s.conn.QueryRow(
 		ctx,
@@ -215,8 +211,7 @@ func (s *PostgresStore) GetUserCart(userID int) *models.Cart {
 	}
 }
 
-func (s *PostgresStore) DeleteUserCart(userID int) {
-	ctx := context.Background()
+func (s *PostgresStore) DeleteUserCart(ctx context.Context, userID int) {
 	_, err := s.conn.Exec(
 		ctx,
 		"delete from carts where user_id=$1", userID)
@@ -225,8 +220,7 @@ func (s *PostgresStore) DeleteUserCart(userID int) {
 	}
 }
 
-func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
-	ctx := context.Background()
+func (s *PostgresStore) UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) bool {
 	_, err := s.conn.Exec(
 		ctx,
 		"update cart_items set quantity=$1 "+
@@ -239,8 +233,7 @@ func (s *PostgresStore) UpdateCartItem(userID int, itemID int, quantity int) boo
 	return true
 }
 
-func (s *PostgresStore) RemoveCartItem(userID int, itemID int) bool {
-	ctx := context.Background()
+func (s *PostgresStore) RemoveCartItem(ctx context.Context, userID int, itemID int) bool {
 	_, err := s.conn.Exec(
 		ctx,
 		"delete from cart_items using carts "+
@@ -253,8 +246,7 @@ func (s *PostgresStore) RemoveCartItem(userID int, itemID int) bool {
 	return true
 }
 
-func (s *PostgresStore) CreateUser(username, password string) {
-	ctx := context.Background()
+func (s *PostgresStore) CreateUser(ctx context.Context, username, password string) {
 	_, err := s.conn.Exec(
 		ctx,
 		"insert into users (username, password) "+
