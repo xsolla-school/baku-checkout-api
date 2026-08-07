@@ -8,8 +8,9 @@ import (
 	"os"
 	"strings"
 
-	handlers "checkout-api/internal/transport"
 	store "checkout-api/internal/storage"
+	handlers "checkout-api/internal/transport"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/joho/godotenv"
 )
