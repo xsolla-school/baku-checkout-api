@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/mail"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -37,7 +38,7 @@ type ItemStore interface {
 	DeactivateRefreshToken(ctx context.Context, token string) error
 }
 
-var SigningSecret string = "5298365169"
+var SigningSecret string = os.Getenv("SIGNING_SECRET")
 
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
