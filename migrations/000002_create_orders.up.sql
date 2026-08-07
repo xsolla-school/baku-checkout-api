@@ -10,6 +10,7 @@ CREATE TABLE orders (
 
 CREATE INDEX idx_orders_user_id    ON orders (user_id);
 CREATE INDEX idx_orders_status     ON orders (status);
+CREATE INDEX idx_order_userid_status ON orders (user_id, status);
 CREATE INDEX idx_orders_created_at ON orders (created_at DESC);
 
 COMMIT;

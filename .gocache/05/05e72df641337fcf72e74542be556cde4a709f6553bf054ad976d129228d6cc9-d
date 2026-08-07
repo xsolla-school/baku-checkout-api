@@ -1,0 +1,26 @@
+# test log
+getenv DATABASE_URL
+getenv APPDATA
+stat C:\Users\HP\AppData\Roaming\postgresql\postgresql.crt
+stat C:\Users\HP\AppData\Roaming\postgresql\root.crt
+getenv PGHOST
+getenv PGPORT
+getenv PGCONNECT_TIMEOUT
+getenv PGSSLPASSWORD
+getenv PGSSLNEGOTIATION
+getenv PGSERVICE
+getenv PGSERVICEFILE
+getenv PGSSLMODE
+getenv PGTARGETSESSIONATTRS
+getenv PGTZ
+getenv PGDATABASE
+getenv PGPASSWORD
+getenv PGPASSFILE
+getenv PGAPPNAME
+getenv PGSSLSNI
+getenv PGSSLROOTCERT
+getenv PGOPTIONS
+getenv PGUSER
+getenv PGSSLKEY
+getenv PGSSLCERT
+open C:\Users\HP\AppData\Roaming\postgresql\pgpass.conf

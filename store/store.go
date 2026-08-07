@@ -126,8 +126,8 @@ func (store *Store) UpdateItemQuantity(itemId int, req *models.UpdateItemQuantit
 	return cart, true
 }
 
-func (store *Store) DeleteItemFromCart(itemId int, req *models.DeleteItemFromCart) (*models.Cart, bool) {
-	cart := store.getActiveCart(req.UserId)
+func (store *Store) DeleteItemFromCart(itemID, userID int) (*models.Cart, bool) {
+	cart := store.getActiveCart(userID)
 	if cart == nil {
 		return nil, true
 	}
@@ -136,7 +136,7 @@ func (store *Store) DeleteItemFromCart(itemId int, req *models.DeleteItemFromCar
 
 	flag := false
 	for _, item := range cart.LineItems {
-		if item.ItemID == itemId {
+		if item.ItemID == itemID {
 			flag = true
 			continue
 		}
@@ -148,7 +148,7 @@ func (store *Store) DeleteItemFromCart(itemId int, req *models.DeleteItemFromCar
 	}
 
 	if len(updatedItems) == 0 {
-		delete(store.Carts, req.UserId)
+		delete(store.Carts, userID)
 	}
 
 	cart.LineItems = updatedItems
@@ -183,7 +183,7 @@ func (store *Store) IKeyExists(idempotentKey string, requestHash string) (*model
 
 }
 
-func (store *Store) DeleteIKey(idempotentKey string) {
+func (store *Store) DeleteKey(idempotentKey string) {
 	delete(store.idemKey, idempotentKey)
 }
 

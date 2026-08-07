@@ -47,7 +47,7 @@ func (s *InMemStore) GetItem(id int) *models.Item {
 func (s *InMemStore) CreateOrder(userID int, items []models.LineItem, total int, status string) *models.Order {
 	order := &models.Order{
 		ID:     s.nextOrderID,
-		UserID: userID,
+		UserId: userID,
 		Items:  items,
 		Total:  total,
 		Status: status,
@@ -58,7 +58,7 @@ func (s *InMemStore) CreateOrder(userID int, items []models.LineItem, total int,
 }
 
 func (s *InMemStore) CreateUserCart(cart *models.Cart) {
-	s.carts[cart.UserID] = cart
+	s.carts[cart.UserId] = cart
 }
 
 func (s *InMemStore) GetUserCart(userID int) *models.Cart {
@@ -80,9 +80,9 @@ func (s *InMemStore) UpdateCartItem(userID int, itemID int, quantity int) bool {
 		return false
 	}
 
-	for i := range cart.Items {
-		if cart.Items[i].ItemID == itemID {
-			cart.Items[i].Quantity = quantity
+	for i := range cart.LineItems {
+		if cart.LineItems[i].ItemID == itemID {
+			cart.LineItems[i].Quantity = quantity
 			return true
 		}
 	}
@@ -95,9 +95,9 @@ func (s *InMemStore) RemoveCartItem(userID int, itemID int) bool {
 		return false
 	}
 
-	for i, item := range cart.Items {
+	for i, item := range cart.LineItems {
 		if item.ItemID == itemID {
-			cart.Items = append(cart.Items[:i], cart.Items[i+1:]...)
+			cart.LineItems = append(cart.LineItems[:i], cart.LineItems[i+1:]...)
 			return true
 		}
 	}

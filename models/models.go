@@ -3,11 +3,12 @@ package models
 import "time"
 
 type Item struct {
-	ID          int    `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Price       int    `json:"price"`
-	Stock       int    `json:"stock"`
+	ID          int       `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	Price       int       `json:"price"`
+	Stock       int       `json:"stock"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type LineItem struct {
@@ -37,8 +38,8 @@ type Cart struct {
 }
 
 type CreateCartRequest struct {
-	UserId int        `json:"user_id"`
-	Items  []LineItem `json:"items"`
+	Items     []LineItem `json:"items"`
+	ExpiresAt time.Time  `json:"-"`
 }
 
 type PaymentRequest struct {
@@ -47,12 +48,7 @@ type PaymentRequest struct {
 }
 
 type UpdateItemQuantity struct {
-	UserId   int `json:"user_id"`
 	Quantity int `json:"quantity"`
-}
-
-type DeleteItemFromCart struct {
-	UserId int `json:"user_id"`
 }
 
 type PaymentResponse struct {
@@ -61,4 +57,8 @@ type PaymentResponse struct {
 	UserId       int       `json:"user_id"`
 	ExpiresAt    time.Time `json:"-"`
 	RequiresHash string    `json:"-"`
+}
+
+type RefreshTokenRequest struct {
+	RefreshToken string `json:"refresh_token"`
 }
