@@ -159,7 +159,7 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, idempotencyKey string, 
 	}
 
 	// RACE CONDITION TEST START (SHOULD NORMALLY BE COMMENTED)
-	getStockQueryRace := `SELECT stock FROM items WHERE id = $1 FOR UPDATE;` // add/remove FOR UPDATE
+	getStockQueryRace := `SELECT stock FROM items WHERE id = $1;` // add/remove FOR UPDATE
 	decreaseStockQueryRace := `UPDATE items SET stock = $1 WHERE id = $2;`
 	// RACE CONDITION TEST END
 
@@ -180,7 +180,7 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, idempotencyKey string, 
 			log.Printf("not enough stock")
 			return nil, false, fmt.Errorf("not enough stock")
 		}
-		time.Sleep(100 * time.Millisecond) // just to make sure
+		time.Sleep(500 * time.Millisecond) // just to make sure
 		_, err = tx.Exec(ctx, decreaseStockQueryRace, stock-lineItem.Quantity, lineItem.ItemID)
 		if err != nil {
 			return nil, false, fmt.Errorf("failed to decrease stock: %w", err)
