@@ -41,7 +41,7 @@ func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
 	var items []*models.Item
 	for rows.Next() {
 		var item models.Item
-		err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt)
+		err := rows.Scan(&item.ID, &item.Name, &item.Description, &item.Price, &item.Stock, &item.CreatedAt, &item.UpdatedAt)
 		if err != nil {
 			// Handle the scan error, potentially breaking the loop or logging and continuing
 			fmt.Printf("unable to scan row: %w", err)
