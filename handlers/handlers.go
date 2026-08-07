@@ -305,6 +305,7 @@ func (handler *Handler) GetUserCart(writer http.ResponseWriter, request *http.Re
 
 	cart, err := handler.itemStore.GetUserCart(request.Context(), userID)
 	if err != nil {
+		log.Println(err)
 		http.Error(writer, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 		return
 	}
@@ -406,35 +407,30 @@ func (handler *Handler) Login(writer http.ResponseWriter, request *http.Request)
 
 	var req models.SignUpRequest
 	if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
-		log.Println("1. JSON Decode xətası:", err)
 		http.Error(writer, "invalid request body", http.StatusBadRequest)
 		return
 	}
 
 	user, err := handler.itemStore.GetUserByUsername(request.Context(), req.Username)
 	if err != nil || user == nil {
-		log.Println("3. Bazada istifadəçi tapılmadı və ya xəta var:", err)
 		http.Error(writer, "invalid username or password", http.StatusUnauthorized)
 		return
 	}
 
 	err = bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.Password))
 	if err != nil {
-		log.Println("5. Bcrypt müqayisə xətası:", err)
 		http.Error(writer, "invalid username or password", http.StatusUnauthorized)
 		return
 	}
 
 	accessToken, err := GenerateAccessToken(user.ID)
 	if err != nil {
-		log.Println("6. Access Token xətası:", err)
 		http.Error(writer, "failed to generate access token", http.StatusInternalServerError)
 		return
 	}
 
 	refreshToken, err := GenerateRefreshToken()
 	if err != nil {
-		log.Println("7. Refresh Token xətası:", err)
 		http.Error(writer, "failed to generate refresh token", http.StatusInternalServerError)
 		return
 	}
@@ -442,12 +438,11 @@ func (handler *Handler) Login(writer http.ResponseWriter, request *http.Request)
 	expiresAt := time.Now().Add(7 * 24 * time.Hour)
 	err = handler.itemStore.SaveRefreshToken(request.Context(), user.ID, refreshToken, expiresAt)
 	if err != nil {
-		log.Println("8. SaveRefreshToken xətası:", err)
 		http.Error(writer, "failed to store refresh token", http.StatusInternalServerError)
 		return
 	}
 
-	log.Println("9. LOGIN UĞURLU OLDU!")
+	log.Println(" Successfull login")
 	writeJson(writer, http.StatusOK, map[string]interface{}{
 		"user_id":       user.ID,
 		"access_token":  accessToken,

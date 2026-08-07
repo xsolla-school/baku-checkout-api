@@ -162,18 +162,34 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []mod
 }
 
 func (s *PostgresStore) CreateUserCart(ctx context.Context, cart *models.Cart) error {
-	// TODO: implement
-	query := `INSERT INTO carts (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`
-	_, err := s.conn.Exec(ctx, query, cart.UserID)
+	tx, err := s.conn.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	return nil
+	defer tx.Rollback(ctx)
+
+	cartQuery := "INSERT INTO carts (user_id) VALUES ($1) ON CONFLICT (user_id) DO UPDATE SET last_activity = CURRENT_TIMESTAMP RETURNING id"
+
+	err = tx.QueryRow(ctx, cartQuery, cart.UserID).Scan(&cart.ID)
+	if err != nil {
+		return err
+	}
+
+	itemQuery := "INSERT INTO cart_items (cart_id, item_id, quantity) VALUES ($1, $2, $3) ON CONFLICT (cart_id, item_id) DO UPDATE SET quantity = cart_items.quantity + EXCLUDED.quantity"
+
+	for _, item := range cart.Items {
+		_, err := tx.Exec(ctx, itemQuery, cart.ID, item.ItemID, item.Quantity)
+		if err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit(ctx)
 }
 
 func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Cart, error) {
 	var cart models.Cart
-	query := "SELECT id, user_id,last_activity FROM carts WHERE user_id=$1"
+	query := "SELECT id, user_id,last_activity FROM carts WHERE user_id=$1 ORDER BY last_activity DESC LIMIT 1"
 	err := s.conn.QueryRow(ctx, query, userID).Scan(&cart.ID, &cart.UserID, &cart.LastActivity)
 	if err != nil {
 		return nil, err
@@ -192,6 +208,10 @@ func (s *PostgresStore) GetUserCart(ctx context.Context, userID int) (*models.Ca
 			return nil, err
 		}
 		cart.Items = append(cart.Items, item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return &cart, nil
 }

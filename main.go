@@ -44,7 +44,6 @@ func main() {
 	http.HandleFunc("/items/", handler.GetItemById)
 	http.Handle("/user/orders", middleware.AuthMiddleware(http.HandlerFunc(handler.CreateOrder)))
 	http.HandleFunc("/users/", handler.GetOrderHistory)
-	// http.HandleFunc əvəzinə http.Handle istifadə edirik
 	http.Handle("/user/cart/items/", middleware.AuthMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPatch:
@@ -57,6 +56,6 @@ func main() {
 	})))
 	http.HandleFunc("/user/signup", handler.SignUp)
 	http.HandleFunc("/token", handler.RefreshToken)
-	log.Println("Server :8080 portunda işə düşdü...")
+	log.Println("Server started on port:8080 ...")
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
