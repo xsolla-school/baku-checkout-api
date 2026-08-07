@@ -89,7 +89,7 @@ func (q *Query) InsertRefreshToken(ctx context.Context, userID int, token string
 }
 
 func (q *Query) GetRefreshToken(ctx context.Context, token string) pgx.Row {
-	return q.DBTX.QueryRow(ctx, "select id, token from refresh_tokens where token = $1", token)
+	return q.DBTX.QueryRow(ctx, "select user_id, is_active from refresh_tokens where token = $1", token)
 }
 func (q *Query) DeactivateRefreshToken(ctx context.Context, token string) (pgconn.CommandTag, error) {
 	return q.DBTX.Exec(ctx, "update refresh_tokens set is_active = false where token = $1", token)

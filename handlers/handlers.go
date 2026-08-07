@@ -446,6 +446,7 @@ func (h *Handler) CreateUser(w http.ResponseWriter, r *http.Request) {
 
 	err = h.store.SaveUser(r.Context(), req.Email, hash)
 	if err != nil {
+		fmt.Printf("failed to save user: %v\n", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
 	}
