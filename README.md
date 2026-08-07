@@ -278,13 +278,20 @@ checkout-api/
 │   │   └── validator.go                # JWT validation & auth middleware
 │   ├── models/
 │   │   └── models.go                   # Domain models (Item, LineItem, Order, Cart, User)
+│   ├── proxy/                          # Proxy management logic
 │   ├── services/
 │   │   ├── cart_service.go             # Cart business logic
 │   │   └── order_service.go            # Order processing & payment retry logic
 │   ├── storage/
-│   │   ├── postgres_store.go           # PostgreSQL store implementation & transactions
-│   │   ├── store.go              		# In-memory data storage
-│   │   └── query.go                    # Raw SQL query helpers
+│   │   ├── cart_store.go               # Cart persistence operations
+│   │   ├── idempotency_store.go        # Idempotency lock & response caching
+│   │   ├── item_store.go               # Catalog item queries
+│   │   ├── order_store.go              # Order creation & transactional queries
+│   │   ├── postgres_store.go           # Pool initialization & background garbage collection
+│   │   ├── query.go                    # Raw SQL query helpers
+│   │   ├── store.go                    # In-memory data storage interface
+│   │   └── user_store.go               # User authentication & refresh token management
+│   ├── tools/                          # Helper tools & utility functions
 │   └── transport/
 │       ├── auth_handler.go             # Login & signup handlers
 │       ├── cart_handler.go             # Shopping cart HTTP handlers
