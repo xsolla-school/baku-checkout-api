@@ -31,9 +31,9 @@ func isUniqueViolation(err error) bool {
 
 // GetItems returns all available items.
 func (s *PostgresStore) GetItems(ctx context.Context) ([]*models.Item, error) {
-	rows, err := s.pool.Query(ctx, "select * from items")
+	rows, err := s.pool.Query(ctx, "select id, name, description, price, stock, created_at from items")
 	if err != nil {
-		return nil, fmt.Errorf("%w: failed to run query on GetItems", err)
+		return nil, fmt.Errorf("failed to run query on GetItems: %w", err)
 	}
 	defer rows.Close()
 
@@ -87,14 +87,25 @@ func (s *PostgresStore) CreateOrder(ctx context.Context, userID int, items []mod
 	}
 
 	for _, item := range items {
-		tag, err := tx.Exec(ctx,
-			"UPDATE items SET stock = stock - $1 WHERE id = $2 AND stock >= $1",
-			item.Quantity, item.ItemID)
-		if err != nil {
-			return nil, fmt.Errorf("deducting stock: %w", err)
-		}
-		if tag.RowsAffected() == 0 {
-			return nil, fmt.Errorf("deducting stock for item %d: %w", item.ItemID, ErrInsufficientStock)
+		// A failed payment must not consume stock: the order row is recorded
+		// as an audit trail, but nothing is reserved.
+		if status != "failed" {
+			tag, err := tx.Exec(ctx,
+				"UPDATE items SET stock = stock - $1 WHERE id = $2 AND stock >= $1",
+				item.Quantity, item.ItemID)
+			if err != nil {
+				return nil, fmt.Errorf("deducting stock: %w", err)
+			}
+			if tag.RowsAffected() == 0 {
+				var exists bool
+				if err := tx.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM items WHERE id = $1)", item.ItemID).Scan(&exists); err != nil {
+					return nil, fmt.Errorf("checking item %d: %w", item.ItemID, err)
+				}
+				if !exists {
+					return nil, fmt.Errorf("deducting stock for item %d: %w", item.ItemID, ErrItemNotFound)
+				}
+				return nil, fmt.Errorf("deducting stock for item %d: %w", item.ItemID, ErrInsufficientStock)
+			}
 		}
 
 		_, err = tx.Exec(ctx,

@@ -569,8 +569,8 @@ func TestCreateOrderFromCartInsufficientStock(t *testing.T) {
 	createCartForTest(t, h, `{"user_id":1,"items":[{"item_id":1,"quantity":1}]}`)
 
 	w := checkoutForTest(t, h, 1, "key-4")
-	if w.Code != http.StatusBadRequest {
-		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusBadRequest, w.Body.String())
+	if w.Code != http.StatusConflict {
+		t.Errorf("status = %d, want %d; body: %s", w.Code, http.StatusConflict, w.Body.String())
 	}
 }
 

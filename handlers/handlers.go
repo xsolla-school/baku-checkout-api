@@ -150,12 +150,22 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	orderItems := make([]models.LineItem, 0, len(req.Items))
+	quantities := make(map[int]int)
 	for _, item := range req.Items {
 		if item.Quantity <= 0 {
 			writeError(w, http.StatusBadRequest, "quantity must be greater than 0")
 			return
 		}
+		quantities[item.ItemID] += item.Quantity
+	}
+
+	orderItems := make([]models.LineItem, 0, len(req.Items))
+	seen := make(map[int]bool)
+	for _, item := range req.Items {
+		if seen[item.ItemID] {
+			continue
+		}
+		seen[item.ItemID] = true
 		storeItem, err := h.store.GetItem(r.Context(), item.ItemID)
 		if err != nil || storeItem == nil {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Item %d not found", item.ItemID))
@@ -163,7 +173,7 @@ func (h *Handler) CreateUserCartAndAddItems(w http.ResponseWriter, r *http.Reque
 		}
 		orderItems = append(orderItems, models.LineItem{
 			ItemID:   item.ItemID,
-			Quantity: item.Quantity,
+			Quantity: quantities[item.ItemID],
 			Price:    storeItem.Price,
 		})
 	}
@@ -320,8 +330,15 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var req CreateOrderFromCartRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	cacheKey := fmt.Sprintf("%d:%s", req.UserID, idempotencyKey)
 	h.mu.Lock()
-	record, exists := h.idempotencyCache[idempotencyKey]
+	record, exists := h.idempotencyCache[cacheKey]
 	if exists && time.Now().Before(record.Expiry) {
 		h.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
@@ -330,15 +347,9 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if exists {
-		delete(h.idempotencyCache, idempotencyKey)
+		delete(h.idempotencyCache, cacheKey)
 	}
 	h.mu.Unlock()
-
-	var req CreateOrderFromCartRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
-		return
-	}
 
 	cart, err := h.store.GetUserCart(r.Context(), req.UserID)
 	if err != nil {
@@ -369,8 +380,12 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 
 	order, err := h.store.CreateOrder(r.Context(), req.UserID, cart.Items, total, status)
 	if err != nil {
+		if errors.Is(err, store.ErrItemNotFound) {
+			writeError(w, http.StatusNotFound, "item not found")
+			return
+		}
 		if errors.Is(err, store.ErrInsufficientStock) {
-			writeError(w, http.StatusBadRequest, "insufficient stock")
+			writeError(w, http.StatusConflict, "insufficient stock")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "failed to create order")
@@ -397,7 +412,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 
 	if paymentResult.Success {
 		h.mu.Lock()
-		h.idempotencyCache[idempotencyKey] = &IdempotencyRecord{
+		h.idempotencyCache[cacheKey] = &IdempotencyRecord{
 			Response:   responseBody,
 			StatusCode: statusCode,
 			Expiry:     time.Now().Add(24 * time.Hour),
@@ -536,22 +551,32 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	// Validate and calculate total
 	total := 0
-	orderItems := make([]models.LineItem, 0, len(req.Items))
+	quantities := make(map[int]int)
 	for _, item := range req.Items {
 		if item.Quantity <= 0 {
 			writeError(w, http.StatusBadRequest, "quantity must be greater than 0")
 			return
 		}
+		quantities[item.ItemID] += item.Quantity
+	}
+
+	orderItems := make([]models.LineItem, 0, len(req.Items))
+	seen := make(map[int]bool)
+	for _, item := range req.Items {
+		if seen[item.ItemID] {
+			continue
+		}
+		seen[item.ItemID] = true
 		storeItem, err := h.store.GetItem(r.Context(), item.ItemID)
 		if err != nil || storeItem == nil {
 			writeError(w, http.StatusBadRequest, fmt.Sprintf("Item %d not found", item.ItemID))
 			return
 		}
-		itemTotal := storeItem.Price * item.Quantity
+		itemTotal := storeItem.Price * quantities[item.ItemID]
 		total += itemTotal
 		orderItems = append(orderItems, models.LineItem{
 			ItemID:   item.ItemID,
-			Quantity: item.Quantity,
+			Quantity: quantities[item.ItemID],
 			Price:    storeItem.Price,
 		})
 	}
@@ -566,8 +591,12 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	order, err := h.store.CreateOrder(r.Context(), req.UserID, orderItems, total, status)
 	if err != nil {
+		if errors.Is(err, store.ErrItemNotFound) {
+			writeError(w, http.StatusNotFound, "item not found")
+			return
+		}
 		if errors.Is(err, store.ErrInsufficientStock) {
-			writeError(w, http.StatusBadRequest, "insufficient stock")
+			writeError(w, http.StatusConflict, "insufficient stock")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, "failed to create order")

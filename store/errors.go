@@ -9,4 +9,6 @@ var (
 	ErrCartExists = errors.New("cart already exists")
 	// ErrInsufficientStock is returned when an order exceeds available stock.
 	ErrInsufficientStock = errors.New("insufficient stock")
+	// ErrItemNotFound is returned when an order references a nonexistent item.
+	ErrItemNotFound = errors.New("item not found")
 )
