@@ -318,6 +318,94 @@ Postman example:
 
 ---
 
+## New Homework & Lecture Features (Week 2 Lecture 1)
+
+
+> The following examples are new additions for Lecture 1 (Database Fundamentals) homework presentation.
+
+### 11. User Sign Up (`POST /signup`)
+Creates a new user record in the `users` table.
+
+```bash
+curl -i -X POST http://localhost:8080/signup \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "mentor_user",
+    "password": "password123"
+  }'
+```
+
+Postman example:
+- Method: `POST`
+- URL: `http://localhost:8080/signup`
+- Headers: `Content-Type: application/json`
+- Body: raw JSON
+
+```json
+{
+  "username": "mentor_user",
+  "password": "password123"
+}
+```
+
+---
+
+### 12. Get User Cart (`GET /cart/users/{id}`)
+Retrieves the active cart for a specific user from the database.
+
+```bash
+curl -i "http://localhost:8080/cart/users/1"
+```
+
+Postman example:
+- Method: `GET`
+- URL: `http://localhost:8080/cart/users/1`
+- Body: none
+
+---
+
+### 13. Race Condition Demo (`cmd/race_demo`)
+Demonstrates how `SELECT FOR UPDATE` prevents overselling when multiple goroutines attempt to purchase the last item simultaneously.
+
+```bash
+go run ./cmd/race_demo/main.go
+```
+
+---
+
+### 14. NoSQL / Redis Operations Demo (`cmd/nosql_demo`)
+Demonstrates simple Redis key-value CRUD operations (Create/Set, Read/Get, Update, Delete/Del, TTL Expiration).
+
+```bash
+go run ./cmd/nosql_demo/main.go
+```
+
+---
+
+### 15. Database Performance & Triggers Verification (`psql`)
+
+To demonstrate the compound index performance and PostgreSQL stored functions/triggers to your mentor:
+
+1. **Verify Compound Index (`idx_orders_user_id_status`)**:
+   ```sql
+   psql -U postgres -d postgres -c "EXPLAIN ANALYZE SELECT * FROM orders WHERE user_id = 1 AND status = 'completed';"
+   ```
+
+2. **Test Stock Check Function & Procedure**:
+   ```sql
+   psql -U postgres -d postgres -c "SELECT check_item_stock(1);"
+   psql -U postgres -d postgres -c "CALL increase_item_stock(1, 10);"
+   ```
+
+3. **Verify Auto-Updating `updated_at` Trigger**:
+   ```sql
+   psql -U postgres -d postgres -c "UPDATE items SET price = price + 100 WHERE id = 1;"
+   psql -U postgres -d postgres -c "SELECT id, name, updated_at FROM items WHERE id = 1;"
+   ```
+
+---
+
 ## License
 
 Internal — Xsolla School use only.
+

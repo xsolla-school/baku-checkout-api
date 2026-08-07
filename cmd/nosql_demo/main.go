@@ -11,7 +11,7 @@ import (
 func main() {
 	ctx := context.Background()
 
-	// 1. Connect to Redis
+	// Connect to Redis
 	client := redis.NewClient(&redis.Options{
 		Addr: "localhost:6379", // Default Redis port
 	})

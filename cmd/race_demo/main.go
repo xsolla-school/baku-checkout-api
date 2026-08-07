@@ -11,7 +11,7 @@ import (
 
 func main() {
 	ctx := context.Background()
-	dbPool, err := pgxpool.New(ctx, "postgresql://postgres:postgres@localhost:5432/postgres")
+	dbPool, err := pgxpool.New(ctx, "postgresql://postgres:Abil125255@localhost:5432/postgres")
 	if err != nil {
 		panic(err)
 	}

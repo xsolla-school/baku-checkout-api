@@ -23,7 +23,7 @@ func main() {
 
 	dbConnString := os.Getenv("DB_CONN_STRING")
 	if dbConnString == "" {
-		dbConnString = "postgresql://postgres:postgres@localhost:5432/postgres"
+		dbConnString = "postgresql://postgres:Abil125255@localhost:5432/postgres"
 	}
 
 	// switched to pgxpool for connection pooling and better performance, it returns *pgxpool.Pool
