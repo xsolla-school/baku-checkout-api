@@ -8,11 +8,11 @@ import (
 	"strings"
 	"sync"
 
+	"checkout-api/internal/config"
 	"checkout-api/internal/models"
 	store "checkout-api/internal/storage"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/joho/godotenv"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -22,7 +22,7 @@ const (
 )
 
 type Config struct {
-	DatabaseURL string `env:"DATABASE_URL"`
+	DatabaseURL string
 }
 
 type result struct {
@@ -31,7 +31,7 @@ type result struct {
 }
 
 func main() {
-	if err := godotenv.Load(".env"); err != nil {
+	if err := config.LoadEnvFile(); err != nil {
 		log.Fatalf("failed to load .env: %v", err)
 	}
 
@@ -42,20 +42,20 @@ func main() {
 
 	ctx := context.Background()
 
-	conn, err := pgx.Connect(ctx, cfg.DatabaseURL)
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("failed to connect to postgres: %v", err)
 	}
-	defer conn.Close(ctx)
+	defer pool.Close()
 
-	postgresStore := store.NewPostgresStore(conn)
+	postgresStore := store.NewPostgresStore(pool)
 
 	item, err := postgresStore.GetItem(ctx, itemID)
 	if err != nil {
 		log.Fatalf("failed to get item: %v", err)
 	}
 
-	_, err = conn.Exec(ctx, "update items set stock = $1 where id = $2", startStock, itemID)
+	_, err = pool.Exec(ctx, "update items set stock = $1 where id = $2", startStock, itemID)
 	if err != nil {
 		log.Fatalf("failed to reset stock: %v", err)
 	}
@@ -84,16 +84,7 @@ func main() {
 			name := fmt.Sprintf("goroutine-%d", workerID)
 			<-start
 
-			workerConn, connectErr := pgx.Connect(ctx, cfg.DatabaseURL)
-			if connectErr != nil {
-				results <- result{name: name, err: fmt.Errorf("connect worker db: %w", connectErr)}
-				return
-			}
-			defer workerConn.Close(ctx)
-
-			workerStore := store.NewPostgresStore(workerConn)
-
-			order, createErr := workerStore.CreateOrder(ctx, userID, items, item.Price, "paid")
+			order, createErr := postgresStore.CreateOrder(ctx, userID, items, item.Price, "paid")
 			if createErr != nil {
 				results <- result{name: name, err: createErr}
 				return

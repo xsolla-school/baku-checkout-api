@@ -2,8 +2,10 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"checkout-api/internal/models"
@@ -15,6 +17,8 @@ type OrderStore interface {
 	GetUserCart(ctx context.Context, userID int) (*models.Cart, error)
 	DeleteUserCart(ctx context.Context, userID int) error
 	CreateOrder(ctx context.Context, userID int, items []models.LineItem, total int, status string) (*models.Order, error)
+	GetIdempotencyRecord(ctx context.Context, key string) (*models.IdempotencyRecord, error)
+	SaveIdempotencyRecord(ctx context.Context, key string, record *models.IdempotencyRecord) error
 }
 
 type OrderService struct {
@@ -25,6 +29,11 @@ type PaymentResult struct {
 	Success       bool   `json:"success"`
 	TransactionID string `json:"transaction_id,omitempty"`
 	Error         string `json:"error,omitempty"`
+}
+
+type CreateOrderFromCartResult struct {
+	ResponseBody []byte
+	StatusCode   int
 }
 
 func NewOrderService(store OrderStore) *OrderService {
@@ -98,6 +107,55 @@ func (s *OrderService) CreateOrderFromCart(ctx context.Context, userID int) (*mo
 	}
 
 	return order, payment, nil
+}
+
+func (s *OrderService) CreateOrderFromCartWithIdempotency(ctx context.Context, userID int, idempotencyKey string) (*CreateOrderFromCartResult, error) {
+	record, err := s.store.GetIdempotencyRecord(ctx, idempotencyKey)
+	if err != nil {
+		return nil, fmt.Errorf("get idempotency record: %w", err)
+	}
+
+	if record != nil && time.Now().Before(record.Expiry) {
+		return &CreateOrderFromCartResult{
+			ResponseBody: record.Response,
+			StatusCode:   record.StatusCode,
+		}, nil
+	}
+
+	order, paymentResult, err := s.CreateOrderFromCart(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	responseData := map[string]any{
+		"order":   order,
+		"payment": paymentResult,
+	}
+
+	responseBody, err := json.Marshal(responseData)
+	if err != nil {
+		return nil, fmt.Errorf("marshal order response: %w", err)
+	}
+
+	statusCode := http.StatusCreated
+	if !paymentResult.Success {
+		statusCode = http.StatusPaymentRequired
+	}
+
+	record = &models.IdempotencyRecord{
+		Response:   responseBody,
+		StatusCode: statusCode,
+		Expiry:     time.Now().Add(24 * time.Hour),
+	}
+
+	if err := s.store.SaveIdempotencyRecord(ctx, idempotencyKey, record); err != nil {
+		return nil, fmt.Errorf("save idempotency record: %w", err)
+	}
+
+	return &CreateOrderFromCartResult{
+		ResponseBody: responseBody,
+		StatusCode:   statusCode,
+	}, nil
 }
 
 func (s *OrderService) CreateOrder(ctx context.Context, userID int, items []models.LineItem) (*models.Order, PaymentResult, error) {

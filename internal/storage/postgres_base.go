@@ -1,12 +1,12 @@
 package store
 
-import "github.com/jackc/pgx/v5"
+import "github.com/jackc/pgx/v5/pgxpool"
 
 type PostgresStore struct {
-	conn *pgx.Conn
+	conn *pgxpool.Pool
 }
 
-func NewPostgresStore(conn *pgx.Conn) *PostgresStore {
+func NewPostgresStore(conn *pgxpool.Pool) *PostgresStore {
 	s := &PostgresStore{
 		conn: conn,
 	}

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"time"
 
 	"checkout-api/internal/services"
 )
@@ -62,23 +61,14 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	signedToken, err := h.issueJWT(user.ID)
+	signedToken, err := h.authService.IssueJWT(user.ID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	refreshToken, err := h.userService.NewRefreshToken(user.ID)
+	refreshToken, err := h.authService.CreateRefreshToken(r.Context(), user.ID)
 	if err != nil {
-		if errors.Is(err, services.ErrRefreshTokenGeneration) {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	if err := h.refreshTokenStore.SaveRefreshToken(r.Context(), refreshToken); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -107,45 +97,24 @@ func (h *Handler) Token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	refreshToken, err := h.refreshTokenStore.GetRefreshToken(r.Context(), req.RefreshToken)
+	refreshToken, err := h.authService.RotateRefreshToken(r.Context(), req.RefreshToken)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	if refreshToken == nil || !refreshToken.IsActive || time.Now().After(refreshToken.ExpiresAt) {
-		http.Error(w, "invalid refresh token", http.StatusUnauthorized)
-		return
-	}
-
-	if err := h.refreshTokenStore.DeactivateRefreshToken(r.Context(), req.RefreshToken); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	jwtToken, err := h.issueJWT(refreshToken.UserID)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	newRefreshToken, err := h.userService.NewRefreshToken(refreshToken.UserID)
-	if err != nil {
-		if errors.Is(err, services.ErrRefreshTokenGeneration) {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		if errors.Is(err, services.ErrInvalidRefreshToken) {
+			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	if err := h.refreshTokenStore.SaveRefreshToken(r.Context(), newRefreshToken); err != nil {
+	jwtToken, err := h.authService.IssueJWT(refreshToken.UserID)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]string{
 		"token":         jwtToken,
-		"refresh_token": newRefreshToken.Token,
+		"refresh_token": refreshToken.Token,
 	})
 }

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"time"
 
 	"checkout-api/internal/models"
 	"checkout-api/internal/services"
@@ -28,22 +27,7 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	record, err := h.idempotencyStore.GetIdempotencyRecord(r.Context(), idempotencyKey)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	if record != nil {
-		if time.Now().Before(record.Expiry) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(record.StatusCode)
-			w.Write(record.Response)
-			return
-		}
-	}
-
-	order, paymentResult, err := h.orderService.CreateOrderFromCart(r.Context(), userID)
+	result, err := h.orderService.CreateOrderFromCartWithIdempotency(r.Context(), userID, idempotencyKey)
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrCartNotFound):
@@ -58,32 +42,9 @@ func (h *Handler) CreateOrderFromCart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	responseData := map[string]any{
-		"order":   order,
-		"payment": paymentResult,
-	}
-
-	responseBody, _ := json.Marshal(responseData)
-
-	statusCode := http.StatusCreated
-	if !paymentResult.Success {
-		statusCode = http.StatusPaymentRequired
-	}
-
-	record = &models.IdempotencyRecord{
-		Response:   responseBody,
-		StatusCode: statusCode,
-		Expiry:     time.Now().Add(24 * time.Hour),
-	}
-
-	if err := h.idempotencyStore.SaveIdempotencyRecord(r.Context(), idempotencyKey, record); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusCode)
-	w.Write(responseBody)
+	w.WriteHeader(result.StatusCode)
+	w.Write(result.ResponseBody)
 }
 
 // CreateOrder handles POST /orders and creates an order with mock payment.

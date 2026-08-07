@@ -3,61 +3,69 @@ package handlers
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
-	"strconv"
-	"time"
 
 	jwtvalidator "checkout-api/internal/jwt_validator"
 	"checkout-api/internal/models"
 	"checkout-api/internal/services"
-
-	"github.com/golang-jwt/jwt/v5"
 )
 
-type ServiceStore interface {
-	services.ItemStore
-	services.CartStore
-	services.OrderStore
-	services.UserStore
-	IdempotencyStore
-	RefreshTokenStore
+type ItemService interface {
+	GetItems(ctx context.Context) ([]*models.Item, error)
+	GetItemByID(ctx context.Context, id int) (*models.Item, error)
 }
 
-type IdempotencyStore interface {
-	GetIdempotencyRecord(ctx context.Context, key string) (*models.IdempotencyRecord, error)
-	SaveIdempotencyRecord(ctx context.Context, key string, record *models.IdempotencyRecord) error
+type CartService interface {
+	CreateCart(ctx context.Context, userID int, items []models.LineItem) (*models.Cart, error)
+	UpdateCartItem(ctx context.Context, userID int, itemID int, quantity int) (*models.Cart, error)
+	RemoveCartItem(ctx context.Context, userID int, itemID int) error
+	GetCart(ctx context.Context, userID int) (*models.Cart, error)
 }
 
-type RefreshTokenStore interface {
-	SaveRefreshToken(ctx context.Context, token *models.RefreshToken) error
-	GetRefreshToken(ctx context.Context, token string) (*models.RefreshToken, error)
-	DeactivateRefreshToken(ctx context.Context, token string) error
+type OrderService interface {
+	CreateOrderFromCartWithIdempotency(ctx context.Context, userID int, idempotencyKey string) (*services.CreateOrderFromCartResult, error)
+	CreateOrder(ctx context.Context, userID int, items []models.LineItem) (*models.Order, services.PaymentResult, error)
+}
+
+type UserService interface {
+	SignUp(ctx context.Context, email string, password string) (*models.User, error)
+	Login(ctx context.Context, email string, password string) (*models.User, error)
+}
+
+type AuthService interface {
+	IssueJWT(userID int) (string, error)
+	CreateRefreshToken(ctx context.Context, userID int) (*models.RefreshToken, error)
+	RotateRefreshToken(ctx context.Context, token string) (*models.RefreshToken, error)
 }
 
 // Handler holds dependencies for HTTP handlers.
 type Handler struct {
-	itemService       *services.ItemService
-	cartService       *services.CartService
-	orderService      *services.OrderService
-	userService       *services.UserService
-	idempotencyStore  IdempotencyStore
-	refreshTokenStore RefreshTokenStore
-	jwtSigningSecret  string
+	itemService       ItemService
+	cartService       CartService
+	orderService      OrderService
+	userService       UserService
+	authService       AuthService
 	jwtValidator      *jwtvalidator.Validator
 }
 
-// NewHandler creates a Handler with the given store-backed services.
-func NewHandler(s ServiceStore, jwtSigningSecret string) *Handler {
+type HandlerDeps struct {
+	ItemService      ItemService
+	CartService      CartService
+	OrderService     OrderService
+	UserService      UserService
+	AuthService      AuthService
+	JWTSigningSecret string
+}
+
+// NewHandler creates a Handler with the given dependencies.
+func NewHandler(deps HandlerDeps) *Handler {
 	return &Handler{
-		itemService:       services.NewItemService(s),
-		cartService:       services.NewCartService(s),
-		orderService:      services.NewOrderService(s),
-		userService:       services.NewUserService(s),
-		idempotencyStore:  s,
-		refreshTokenStore: s,
-		jwtSigningSecret:  jwtSigningSecret,
-		jwtValidator:      jwtvalidator.New(jwtSigningSecret),
+		itemService:       deps.ItemService,
+		cartService:       deps.CartService,
+		orderService:      deps.OrderService,
+		userService:       deps.UserService,
+		authService:       deps.AuthService,
+		jwtValidator:      jwtvalidator.New(deps.JWTSigningSecret),
 	}
 }
 
@@ -101,46 +109,6 @@ type LoginResponse struct {
 
 type RefreshTokenRequest struct {
 	RefreshToken string `json:"refresh_token"`
-}
-
-type contextKey string
-
-const userIDContextKey contextKey = "user_id"
-
-func (h *Handler) parseUserIDFromRequest(r *http.Request) (int, error) {
-	return h.jwtValidator.UserIDFromAuthorizationHeader(r.Header.Get("Authorization"))
-}
-
-func userIDFromContext(ctx context.Context) (int, error) {
-	userID, ok := ctx.Value(userIDContextKey).(int)
-	if !ok {
-		return 0, errors.New("missing user id in context")
-	}
-
-	return userID, nil
-}
-
-func (h *Handler) AuthMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		userID, err := h.parseUserIDFromRequest(r)
-		if err != nil {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-
-		ctx := context.WithValue(r.Context(), userIDContextKey, userID)
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}
-
-func (h *Handler) issueJWT(userID int) (string, error) {
-	token := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Subject:   strconv.Itoa(userID),
-		ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
-		IssuedAt:  jwt.NewNumericDate(time.Now()),
-	})
-
-	return token.SignedString([]byte(h.jwtSigningSecret))
 }
 
 // writeJSON encodes v as JSON and writes it to the response.

@@ -2,13 +2,10 @@ package services
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/mail"
 	"strings"
-	"time"
 
 	"checkout-api/internal/models"
 	storage "checkout-api/internal/storage"
@@ -91,18 +88,4 @@ func (s *UserService) Login(ctx context.Context, email string, password string) 
 	}
 
 	return user, nil
-}
-
-func (s *UserService) NewRefreshToken(userID int) (*models.RefreshToken, error) {
-	randomBytes := make([]byte, 32)
-	if _, err := rand.Read(randomBytes); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrRefreshTokenGeneration, err)
-	}
-
-	return &models.RefreshToken{
-		Token:     hex.EncodeToString(randomBytes),
-		UserID:    userID,
-		ExpiresAt: time.Now().Add(7 * 24 * time.Hour),
-		IsActive:  true,
-	}, nil
 }

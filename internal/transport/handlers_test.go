@@ -7,10 +7,24 @@ import (
 	"strings"
 	"testing"
 
+	"checkout-api/internal/services"
 	store "checkout-api/internal/storage"
 )
 
 const testJWTSigningSecret = "test-jwt-signing-secret"
+
+func newTestHandler() *Handler {
+	s := store.NewInMemStore()
+
+	return NewHandler(HandlerDeps{
+		ItemService:      services.NewItemService(s),
+		CartService:      services.NewCartService(s),
+		OrderService:     services.NewOrderService(s),
+		UserService:      services.NewUserService(s),
+		AuthService:      services.NewAuthService(s, testJWTSigningSecret),
+		JWTSigningSecret: testJWTSigningSecret,
+	})
+}
 
 func loginAndGetToken(t *testing.T, h *Handler, email string, password string) string {
 	t.Helper()
@@ -61,8 +75,7 @@ func withAuth(t *testing.T, h *Handler, token string, handlerFunc http.HandlerFu
 }
 
 func TestGetItems(t *testing.T) {
-	s := store.NewInMemStore()
-	h := NewHandler(s, testJWTSigningSecret)
+	h := newTestHandler()
 
 	tests := []struct {
 		name       string
@@ -101,8 +114,7 @@ func TestGetItems(t *testing.T) {
 }
 
 func TestGetItemByID(t *testing.T) {
-	s := store.NewInMemStore()
-	h := NewHandler(s, testJWTSigningSecret)
+	h := newTestHandler()
 
 	tests := []struct {
 		name       string
@@ -208,8 +220,7 @@ func TestGetUserCart(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := store.NewInMemStore()
-			h := NewHandler(s, testJWTSigningSecret)
+			h := newTestHandler()
 
 			token := ""
 			if tt.userID != "" && tt.userID != "invalid" {
@@ -290,8 +301,7 @@ func TestCreateOrder(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := store.NewInMemStore()
-			h := NewHandler(s, testJWTSigningSecret)
+			h := newTestHandler()
 
 			signUpReq := httptest.NewRequest(http.MethodPost, "/signup", strings.NewReader(`{"email":"safiyar@example.com","password":"secret123456"}`))
 			signUpReq.Header.Set("Content-Type", "application/json")
@@ -355,8 +365,7 @@ func TestSignUp(t *testing.T) {
 		},
 	}
 
-	s := store.NewInMemStore()
-	h := NewHandler(s, testJWTSigningSecret)
+	h := newTestHandler()
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -377,8 +386,7 @@ func TestSignUp(t *testing.T) {
 }
 
 func TestLogin(t *testing.T) {
-	s := store.NewInMemStore()
-	h := NewHandler(s, testJWTSigningSecret)
+	h := newTestHandler()
 
 	signUpReq := httptest.NewRequest(http.MethodPost, "/signup", strings.NewReader(`{"email":"safiyar@example.com","password":"secret123456"}`))
 	signUpReq.Header.Set("Content-Type", "application/json")
@@ -441,8 +449,7 @@ func TestLogin(t *testing.T) {
 }
 
 func TestToken(t *testing.T) {
-	s := store.NewInMemStore()
-	h := NewHandler(s, testJWTSigningSecret)
+	h := newTestHandler()
 
 	signUpReq := httptest.NewRequest(http.MethodPost, "/signup", strings.NewReader(`{"email":"safiyar@example.com","password":"secret123456"}`))
 	signUpReq.Header.Set("Content-Type", "application/json")

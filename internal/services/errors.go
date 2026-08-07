@@ -14,6 +14,7 @@ var (
 	ErrEmailRequired     = errors.New("email is required")
 	ErrEmailInvalid      = errors.New("email is invalid")
 	ErrPasswordRequired  = errors.New("password is required")
-	ErrInvalidCredentials = errors.New("invalid credentials")
+	ErrInvalidCredentials  = errors.New("invalid credentials")
+	ErrInvalidRefreshToken = errors.New("invalid refresh token")
 	ErrRefreshTokenGeneration = errors.New("failed to generate refresh token")
 )

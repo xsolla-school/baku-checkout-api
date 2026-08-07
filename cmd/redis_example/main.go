@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/joho/godotenv"
+	"checkout-api/internal/config"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -17,7 +17,7 @@ type Config struct {
 }
 
 func main() {
-	_ = godotenv.Load(".env")
+	_ = config.LoadEnvFile()
 
 	cfg, err := loadConfig()
 	if err != nil {
